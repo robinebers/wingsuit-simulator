@@ -16,8 +16,8 @@ const AS_STORED: ImageBitmapOptions = { colorSpaceConversion: 'none', premultipl
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const running = new Map<number, AbortController>();
 
-async function run(job: Job, onBytes: (n: number, total: number) => void, signal: AbortSignal): Promise<{ result: unknown; transfer: Transferable[] }> {
-  const data = await fetchBytes(job.url, { signal, onBytes, low: job.kind === 'strips' && job.low });
+async function run(job: Job, low: boolean, onBytes: (n: number, total: number) => void, signal: AbortSignal): Promise<{ result: unknown; transfer: Transferable[] }> {
+  const data = await fetchBytes(job.url, { signal, onBytes, low: low || (job.kind === 'strips' && job.low) });
   switch (job.kind) {
     case 'bytes':
       return { result: data, transfer: [data] };
@@ -63,15 +63,15 @@ async function run(job: Job, onBytes: (n: number, total: number) => void, signal
   }
 }
 
-ctx.onmessage = async (e: MessageEvent<{ id: number; job?: Job }>) => {
-  const { id, job } = e.data;
+ctx.onmessage = async (e: MessageEvent<{ id: number; job?: Job; low?: boolean }>) => {
+  const { id, job, low = false } = e.data;
   if (!job) { running.get(id)?.abort(); return; }
   const abort = new AbortController();
   running.set(id, abort);
   const reply = (r: Reply, transfer: Transferable[] = []) => ctx.postMessage(r, transfer);
   let told = 0;
   try {
-    const { result, transfer } = await run(job, (n, total) => {
+    const { result, transfer } = await run(job, low, (n, total) => {
       if (n - told > 131072 || n < told) { told = n; reply({ id, received: n, total }); }
     }, abort.signal);
     reply({ id, result }, transfer);

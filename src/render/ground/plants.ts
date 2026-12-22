@@ -55,7 +55,7 @@ export class Plants {
 
   /** Meshes and the list of bins. */
   private load() {
-    return (this.loading ??= loadPacked('records', '/ground/plants.bin.gz').then(({ data, about }) => {
+    return (this.loading ??= loadPacked('records', '/ground/plants.bin.gz', { rank: 1 }).then(({ data, about }) => {
       const file: PlantFile = (this.file = about);
       let base = 0;
       const add = (name: string, lod: number, cap: number, mesh?: Lod) => { this.bins.push({ name, lod, cap, base, mesh }); base += cap; };

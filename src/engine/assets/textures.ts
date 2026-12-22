@@ -41,13 +41,14 @@ async function fill(device: GPUDevice, pictures: Picture[], o: LoadOptions & { b
   const encoders = new Map<string, Promise<GradualEncoder>>();
   const kinds = new Map(pictures.map(({ options }) => [JSON.stringify(options), options.size[0] * options.size[1]]));
   const texels = [...kinds.values()];
+  if (o.rank) await pool.first; // before it takes memory that others need sooner
   const release = await temporaryMemory.reserve(TEMPORARY * texels.reduce((a, b) => a + b, 0) + 4 * PARALLEL * Math.max(...texels));
   const progress = new FileProgress(o.bytes ?? pictures.map(() => 1), o.onProgress);
   const abort = linkedAbort(o.signal);
   try {
     await forEachLimit(pictures, PARALLEL, async ({ url, options, texture, to }, i) => {
       const onBytes = (got: number, total: number) => progress.received(i, o.bytes ? got : total ? got / total : 0);
-      const picture = await loadStrips(url, options.size, { signal: abort.signal, onBytes });
+      const picture = await loadStrips(url, options.size, { signal: abort.signal, rank: o.rank, onBytes });
       const kind = JSON.stringify(options);
       if (!encoders.has(kind)) encoders.set(kind, GradualEncoder.create(device, options));
       const encoder = await encoders.get(kind)!;
@@ -138,7 +139,7 @@ export async function loadTexture(device: GPUDevice, file: string, o: TextureOpt
   const srgb = o.srgb ?? true;
   const wrap = o.wrap ?? false;
   if (o.compress && o.finer && o.size) return loadLayers(device, [file], o.compress, { ...o, size: o.size, srgb, wrap, label });
-  const progress = { signal: o.signal, onBytes: (n: number, total: number) => { if (total) o.onProgress?.(n * 0.9, total); } };
+  const progress = { signal: o.signal, rank: o.rank, onBytes: (n: number, total: number) => { if (total) o.onProgress?.(n * 0.9, total); } };
   const check = (w: number, h: number) => {
     const limit = device.limits.maxTextureDimension2D;
     if (w > limit || h > limit) throw new AssetError(url, `The image has ${w} x ${h} pixels, more than the ${limit} this device can hold`);

@@ -21,6 +21,10 @@ Code in `src/engine/assets/`, usage example at the top of its `index.ts`. It dep
 first picture is on screen and every module has joined (`startLater()` in `main.ts`), one job after the other. `__pending()` lists what is still
 to come, the tools wait for it.
 
+Files of modules that the first picture does not wait for carry a `rank`: 1 for the ground, the trees and the houses, 2 for life and water. They
+wait until no file without a rank is left to load (`holdFiles()` and `firstAsked()` in `main.ts`), then lower numbers come first, and half of the
+places in the workers stay free for photos that are needed at once. Everybody who shares a file has to give it the same rank.
+
 ## Packed files
 
 The builders under `tools/geo` and `tools/blender` write plain files, laid out like `public/`. `tools/pack` turns them into what the game downloads,

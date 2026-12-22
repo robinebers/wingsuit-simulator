@@ -1,11 +1,11 @@
 /** Life in the air: ridge plumes, blown snow, ice crystals, dust, insects, cloud droplets and spray. See air.wgsl. */
+import { loadGzip } from '../../engine/assets';
 import { HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
 import { saturate, smoothstep } from '../../engine/math';
 import type { Vec3 } from '../../game/state';
 import { sunDirection } from '../../game/state';
 import { windAt, windGround, type GroundSample } from '../../game/wind';
 import { PREMULTIPLIED, type Falls } from './falls';
-import { loadBytes } from './hydro';
 import { off, type WaterClock } from './index';
 
 /** Instance numbers per kind, keep in sync with KIND in air.wgsl. */
@@ -39,7 +39,7 @@ export class Air {
   async init() {
     const { eng } = this;
     this.ground = windGround(eng.world);
-    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin.gz', import.meta.url).href)), GPUBufferUsage.STORAGE);
+    const ridges = eng.buffer('ridges', await loadGzip(new URL('./data/ridges.bin.gz', import.meta.url).href, { rank: 2 }), GPUBufferUsage.STORAGE);
     this.group = eng.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }, { binding: 1, resource: { buffer: ridges } }] });
   }
 

@@ -45,5 +45,8 @@ import { texturePipelines } from './textures';
 export const compileLoaders = (device: GPUDevice): void => void Promise.all([heightPipelines(device), colorPipelines(device), texturePipelines(device)]).catch(() => {});
 /** Starts the workers early, for example while the page fetches its manifests. */
 export const warmUpWorkers = (): void => void pool.warmUp();
+/** Files with a `rank` wait from now on until those without one are there, and firstAsked() tells that no more of these will be asked for. */
+export const holdFiles = (): void => pool.hold();
+export const firstAsked = (): void => pool.firstAsked();
 /** Ends the workers and frees their memory. They also end by themselves after 15 idle seconds. */
 export const stopWorkers = () => pool.dispose();

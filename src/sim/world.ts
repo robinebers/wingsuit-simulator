@@ -293,12 +293,15 @@ class Grid {
   }
 }
 
+/** Half the side of the square with trees, houses and ropes. */
+const HALF = 8192;
+
 export class SimWorld {
   /** False positives cost lives: thin outer twigs bend, so a crash needs this share of the crown. */
   static readonly CROWN_CORE = 0.7;
   readonly levels: Level[];
   readonly data: WorldData;
-  readonly treeCount: number;
+  treeCount = 0;
   private trees: (TreeData & { y: Float32Array }) | undefined;
   private treeGrid: Grid | undefined;
   private cables: CableData | undefined;
@@ -336,19 +339,11 @@ export class SimWorld {
     this.data = data;
     this.cliffs = data.cliffs;
     this.levels = data.heights.map((r) => new Level(r));
-    const half = 8192;
-    const t = data.trees;
-    this.treeCount = t ? t.x.length : 0;
-    if (t && this.treeCount) {
-      this.trees = { ...t, y: t.y ?? new Float32Array(this.treeCount).fill(NaN) };
-      let widest = 0;
-      if (!t.grid) for (let i = 0; i < this.treeCount; i++) widest = Math.max(widest, t.radius[i]);
-      // Trees go into the cell of their trunk only. visit() pads by the largest crown.
-      this.treeGrid = new Grid(t.grid ?? sortIntoGrid(t, 32, half, widest), (cell) => this.measureTrees(cell), (x, z, side) => this.highest(x, z, side));
-    }
+    this.addTrees(data.trees);
+    this.addHouses(data.buildings);
     const c = (this.cables = data.cables);
     if (c && c.length) {
-      this.cableGrid = new Grid(buildGrid(c.length / CAPSULE, 64, half, (i, b) => {
+      this.cableGrid = new Grid(buildGrid(c.length / CAPSULE, 64, HALF, (i, b) => {
         const k = i * CAPSULE, r = c[k + 6];
         b[0] = Math.min(c[k], c[k + 3]) - r;
         b[1] = Math.max(c[k], c[k + 3]) + r;
@@ -357,10 +352,21 @@ export class SimWorld {
         b[4] = Math.max(c[k + 1], c[k + 4]) + r;
       }));
     }
-    const h = (this.houses = data.buildings);
-    if (h && h.base.length) {
-      this.houseGrid = new Grid(h.grid ?? housesIntoGrid(h, half));
-    }
+  }
+
+  addTrees(t?: TreeData): void {
+    if (!t?.x.length) return;
+    const n = (this.treeCount = t.x.length);
+    this.trees = { ...t, y: t.y ?? new Float32Array(n).fill(NaN) };
+    let widest = 0;
+    if (!t.grid) for (let i = 0; i < n; i++) widest = Math.max(widest, t.radius[i]);
+    // Trees go into the cell of their trunk only. visit() pads by the largest crown.
+    this.treeGrid = new Grid(t.grid ?? sortIntoGrid(t, 32, HALF, widest), (cell) => this.measureTrees(cell), (x, z, side) => this.highest(x, z, side));
+  }
+  addHouses(h?: BuildingData): void {
+    if (!h?.base.length) return;
+    this.houses = h;
+    this.houseGrid = new Grid(h.grid ?? housesIntoGrid(h, HALF));
   }
 
   /** Stands the trees of a cell on the ground. For all of them at once this would hold up the start. */
