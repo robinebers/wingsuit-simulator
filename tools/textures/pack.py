@@ -23,12 +23,15 @@ SPEED = 3
 # Pattern, mip that the small version is, quality of the image (colour, alpha) and of the small version, what it holds. A later line wins. The images
 # repeat only among the materials.
 IMAGES = [
-    ("materials/macro_cliff_n.webp", 1, (60, 60), (55, 55), "data"),  # the mesh reads its mip 1
+    ("materials/macro_cliff_n.webp", 1, (68, 68), (55, 55), "data"),  # the mesh reads its mip 1
     ("materials/*_dh.webp", 3, (76, 64), (82, 76), "detail"),
     ("materials/*_nra.webp", 3, (66, 66), (74, 74), "normals"),
     # Seldom seen up close.
     *((f"materials/*_{n}_dh.webp", 3, (66, 56), (82, 76), "detail") for n in ("forest", "gravel", "riverbed", "asphalt")),
-    *((f"materials/*_{n}_nra.webp", 3, (57, 57), (74, 74), "normals") for n in ("forest", "gravel", "riverbed", "asphalt")),
+    *((f"materials/*_{n}_nra.webp", 3, (62, 62), (74, 74), "normals") for n in ("forest", "gravel", "riverbed", "asphalt")),
+    # Smooth, so that errors show, and cheap.
+    ("materials/*_snow_dh.webp", 3, (90, 70), (82, 76), "detail"),
+    ("materials/*_snow_nra.webp", 3, (85, 85), (74, 74), "normals"),
     ("ground/rock_?_*.webp", 3, (62, 62), (74, 74), "data"),
     ("pilot/*_color.png", 2, (72, 72), (65, 65), "srgb"),
     ("pilot/*_nra.png", 2, (70, 70), (60, 60), "normals"),
