@@ -52,7 +52,9 @@ export function devicePage(opt) {
     // As a player starts it: title, jump, and nobody steers.
     await wait(4);
     window.dispatchEvent(new CustomEvent('wing-action', { detail: { start: true } }));
-    await wait(18);
+    await wait(0.5);
+    if (state.phase === 'title') for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ' })); // versions without touch controls
+    await wait(17.5);
     await report('start');
     stage = 'line';
     playAutopilot(opt.line);

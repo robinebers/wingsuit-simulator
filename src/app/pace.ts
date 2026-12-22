@@ -32,6 +32,7 @@ export class Pace {
 
   private last = 0;
   private drawn = 0;
+  private behind = 0;
   private beats: number[] = [];
   private slower = 0;
   private times: number[] = [];
@@ -66,8 +67,14 @@ export class Pace {
     const beats = Math.max(1, Math.round(since / this.beat));
     if (since < 250 && beats > this.every) this.missed++;
     this.judge(since);
+    if (since > 100) return 0.1;
     const even = beats * this.beat;
-    return Math.min(0.1, Math.max(0.001, (Math.abs(since - even) < 0.3 * this.beat ? even : since) / 1000));
+    const time = Math.abs(since - even) < 0.3 * this.beat ? even : since;
+    // Time stamps are rounded, in Safari to whole milliseconds. What the game's clock is behind by then flows back unnoticed.
+    this.behind += since - time;
+    const back = this.behind * 0.05;
+    this.behind -= back;
+    return Math.max(0.001, (time + back) / 1000);
   }
 
   /** GPU milliseconds of a frame. */
@@ -80,7 +87,9 @@ export class Pace {
   private listen(step: number) {
     this.beats.push(step);
     if (this.beats.length < 24) return;
-    const m = quantile(this.beats, 0.25);
+    const quick = 1.3 * quantile(this.beats, 0.25);
+    const near = this.beats.filter((b) => b < quick);
+    const m = near.reduce((a, b) => a + b, 0) / near.length;
     this.beats.length = 0;
     // A slower beat is only believed after a while: the page may just have been busy.
     this.slower = m > this.beat * 1.15 ? this.slower + 1 : 0;
