@@ -107,17 +107,20 @@ async function boot() {
       requestAnimationFrame(showProgress);
     };
     requestAnimationFrame(showProgress);
-    await world.load(progress);
-    performance.mark('world');
-    if (world.photo) eng.add(world.photo);
     eng.add(finer(device));
-    const started = await eng.init(world);
+    const loaded = world.load(progress).then(() => {
+      performance.mark('world');
+      if (world.photo) eng.add(world.photo);
+    });
+    // The files of the world are asked for first, those of the modules follow.
+    await world.asked;
+    const started = eng.init(world, loaded);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));
     let ready = 0;
     const [sim] = await Promise.all([
-      simFile?.then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
-      ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
+      loaded.then(() => simFile).then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
+      loaded, ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
     ]);
 
     let pace: Pace | undefined;

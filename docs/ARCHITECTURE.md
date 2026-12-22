@@ -22,8 +22,9 @@ The first picture comes as early as it can look finished, and everything else fo
 
 1. `main.ts` asks for the device, the workers, the sound device and all code at once. `pipelines` of every module runs as soon as the device exists.
 2. `World.load` fetches heights, classes and the photos of L1 to L3 completely, and the photo tiles of L0 around the first exit.
-3. `init` of every module runs side by side. A module joins the frame when it is ready. The first picture waits only for `FIRST` in
-   `main.ts`: terrain, pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
+3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
+   `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `main.ts`: terrain,
+   pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
 4. Warm frames: only `update` and `prepare` run (`f.warm`), one after the other, until `eng.pending` is 0. A module that builds its surroundings
    over several frames says in `pending` how much is left, and does as much as the GPU takes while `f.warm` is set.
 5. A few hidden frames let the exposure settle, then the loading screen goes.
@@ -76,7 +77,7 @@ pipeline. `?compile=safari` does all that in Chrome, for tests.
   `unfilterable-float` and `textureLoad`. r32float is filterable here, rgba16float too.
 - Never allocate GPU objects per frame when you can keep them, and no large JavaScript objects either: collecting them makes frames late. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
   it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
-  `compiled` before it uses a pipeline of its own.
+  `eng.loaded` before it reads the world and `compiled` before it uses a pipeline of its own.
 - Compile time decides how long a first visit takes. In Safari's engine nearly all of it goes into **kinds of textures**: sample type or
   storage access, plus dimension. Every kind that an entry point uses costs 0.35 s on an M1, code hardly anything. So use few kinds per
   entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.

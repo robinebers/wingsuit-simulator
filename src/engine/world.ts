@@ -69,6 +69,9 @@ export class World {
   /** CPU copies for physics and culling. */
   rasters: (HeightRaster | null)[] = [null, null, null, null];
   classes: (Uint8Array | null)[] = [null, null, null, null];
+  private begin!: () => void;
+  /** Resolves when load() has asked for its files. */
+  readonly asked = new Promise<void>((done) => (this.begin = done));
 
   constructor(private device: GPUDevice) {
     const one = (label: string, format: GPUTextureFormat, data: ArrayBufferView<ArrayBuffer>, bytesPerRow: number) => {
@@ -114,6 +117,7 @@ export class World {
       const s = find(l.name, 'surf');
       if (s) jobs.push(progress.watch(`surface ${l.name}`, s.bytes, (p) => this.loadSurface(i, s, vectors?.overlay?.levels[l.name], p)));
     });
+    this.begin();
     await Promise.all(jobs);
   }
 

@@ -63,7 +63,10 @@ export interface Module {
    * world is loaded. Small manifests may be fetched for constants.
    */
   pipelines?(eng: Engine): Promise<void> | void;
-  /** World data is loaded. Create static resources. Await `compiled` before using a pipeline of your own. */
+  /**
+   * Load files and create static resources. The world is still loading: await `eng.loaded` before you read `eng.world`, and `compiled`
+   * before you use a pipeline of your own.
+   */
   init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
@@ -277,8 +280,12 @@ export class Engine {
   }
 
   private added: Module[] = [];
+  /** One that comes after init() starts at once. */
   add(m: Module) {
     this.added.push(m);
+    if (!this.world) return;
+    this.compile();
+    void this.start(m);
   }
 
   /** A module by name, also while it is still starting. Undefined when it is switched off. */
@@ -287,7 +294,7 @@ export class Engine {
   }
 
   private compiling = new Map<Module, Promise<void>>();
-  /** Starts the pipelines of all modules. init() does it for modules that were added later. */
+  /** Starts the pipelines of all modules that have not been asked yet. init() does it, too. */
   compile() {
     for (const m of this.added) {
       if (this.compiling.has(m)) continue;
@@ -297,22 +304,26 @@ export class Engine {
     }
   }
 
+  /** Resolves when the files of the world are there. */
+  loaded!: Promise<void>;
   /**
-   * Initialises the modules. Each joins the frame as soon as it is ready, one that fails is dropped with an error. Returns a promise per
-   * module, by name.
+   * Initialises the modules while the world is still loading. Each joins the frame as soon as both are ready, one that fails is dropped with
+   * an error. Returns a promise per module, by name.
    */
-  async init(world: World): Promise<Map<string, Promise<void>>> {
+  init(world: World, loaded: Promise<void> = Promise.resolve()): Map<string, Promise<void>> {
     this.world = world;
+    this.loaded = Promise.all([this.noise, loaded]).then(([noise]) => {
+      this.blueNoise = noise;
+      this.buildFrameGroup();
+    });
     this.compile();
-    this.blueNoise = await this.noise;
-    this.buildFrameGroup();
     return new Map(this.added.map((m) => [m.name, this.start(m)]));
   }
 
   private async start(m: Module) {
     try {
       const compiled = this.compiling.get(m)!;
-      await Promise.all([m.init?.(this, compiled), compiled]);
+      await Promise.all([m.init?.(this, compiled), compiled, this.loaded]);
       if (this.targets) m.resize?.(this);
     } catch (e) {
       console.error(`[module ${m.name}] init failed:`, e);
