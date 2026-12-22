@@ -5,6 +5,7 @@ import type { Vec3 } from '../../game/state';
 import { clamp, quat } from '../../engine/math';
 import { ALL_OCTANTS, ChunkTree, LEVEL_COUNT, State, createCut, voxelSize, type Cut, type Focus } from './lod';
 import { Mesher, SLOTS, VERTEX_BYTES } from './mesher';
+import { GroundProbe } from './probe';
 import { createResources, type Resources } from './resources';
 
 const MAX_DRAWN = 8192;
@@ -25,15 +26,16 @@ const LEAST = 1.5;
 const MOST = 2.5;
 const HURRY = 4;
 
-/** The displaced ground for other shaders: include render/terrain/field.wgsl, bind this at group 3 and call fieldAt(). */
 export interface TerrainModule extends Module {
-  readonly ground: { layout: GPUBindGroupLayout; bind: GPUBindGroup } | undefined;
+  /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
+  heights(points: readonly Vec3[]): number[] | null;
 }
 
 export default function createTerrain(): TerrainModule {
   let res: Resources;
   let mesher: Mesher;
   let tree: ChunkTree;
+  let probe: GroundProbe | undefined;
   let pipeline: GPURenderPipeline;
   let shadowPipeline: GPURenderPipeline;
   let viewBuf: GPUBuffer;
@@ -111,14 +113,15 @@ export default function createTerrain(): TerrainModule {
 
   return {
     name: 'terrain',
-    get ground() {
-      return res && { layout: res.layout, bind: res.bind };
+    heights(points) {
+      return probe?.heights(points) ?? null;
     },
     async init(eng) {
       const { device } = eng;
       res = await createResources(eng);
       mesher = new Mesher(eng, res, MAX_DRAWN);
       tree = new ChunkTree(res.bounds, eng.world.rasters, range, res.cliffs.bounds);
+      probe = new GroundProbe(eng, tree, mesher);
       stats.extent = LEVELS[eng.world.rasters[3] ? 3 : eng.world.rasters[2] ? 2 : 1].size / 2;
       viewBuf = eng.buffer('terrain view', view.byteLength, GPUBufferUsage.UNIFORM);
       instanceBuf = eng.buffer('terrain instances', instances.byteLength, GPUBufferUsage.STORAGE);

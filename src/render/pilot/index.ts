@@ -150,7 +150,6 @@ class Pilot implements Module {
       }));
       this.shadowBind.push(d.createBindGroup({ layout: shadowLayout, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
     }
-    await this.footing.init(eng);
     await this.initCanopy(eng, chuteGlb, chuteColor, chuteNra, drawLayout, shadowLayout, empty);
     this.ready = true;
   }
@@ -322,7 +321,7 @@ class Pilot implements Module {
   prepare(eng: Engine, f: FrameInfo) {
     if (!this.ready || !this.visible) return;
     this.flip ^= 1;
-    if (this.standing) this.footing.ask(eng, f.encoder, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
+    if (this.standing) this.footing.ask(eng, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
     const dispatch = (bind: GPUBindGroup) => {
       const pass = f.encoder.beginComputePass({ label: 'pilot skin', timestampWrites: eng.profiler.pass('pilot skin') });
       pass.setBindGroup(0, bind);

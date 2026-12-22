@@ -18,7 +18,7 @@ const MAX_VERTICES = 6144;
 const MAX_QUADS = 6144;
 const MAX_EDGES = BATCH * 8192;
 export const VERTEX_BYTES = 20;
-const QUAD_BYTES = 12;
+export const QUAD_BYTES = 12;
 /** Bytes per slot in the mesh buffer: draw arguments of every octant and of the whole chunk, then the counters. */
 export const MESH_BYTES = 256;
 const COUNTS = 45;
@@ -133,9 +133,8 @@ export class Mesher {
     const { device } = eng;
     const { STORAGE, COPY_SRC, COPY_DST, VERTEX, INDEX, INDIRECT } = GPUBufferUsage;
     const make = (label: string, size: number, usage: GPUBufferUsageFlags = STORAGE) => device.createBuffer({ label: `terrain ${label}`, size, usage });
-    const readable = QUERY.get('terrain') === 'test' ? COPY_SRC : 0; // tools/tests/terrain/seams.mjs
-    this.vertexBuffer = make('vertices', this.vertices.size * VERTEX_BYTES, VERTEX | COPY_DST | readable);
-    this.indexBuffer = make('indices', this.quads.size * QUAD_BYTES, INDEX | COPY_DST | readable);
+    this.vertexBuffer = make('vertices', this.vertices.size * VERTEX_BYTES, VERTEX | COPY_DST | COPY_SRC);
+    this.indexBuffer = make('indices', this.quads.size * QUAD_BYTES, INDEX | COPY_DST | COPY_SRC);
     this.slotVertices = make('slot vertices', SLOTS * MAX_VERTICES * VERTEX_BYTES, STORAGE | VERTEX | COPY_SRC);
     this.slotIndices = make('slot indices', SLOTS * MAX_QUADS * QUAD_BYTES, STORAGE | INDEX | COPY_SRC);
     this.slotArguments = make('slot arguments', SLOTS * MESH_BYTES, STORAGE | INDIRECT | COPY_SRC);

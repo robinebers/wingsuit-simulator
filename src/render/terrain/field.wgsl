@@ -81,7 +81,6 @@ fn fieldInColumn(p: vec3f, c: Column) -> f32 {
   if (f.rock < 0.004) { return d; }
   return d - f.rock * rockDepth(p, placeAt(p, c, f), MESH_DETAIL);
 }
-fn fieldAt(p: vec3f) -> f32 { return fieldInColumn(p, columnAt(p.xz)); }
 
 /** Normal of the undisplaced ground for a mesh with voxels of `s` metres. */
 fn baseNormal(p: vec3f, s: f32, c: Column) -> vec3f {

@@ -233,6 +233,24 @@ export class ChunkTree {
     return true;
   }
 
+  /** The finest chunks that are ready and can have ground on the vertical line through (x, z) between two elevations. */
+  column(x: number, z: number, low: number, high: number): Chunk[] {
+    const found: Chunk[] = [];
+    // False when a part is not ready, then the chunk around it has to do.
+    const visit = (c: Chunk): boolean => {
+      const v = 2 * voxelSize(c.level); // meshes reach a little beyond their cube
+      if (x < c.x - v || x > c.x + c.size + v || z < c.z - v || z > c.z + c.size + v || high < c.lo - v || low > c.hi + v) return true;
+      const n = found.length;
+      if (c.kids?.every((k) => !k || visit(k))) return true;
+      found.length = n;
+      if (c.state === State.New) return false;
+      if (c.state === State.Fresh || c.quads) found.push(c);
+      return true;
+    };
+    for (const c of this.roots) visit(c);
+    return found;
+  }
+
   private split(c: Chunk): (Chunk | null)[] {
     const h = c.size / 2;
     const kids: (Chunk | null)[] = new Array(8).fill(null);
