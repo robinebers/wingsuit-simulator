@@ -3,12 +3,15 @@
     git archive 6fd4114 public/world | tar x -C $S/raw          # the reference: the rasters as the survey tools wrote them
     $PY tools/geo/world/reach.py $S/raw/public/world $S/world   # from where every cell can be seen, about 5 minutes
     $PY tools/geo/world/pack.py $S/raw/public/world $S/world public/world heights classes colour
+
+`small` instead of `colour` makes only the small photos again. They depend on the exit that the title screen starts with.
 """
 import json
 import subprocess
 import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from pathlib import Path
 
 import cv2
@@ -17,6 +20,7 @@ from PIL import Image
 from scipy.ndimage import correlate1d, distance_transform_edt, gaussian_filter, maximum_filter, minimum_filter
 
 import codec
+from reach import EARTH
 from reference import LEVELS, Reference
 
 HEIGHT_TILE = 1024
@@ -27,6 +31,8 @@ INNER = dict(x=1816, y=2072, size=4048, margin=24)
 PHOTO_TILE = 2048
 PHOTO_BORDER = 8
 QUALITY = {'L0': 70, 'L1': 65, 'L2': 65, 'L3': 65}
+# Tiles that the first picture does not show start with half the resolution. All coarser mips are made from these.
+SMALL_QUALITY = 80
 # How much of the local roughness of the slope an error may add. Forest floor lies under trees.
 SHARE = 0.5
 FOREST = 0.65
@@ -208,8 +214,8 @@ BLUR_RIM = 64
 
 
 def _photo_tile(job):
-    """Softens a tile (with BLUR_RIM around it) to what can be seen and encodes the middle of it."""
-    c, level, border, quality = job
+    """Softens a tile (with BLUR_RIM around it) to what can be seen and encodes the middle of it, and of its half when it needs one."""
+    c, level, border, quality, small = job
     if level.max() > 0:
         low = to_linear(c)
         out = low.copy()
@@ -220,8 +226,9 @@ def _photo_tile(job):
                 out = out * (1 - w) + soft * w
         c = np.where(level[..., None] > 0, to_srgb(out), c)
     r = BLUR_RIM - border
-    c = c[r:-r, r:-r]
-    return encode_photo(c, quality)
+    fine = encode_photo(c[r:-r, r:-r], quality) if quality else (None, 0)
+    r = BLUR_RIM // 2
+    return *fine, encode_photo(to_srgb(halve(to_linear(c)))[r:-r, r:-r], SMALL_QUALITY)[0] if small else None
 
 
 def encode_photo(c, quality):
@@ -239,8 +246,44 @@ def encode_photo(c, quality):
         return Path(f'{t}/a.avif').read_bytes(), float(((back.astype(np.float32) - c) ** 2).mean())
 
 
-def pack_colour(ref, out, pool):
+def first_picture(ref):
+    """The photo tiles (level, tx, ty) whose finest mip shows in the first view of the title screen, also on wide and dense displays."""
+    f = ref.json('exits.json')
+    e = next(e for e in f['exits'] if e['id'] == f['start'])
+    v = e['views'][0]
+    found = set()
+    for t in np.linspace(0, 1, 5):
+        azimuth, radius, height = (a + (b - a) * t for a, b in (v['azimuth'], v['radius'], v['height']))
+        side = np.deg2rad(e['heading'] + azimuth)
+        x0, y0, z0 = e['x'] + np.sin(side) * radius, e['y'] + 1 + height, e['z'] - np.cos(side) * radius
+        a = side + np.pi + np.deg2rad(np.arange(-58, 58, 0.04))
+        top = np.full(a.shape, -np.inf)
+        d = 4.0
+        while d < 180000:
+            x, z = x0 + np.sin(a) * d, z0 - np.cos(a) * d
+            left = np.ones(a.shape, bool)
+            for name, lv in LEVELS.items():
+                i, j = (x - lv.x0) / lv.cell, (z - lv.z0) / lv.cell
+                here = left & (np.minimum(i, j) >= 2) & (np.maximum(i, j) < lv.samples - 2)
+                left &= ~here
+                rise = (lv.min + ref.height(name)[j[here].astype(int), i[here].astype(int)] * lv.unit - d * d / 2 / EARTH - y0) / d
+                seen = rise > top[here] - 0.002
+                top[here] = np.maximum(top[here], rise)
+                # Under level 0 lies the photo of level 1.
+                name, lv = ('L1', LEVELS['L1']) if name == 'L0' else (name, lv)
+                n = ref._entry(name, 'color')['size']
+                if d * PIXEL * 0.75 < 2 * lv.cell * lv.samples / n:
+                    size = lv.cell * lv.samples / n * PHOTO_TILE
+                    found |= {(name, int(p), int(q)) for p, q in np.unique(np.stack([(x[here][seen] - lv.x0) // size, (z[here][seen] - lv.z0) // size]), axis=1).T}
+            d += max(2, d * 0.0015)
+    return found
+
+
+def pack_colour(ref, out, pool, fine=True):
+    first = first_picture(ref)
     for name, lv in LEVELS.items():
+        if name == 'L0' and not fine:
+            continue
         a = photo_of_L1(ref, pool) if name == 'L1' else ref.colour(name)
         n = a.shape[0]
         cell = lv.cell * lv.samples / n
@@ -260,18 +303,27 @@ def pack_colour(ref, out, pool):
         level = np.pad(cv2.resize(far, (n, n), interpolation=cv2.INTER_LINEAR), r, mode='edge')
         keys = [(tx, ty) for ty in range(n // PHOTO_TILE) for tx in range(n // PHOTO_TILE)]
         size = PHOTO_TILE + 2 * r
-        jobs = ((*(q[ty * PHOTO_TILE:][:size, tx * PHOTO_TILE:][:, :size] for q in (wide, level)), border, QUALITY[name]) for tx, ty in keys)
+        later = [name != 'L0' and (name, *k) not in first for k in keys]
+        jobs = ((*(q[ty * PHOTO_TILE:][:size, tx * PHOTO_TILE:][:, :size] for q in (wide, level)), border, fine and QUALITY[name], s) for (tx, ty), s in zip(keys, later) if fine or s)
+        done = pool.map(_photo_tile, jobs)
         tiles, error = [], 0
-        for (tx, ty), (data, mse) in zip(keys, pool.map(_photo_tile, jobs)):
+        for (tx, ty), s in zip(keys, later):
             file = f'photo_{name}_{tx}_{ty}.avif'
-            (out / file).write_bytes(data)
-            tiles.append(dict(tx=tx, ty=ty, file=file, bytes=len(data)))
+            data, mse, small = next(done) if fine or s else (None, 0, None)
+            if data:
+                (out / file).write_bytes(data)
+            tiles.append(dict(tx=tx, ty=ty, file=file, bytes=(out / file).stat().st_size))
+            if small:
+                file = f'photo_{name}s_{tx}_{ty}.avif'
+                (out / file).write_bytes(small)
+                tiles[-1]['small'] = dict(file=file, bytes=len(small))
             error += mse / len(keys)
         entry = dict(size=0, tile=PHOTO_TILE, bytes=sum(t['bytes'] for t in tiles))
         if border:
             entry['border'] = border
         entry['tiles'] = tiles
-        print(f'{name} photo: {len(tiles)} files, {entry["bytes"]} bytes, {10 * np.log10(65025 / error):.1f} dB, softened {(far > 0).mean():.2f}, unseen {(far >= len(BLUR) - 1).mean():.2f}', flush=True)
+        start = sum(t.get('small', t)['bytes'] for t in tiles)
+        print(f'{name} photo: {len(tiles)} files, {entry["bytes"]} bytes, {start} at the start, {10 * np.log10(65025 / max(error, 1e-9)):.1f} dB, softened {(far > 0).mean():.2f}, unseen {(far >= len(BLUR) - 1).mean():.2f}', flush=True)
         yield name, entry
 
 
@@ -294,7 +346,7 @@ if __name__ == '__main__':
     out = Path(sys.argv[3])
     out.mkdir(exist_ok=True, parents=True)
     with ProcessPoolExecutor() as pool:
-        for what, kind, pack in (('heights', 'height', pack_heights), ('classes', 'surf', pack_classes), ('colour', 'color', pack_colour)):
+        for what, kind, pack in (('heights', 'height', pack_heights), ('classes', 'surf', pack_classes), ('colour', 'color', pack_colour), ('small', 'color', partial(pack_colour, fine=False))):
             if what in sys.argv[4:]:
                 for name, entry in pack(ref, out, pool):
                     update(out, name, kind, entry, ref)

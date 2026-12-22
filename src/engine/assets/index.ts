@@ -27,7 +27,7 @@ export { AssetError, fetchBytes, type FetchOptions, type ProgressFn } from './fe
 export { AssetProgress } from './progress';
 export type { LoadOptions, TileLevel, TileRef } from './tiles';
 export { loadHeightLevel, loadSurfaceLevel, MINMAX_BLOCK, type HeightLevel, type HeightLevelInfo, type Peaks, type SurfaceLevel } from './heights';
-export { loadColorLevel } from './color';
+export { laterTiles, loadColorLevel } from './color';
 export { loadLayerArray, loadStacks, loadTexture, type LayerKind, type LayerOptions, type Stack, type TextureOptions } from './textures';
 export { finer, finerSampler, type Finer, type FinerSet } from './finer';
 export { GradualEncoder, gradualPipelines, type GradualOptions, type Place } from './gradual';

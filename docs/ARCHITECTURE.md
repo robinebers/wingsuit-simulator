@@ -21,7 +21,8 @@ broken while you work, switch it off and carry on.
 The first picture comes as early as it can look finished, and everything else follows while the title is up.
 
 1. `main.ts` asks for the device, the workers, the sound device and all code at once. `pipelines` of every module runs as soon as the device exists.
-2. `World.load` fetches heights, classes and the photos of L1 to L3 completely, and the photo tiles of L0 around the first exit.
+2. `World.load` fetches heights, classes and the photos of L1 to L3, and the photo tiles of L0 around the first exit. Photo tiles of L1 to L3
+   that the first view of the title does not show come with half their resolution, and the rest of it after the first picture (`docs/assets/imagery.md`).
 3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
    `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `main.ts`: terrain,
    pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.

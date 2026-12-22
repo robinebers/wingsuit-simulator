@@ -1,5 +1,6 @@
 /** The world raster loaders against independent references. */
 import * as assets from '../../../src/engine/assets';
+import { loadStrips } from '../../../src/engine/assets/finer';
 import { buildPyramid } from '../../../src/sim/world';
 import { compare, psnrOf } from './measure';
 import { errors, makeDevice, readTexture, StallMeter, type TestResult, trackMemory } from './harness';
@@ -127,8 +128,19 @@ export const tests = {
     if (!p.has('quiet')) meter.start();
     const tex = await assets.loadColorLevel(device, level, { base, onProgress: (a, b) => seen.push(a / b) });
     const ms = Math.round(performance.now() - t0), stall = meter.stop();
-    const resident = memory.live, head = { ms, stall, residentMB: Math.round(resident / 1e6), peakTemporaryMB: Math.round((memory.peak - resident) / 1e6), left: memory.left().slice(0, 4), megabytesLoaded: +(level.tiles.reduce((s, t) => s + t.bytes, 0) / 1e6).toFixed(1) };
+    const resident = memory.live, head = { ms, stall, residentMB: Math.round(resident / 1e6), peakTemporaryMB: Math.round((memory.peak - resident) / 1e6), left: memory.left().slice(0, 4), megabytesLoaded: +(level.tiles.reduce((s, t) => s + (t.small ?? t).bytes, 0) / 1e6).toFixed(1) };
     if (p.has('fast')) return { ok: !errors.length, errors, ...head };
+
+    // Tiles that began at half the resolution, completed as the game does it.
+    const later = assets.laterTiles(level, tex, base);
+    if (later.length) {
+      const encoder = await assets.GradualEncoder.create(device, later[0].options);
+      for (const t of later) {
+        const done = encoder.add(await loadStrips(t.url, t.options.size), t.texture, t.to);
+        await Promise.all([encoder.finish(), done]);
+      }
+      encoder.destroy();
+    }
 
     const n = level.size, T = level.tile;
     const ref = device.createTexture({ label: 'reference', format: 'rgba8unorm-srgb', size: [n, n], mipLevelCount: tex.mipLevelCount, usage: 0x1f & ~8 });

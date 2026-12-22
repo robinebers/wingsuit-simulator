@@ -8,6 +8,8 @@ export interface TileRef {
   file: string;
   /** Size of the file, for progress. */
   bytes: number;
+  /** Photos only: the tile at half the resolution. It is loaded instead, and the tile itself follows while the game runs (finer.ts). */
+  small?: { file: string; bytes: number };
 }
 
 /** A square raster cut into square tiles, as the manifests in public/world describe it. Extra fields are fine. */
