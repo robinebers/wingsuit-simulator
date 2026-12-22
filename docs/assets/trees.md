@@ -9,8 +9,12 @@
 |---|---|
 | `trees.json` | manifest: counts, offsets, shapes, colours, impostor frames |
 | `mesh_<level>.bin.gz` | the triangles of a level, packed (`assets.md`). Unpacked: all corners, 16 bytes each, no index buffer. Levels 2 and 3 come before the first picture, 1, 0 and 4 after it |
-| `impostor.bin.gz` | BC7 blocks: albedo + coverage (sRGB), then open direction + open share + depth. All layers of mip 0, then mip 1 .. 4 |
-| `detail.bin.gz` | BC7 blocks of the 512 x 512 needle, leaf, twig and bark tiles, all layers of mip 0, then mip 1 and so on |
+| `color_<mip>_<layer>.avif` | impostors: albedo + coverage (sRGB) |
+| `light_<mip>_<layer>.avif` | impostors: open direction + open share |
+| `detail_<mip>_<layer>.avif` | 512 x 512 needle, leaf, twig and bark tiles |
+
+An image holds one mip of several layers, one below the other from `<layer>` on. `tools/blender/trees/pack.py` writes `impostor.bin.gz` and `detail.bin.gz` with BC7
+blocks, `tools/textures/trees.py` turns them into these images. The first picture waits for mips 2 and coarser (assets.md, "Small images first").
 
 Shapes, in layer order: `spruce_a` (32 m, bare lower stem, for dense stands), `spruce_b` (25 m, full crown), `spruce_c` (16 m), `spruce_d` (7.5 m),
 `larch_a`, `larch_b`, `maple`, `beech`, `ash`, `alder` (shrub), `mugo` (mountain pine). `place.wgsl` picks one per tree from species, height, slimness and

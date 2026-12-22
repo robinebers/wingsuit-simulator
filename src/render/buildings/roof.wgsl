@@ -5,6 +5,7 @@
 const R_TILE = 0u; const R_SLATE = 1u; const R_METAL = 2u; const R_SHINGLE = 3u; const R_GRAVEL = 4u; const R_DOME = 5u; const R_DECK = 6u;
 
 @group(2) @binding(3) var roofPhoto: texture_2d<f32>;     // photo relative to the face colour, sqrt(ratio / 4), 0.2 m per texel
+@group(2) @binding(4) var photoSampler: sampler;
 
 /** What the aerial photo shows on this spot of the roof, relative to the mean colour. 1 where there is no photo. */
 fn photoRatio(f: Face, p: vec2f, grad: vec4f) -> vec3f {
@@ -12,7 +13,7 @@ fn photoRatio(f: Face, p: vec2f, grad: vec4f) -> vec3f {
   let size = vec2f(textureDimensions(roofPhoto));
   let o = vec2f(f32(f.line & 0xffffu), f32(f.line >> 16u)); let e = vec2f(f32(f.peak & 0xffffu), f32(f.peak >> 16u));
   let uv = (o + clamp(p * 5.0, vec2f(0.5), e - 0.5)) / size;
-  let t = textureSampleGrad(roofPhoto, sAnisoClamp, uv, grad.xy * 5.0 / size, grad.zw * 5.0 / size).rgb;
+  let t = textureSampleGrad(roofPhoto, photoSampler, uv, grad.xy * 5.0 / size, grad.zw * 5.0 / size).rgb;
   return 4.0 * t * t;
 }
 

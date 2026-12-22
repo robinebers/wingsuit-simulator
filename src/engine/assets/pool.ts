@@ -10,7 +10,7 @@ export type Job =
   | { kind: 'gzip'; url: string; size?: number }
   | { kind: 'height'; url: string; samples: number }
   | { kind: 'image'; url: string }
-  | { kind: 'strips'; url: string }
+  | { kind: 'strips'; url: string; low?: boolean }
   | { kind: 'packed'; url: string; shape: Shape; /** What the file builds on, see unpack(). */ base?: unknown }
   | { kind: 'glb'; url: string };
 

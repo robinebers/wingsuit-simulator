@@ -30,9 +30,6 @@ const HOME_REACH = 700;
 const TURF = 140;
 const PARALLEL = 3;
 const FADE = 0.5;
-/** GPU time per frame for compressing tiles, milliseconds, and behind the loading screen. */
-const WORK = 1.2;
-const WARM = 12;
 
 interface Tile { file: string; x: number; z: number; slot: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
 
@@ -89,7 +86,8 @@ export class Photo implements Module {
     this.load();
   }
 
-  prepare(_: Engine, f: FrameInfo) { this.encoder.encode(f.encoder, f.warm ? WARM : WORK); }
+  /** Compresses tiles that have arrived, see GradualEncoder. */
+  encode(encoder: GPUCommandEncoder, ms: number, must: boolean) { return this.encoder.encode(encoder, ms, must); }
 
   /** Counts tiles around a place where something will be in `seconds`, as if they were `extra` metres farther away. */
   private want(pos: Readonly<Vec3>, vel: Readonly<Vec3>, seconds: number, extra: number) {

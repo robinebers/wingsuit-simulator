@@ -1,4 +1,4 @@
-import { later, loadPacked, loadTexture, uploadSlowly } from '../../engine/assets';
+import { type FinerSet, later, loadPacked, loadTexture, uploadSlowly } from '../../engine/assets';
 import { GROUPS, type HouseCell } from '../../engine/assets/packed/houses';
 import type { Engine } from '../../engine/engine';
 
@@ -19,19 +19,21 @@ export interface BuildingData {
   groups: number;
   /** Aerial photo of the roofs relative to their mean colour. */
   photo: GPUTexture;
+  finer: FinerSet;
 }
 
 /** public/world/buildings.bin.gz and buildings_detail.bin.gz, see docs/assets/vectors.md. */
 export async function loadBuildings(eng: Engine): Promise<BuildingData> {
+  const finer: FinerSet = { order: 30, mip: 3 };
   const [h, photo] = await Promise.all([
     loadPacked('houses', 'buildings.bin.gz', { shared: true }),
-    loadTexture(eng.device, 'buildings_roofs.webp', { srgb: false, compress: 'bc7-opaque', label: 'roof photos' }),
+    loadTexture(eng.device, 'buildings_roofs.avif', { srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer }),
   ]);
   const V = GPUBufferUsage.VERTEX, S = GPUBufferUsage.STORAGE;
   const boxes = eng.buffer('buildings boxes', h.allBoxes * 32, V);
   eng.queue.writeBuffer(boxes, 0, h.boxes);
   const data: BuildingData = {
-    cells: h.cells, photo, boxes, groups: 2,
+    cells: h.cells, photo, finer, boxes, groups: 2,
     positions: eng.buffer('buildings positions', h.positions, V), normals: eng.buffer('buildings normals', h.normals, V),
     uvs: eng.buffer('buildings uvs', h.uvs, V), ids: eng.buffer('buildings ids', h.ids, V),
     indices: eng.buffer('buildings indices', h.indices, GPUBufferUsage.INDEX), faces: eng.buffer('buildings faces', h.faces, S), houses: eng.buffer('buildings houses', h.houses, S),
