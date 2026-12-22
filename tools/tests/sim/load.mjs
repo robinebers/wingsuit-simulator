@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const { SimWorld, buildPyramid, createHit } = await import('../../../src/sim/world.ts');
-const { parseBuildings } = await import('../../../src/sim/files.ts');
 const { unpack } = await import('../../../src/engine/assets/packed/index.ts');
 const { CliffField } = await import('../../../src/sim/cliffs.ts');
 export { SimWorld, CliffField, createHit };
@@ -54,7 +53,7 @@ export function loadObstacles(only) {
   const out = {}, file = (shape, f) => { const b = gunzipSync(readFileSync(join(ROOT, 'public/world', f))); return unpack(shape, new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).result; };
   const has = (f) => (!only || f.startsWith(only)) && existsSync(join(ROOT, 'public/world', f));
   if (has('trees.bin.gz')) out.trees = file('trees', 'trees.bin.gz').solid;
-  if (has('buildings.bin.gz')) out.buildings = parseBuildings(file('houses', 'buildings.bin.gz').houses);
+  if (has('buildings.bin.gz')) out.buildings = file('houses', 'buildings.bin.gz').solid;
   if (has('cliffs.json')) { const { sdf } = json('cliffs.json'); if (sdf) out.cliffs = new CliffField(file('bricks', sdf.file), sdf); }
   if (has('lines.bin.gz')) { const { data, about } = file('records', 'lines.bin.gz'); out.cables = new Float32Array(data.buffer, about.at[1], (about.at[2] - about.at[1]) / 4); }
   return out;
