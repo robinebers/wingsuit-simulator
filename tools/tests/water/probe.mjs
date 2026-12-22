@@ -16,7 +16,7 @@ await run(async () => {
     if (slot < 0) return { slot, count: f.count };
     const read = async (make, size) => { const b = d.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }); const e = d.createCommandEncoder(); make(e, b); d.queue.submit([e.finish()]); await b.mapAsync(GPUMapMode.READ); return new Float32Array(b.getMappedRange().slice(0)); };
     const layers = [];
-    for (let l = 0; l < 4; l++) layers.push(await read((e, b) => e.copyTextureToBuffer({ texture: f.rows, origin: [0, slot, l] }, { buffer: b, bytesPerRow: 2048 }, [128, 1, 1]), 2048));
+    for (let l = 0; l < 4; l++) layers.push(await read((e, b) => e.copyTextureToBuffer({ texture: f.rows, origin: [0, (l * f.rows.height) / 4 + slot] }, { buffer: b, bytesPerRow: 2048 }, [128, 1, 1]), 2048));
     const wind = await read((e, b) => e.copyBufferToBuffer(f.swayBuf, (96 * 128 + slot) * 16, b, 0, 16), 16);
     const pick = [0, 4, 12, 30, 60, 80, 90, 110, 127];
     return { slot, count: f.count, dist: f.order[slot].dist, wind: [...wind], cam: window.__wing.state.camera.pos, rows: pick.map((i) => [i, ...layers.flatMap((a) => [...a.subarray(i * 4, i * 4 + 4)])]) };

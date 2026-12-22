@@ -85,11 +85,11 @@ export class Falls {
     this.visibleBuf = eng.buffer('falls visible', this.visible.byteLength, S);
     this.swayBuf = eng.buffer('fall sway', (MAX_FALLS * FALL_ROWS + MAX_FALLS) * 16, S | GPUBufferUsage.COPY_SRC);
     this.cometBuf = eng.buffer('fall clumps', (MAX_FALLS * COMETS + SHREDS) * COMET_BYTES, S);
-    this.rows = eng.texture('fall rows', [FALL_ROWS, MAX_FALLS, 4], 'rgba32float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC);
+    this.rows = eng.texture('fall rows', [FALL_ROWS, 4 * MAX_FALLS], 'rgba32float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC);
     const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
     this.tableGroup = d.createBindGroup({
       layout: this.tableLayout,
-      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView({ dimension: '2d-array' }) }, b(5, this.swayBuf)],
+      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView() }, b(5, this.swayBuf)],
     });
     this.moveGroup = d.createBindGroup({
       layout: this.moveLayout,
@@ -107,7 +107,7 @@ export class Falls {
       label: 'fall table',
       entries: [
         buf(0, C, 'uniform'), buf(1, C, 'read-only-storage'), buf(2, C, 'read-only-storage'), buf(3, C, 'read-only-storage'),
-        { binding: 4, visibility: C, storageTexture: { format: 'rgba32float', viewDimension: '2d-array' } }, buf(5, C, 'storage'),
+        { binding: 4, visibility: C, storageTexture: { format: 'rgba32float' } }, buf(5, C, 'storage'),
       ],
     });
     this.moveLayout = d.createBindGroupLayout({
@@ -118,7 +118,7 @@ export class Falls {
       label: 'water draw',
       entries: [
         buf(0, V | F, 'uniform'), buf(1, V | F, 'read-only-storage'), buf(2, V | F, 'read-only-storage'),
-        { binding: 3, visibility: V | F, texture: { viewDimension: '2d-array' } },
+        { binding: 3, visibility: V | F, texture: {} },
         { binding: 4, visibility: V | F, texture: { viewDimension: '3d' } },
         { binding: 5, visibility: V | F, texture: {} },
         { binding: 6, visibility: F, texture: { viewDimension: '2d-array' } },
@@ -178,7 +178,7 @@ export class Falls {
       label: 'water draw', layout: this.drawLayout,
       entries: [
         b(0, this.uniform), b(1, this.infoBuf), b(2, this.visibleBuf),
-        { binding: 3, resource: this.rows.createView({ dimension: '2d-array' }) },
+        { binding: 3, resource: this.rows.createView() },
         { binding: 4, resource: this.volume.createView() },
         { binding: 5, resource: this.phase.createView() },
         { binding: 6, resource: this.comets.createView({ dimension: '2d-array' }) },
