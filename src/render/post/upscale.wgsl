@@ -1,21 +1,16 @@
 #include "render/post/post.wgsl"
+#include "shaders/fullscreen.wgsl"
 
 // Temporal anti-aliasing and upscaling in one step. Every output pixel looks up its place in the jittered source image
 // (through the lens), adds the source samples that fall near its centre to its history and keeps the history honest.
+// A render pass, because only render targets are compressed losslessly, and the history is read and written at full size.
 //
 // History: rgb = exposed, compressed colour as YCoCg; a = how many frames of samples are in it.
 
 @group(2) @binding(1) var<storage, read> exposure: Exposure;   // state of the last frame: now = encode with this, taa = history used this
-@group(2) @binding(2) var hdr: texture_2d<f32>;
+@group(2) @binding(2) var source: texture_2d<f32>;             // from encode.wgsl
 @group(2) @binding(3) var motion: texture_2d<f32>;             // from prep.wgsl
 @group(2) @binding(4) var history: texture_2d<f32>;
-@group(2) @binding(5) var outHistory: texture_storage_2d<rgba16float, write>;
-
-/** Side of the block of source pixels that 8x8 output pixels can touch. */
-const DIM = @{DIM}u;
-var<workgroup> cache: array<vec4h, DIM * DIM>;   // YCoCg, a = brightness added by transparent things
-
-fn sourcePx(uvOut: vec2f) -> vec2f { return outputToSource(uvOut) * frame.renderSize + jitterPx(); }
 
 /** Catmull-Rom with five bilinear taps. Keeps history sharp when it moves by fractions of a pixel every frame. */
 fn sampleHistory(pos: vec2f) -> vec4f {
@@ -43,19 +38,9 @@ fn sampleHistory(pos: vec2f) -> vec4f {
   return vec4f(sum / (kc + kl + kr + kt + kb), centre.a);
 }
 
-@compute @workgroup_size(8, 8) fn main(
-  @builtin(workgroup_id) group: vec3u, @builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) li: u32) {
+@fragment fn fs(in: FsIn) -> @location(0) vec4f {
   let last = vec2i(frame.renderSize) - 1;
-  let base = vec2i(floor(sourcePx((vec2f(group.xy * 8u) + 0.5) * frame.invDisplaySize) - 0.05)) - 1;
-  for (var i = li; i < DIM * DIM; i += 64u) {
-    let q = clamp(base + vec2i(vec2u(i % DIM, i / DIM)), vec2i(0), last);
-    let c = encodeColor(textureLoad(hdr, q, 0).rgb, exposure.now);
-    cache[i] = vec4h(vec4f(c, abs(c.x - textureLoad(motion, q, 0).a)));
-  }
-  workgroupBarrier();
-  if (any(vec2f(id.xy) >= frame.displaySize)) { return; }
-
-  let uvOut = (vec2f(id.xy) + 0.5) * frame.invDisplaySize;
+  let uvOut = in.pos.xy * frame.invDisplaySize;
   let src = outputToSource(uvOut);
   let p = src * frame.renderSize + jitterPx();
   let ip = vec2i(floor(p));
@@ -64,8 +49,8 @@ fn sampleHistory(pos: vec2f) -> vec4f {
 
   // History ------------------------------------------------------------------------------------------------------------
   var pos = sourceToPrevOutput(src - mo.xy, uvOut.y - mo.y) * frame.displaySize;
-  let travel = pos - (vec2f(id.xy) + 0.5);
-  if (all(abs(travel) < vec2f(0.02))) { pos = vec2f(id.xy) + 0.5; }
+  let travel = pos - in.pos.xy;
+  if (all(abs(travel) < vec2f(0.02))) { pos = in.pos.xy; }
   let speed = f16(length(travel));
   var hist = vec4h(0.0);
   let inside = all(pos > vec2f(0.0)) && all(pos < frame.displaySize);
@@ -81,7 +66,6 @@ fn sampleHistory(pos: vec2f) -> vec4f {
   let tune = vec4h(post.lens[3]);
   let narrow = f16(2.29 * post.ratio * post.ratio) * tune.x;
   let k = mix(2.6h, mix(narrow, 5.0h, smoothstep(3.0h, 20.0h, speed)), saturate(hist.a * 0.16h));
-  let o = clamp(ip - base, vec2i(1), vec2i(i32(DIM) - 2));
   var sum = vec3h(0.0);
   var weight = 0.0h;
   var m1 = vec3h(0.0);
@@ -89,15 +73,20 @@ fn sampleHistory(pos: vec2f) -> vec4f {
   var total = 0.0h;
   var added = 0.0h;
   var least = 100.0h;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      let c = cache[u32((o.y + y) * i32(DIM) + o.x + x)];
-      let d = vec2h(vec2i(x, y)) - f;
-      let d2 = dot(d, d);
-      let w = exp(-k * d2);
+  // Both kernels are round Gaussians: products of one factor per column and one per row.
+  let dx = vec3h(-1.0h, 0.0h, 1.0h) - f.x;
+  let dy = vec3h(-1.0h, 0.0h, 1.0h) - f.y;
+  let wx = exp(-k * dx * dx);
+  let wy = exp(-k * dy * dy);
+  let gx = exp(-0.9h * dx * dx);
+  let gy = exp(-0.9h * dy * dy);
+  for (var y = 0; y < 3; y++) {
+    for (var x = 0; x < 3; x++) {
+      let c = vec4h(textureLoad(source, clamp(ip + vec2i(x, y) - 1, vec2i(0), last), 0));
+      let w = wx[x] * wy[y];
       sum += c.rgb * w;
       weight += w;
-      let g = exp(-0.9h * d2);
+      let g = gx[x] * gy[y];
       m1 += c.rgb * g;
       m2 += c.rgb * c.rgb * g;
       total += g;
@@ -128,5 +117,5 @@ fn sampleHistory(pos: vec2f) -> vec4f {
   frames = min(frames, limit);
   let a = fresh / max(frames + fresh, 1e-4h);
   let result = mix(kept, now, a);
-  textureStore(outHistory, id.xy, vec4f(vec4h(result, min(frames + fresh, limit))));
+  return vec4f(vec4h(result, min(frames + fresh, limit)));
 }

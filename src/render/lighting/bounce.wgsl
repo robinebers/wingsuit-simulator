@@ -2,26 +2,27 @@
 // follows the sun, the clouds and newly loaded colours:
 //   OUTGOING  radiance leaving the lit ground, plus its elevation
 //   GATHER    what arrives from it at each spot: mean radiance of the visible surroundings and where the bright part is
-#if MIP
-@group(0) @binding(0) var outTex: texture_storage_2d<rgba16float, write>;
-@group(0) @binding(1) var inTex: texture_2d<f32>;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= textureDimensions(outTex))) { return; }
-  let c = id.xy * 2u;
-  textureStore(outTex, id.xy, 0.25 * (textureLoad(inTex, c, 0) + textureLoad(inTex, c + vec2u(1, 0), 0)
-    + textureLoad(inTex, c + vec2u(0, 1), 0) + textureLoad(inTex, c + vec2u(1, 1), 0)));
-}
-#else
-#include "shaders/light.wgsl"
-#include "shaders/world.wgsl"
-#include "shaders/weather.wgsl"
-
 struct Job {
   level: u32,   // 1 or 2
   y0: u32,      // first row of this slice
   size: u32,    // tile resolution
   rows: u32,
 }
+#if MIP
+@group(0) @binding(0) var<uniform> job: Job;
+@group(0) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(2) var inTex: texture_2d<f32>;
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) gid: vec3u) {
+  if (gid.x >= job.size || gid.y >= job.rows) { return; }
+  let id = vec2u(gid.x, gid.y + job.y0);
+  let c = id * 2u;
+  textureStore(outTex, id, 0.25 * (textureLoad(inTex, c, 0) + textureLoad(inTex, c + vec2u(1, 0), 0)
+    + textureLoad(inTex, c + vec2u(0, 1), 0) + textureLoad(inTex, c + vec2u(1, 1), 0)));
+}
+#else
+#include "shaders/light.wgsl"
+#include "shaders/world.wgsl"
+#include "shaders/weather.wgsl"
 @group(2) @binding(0) var<uniform> job: Job;
 @group(2) @binding(1) var staging: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(2) var pyr1: texture_2d<f32>;

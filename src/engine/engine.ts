@@ -63,7 +63,10 @@ export interface Module {
    * world is loaded. Small manifests may be fetched for constants.
    */
   pipelines?(eng: Engine): Promise<void> | void;
-  /** World data is loaded. Create static resources. Await `compiled` before using a pipeline of your own. */
+  /**
+   * Load files and create static resources. The world is still loading: await `eng.loaded` before you read `eng.world`, and `compiled`
+   * before you use a pipeline of your own.
+   */
   init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
@@ -148,6 +151,8 @@ export class Engine {
   displaySize: [number, number] = [0, 0];
   renderSize: [number, number] = [0, 0];
   renderScale = 1;
+  /** Render scale the targets were made for: the largest that setScale() can choose. */
+  maxScale = 1;
   near = 0.1;
   canvasFormat: GPUTextureFormat = 'bgra8unorm';
   cpuMs = 0;
@@ -214,7 +219,7 @@ export class Engine {
         entries: [
           { binding: 0, visibility: V | F | C, buffer: {} },
           tex(1, 'depth', '2d-array'),
-          tex(2), tex(3), tex(4), tex(5), tex(6),
+          tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'), tex(4), tex(5), tex(6),
           tex(7, 'float', '3d'),
           tex(8),
           { binding: 9, visibility: V | F | C, buffer: { type: 'read-only-storage' } },
@@ -275,8 +280,12 @@ export class Engine {
   }
 
   private added: Module[] = [];
+  /** One that comes after init() starts at once. */
   add(m: Module) {
     this.added.push(m);
+    if (!this.world) return;
+    this.compile();
+    void this.start(m);
   }
 
   /** A module by name, also while it is still starting. Undefined when it is switched off. */
@@ -285,7 +294,7 @@ export class Engine {
   }
 
   private compiling = new Map<Module, Promise<void>>();
-  /** Starts the pipelines of all modules. init() does it for modules that were added later. */
+  /** Starts the pipelines of all modules that have not been asked yet. init() does it, too. */
   compile() {
     for (const m of this.added) {
       if (this.compiling.has(m)) continue;
@@ -295,22 +304,26 @@ export class Engine {
     }
   }
 
+  /** Resolves when the files of the world are there. */
+  loaded!: Promise<void>;
   /**
-   * Initialises the modules. Each joins the frame as soon as it is ready, one that fails is dropped with an error. Returns a promise per
-   * module, by name.
+   * Initialises the modules while the world is still loading. Each joins the frame as soon as both are ready, one that fails is dropped with
+   * an error. Returns a promise per module, by name.
    */
-  async init(world: World): Promise<Map<string, Promise<void>>> {
+  init(world: World, loaded: Promise<void> = Promise.resolve()): Map<string, Promise<void>> {
     this.world = world;
+    this.loaded = Promise.all([this.noise, loaded]).then(([noise]) => {
+      this.blueNoise = noise;
+      this.buildFrameGroup();
+    });
     this.compile();
-    this.blueNoise = await this.noise;
-    this.buildFrameGroup();
     return new Map(this.added.map((m) => [m.name, this.start(m)]));
   }
 
   private async start(m: Module) {
     try {
       const compiled = this.compiling.get(m)!;
-      await Promise.all([m.init?.(this, compiled), compiled]);
+      await Promise.all([m.init?.(this, compiled), compiled, this.loaded]);
       if (this.targets) m.resize?.(this);
     } catch (e) {
       console.error(`[module ${m.name}] init failed:`, e);
@@ -319,6 +332,7 @@ export class Engine {
     const after = this.added.slice(this.added.indexOf(m) + 1);
     const at = this.modules.findIndex((x) => after.includes(x));
     this.modules.splice(at < 0 ? this.modules.length : at, 0, m);
+    performance.mark(m.name);
   }
 
   /** See Module.pending. */
@@ -344,15 +358,25 @@ export class Engine {
     });
   }
 
-  resize(displayW: number, displayH: number, scale = this.renderScale) {
+  /**
+   * Changes the render scale between two frames. Free of charge: the picture then fills only the upper left part of the targets, and
+   * every history survives. Shaders must take the size of the picture from frame.renderSize, never from textureDimensions().
+   */
+  setScale(scale: number) {
+    this.renderScale = Math.min(scale, this.maxScale);
+    this.renderSize = this.displaySize.map((n) => Math.max(16, Math.round(n * this.renderScale))) as [number, number];
+  }
+
+  /** New targets for this display size and for render scales up to `scale`. */
+  resize(displayW: number, displayH: number, scale = this.maxScale) {
     const dw = Math.max(16, Math.round(displayW));
     const dh = Math.max(16, Math.round(displayH));
     const rw = Math.max(16, Math.round(dw * scale));
     const rh = Math.max(16, Math.round(dh * scale));
-    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && rw === this.renderSize[0] && rh === this.renderSize[1]) return;
+    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && scale === this.maxScale) return;
     this.displaySize = [dw, dh];
     this.renderSize = [rw, rh];
-    this.renderScale = scale;
+    this.renderScale = this.maxScale = scale;
     this.canvas.width = dw;
     this.canvas.height = dh;
     if (this.targets) for (const t of Object.values(this.targets)) (t as GPUTexture).destroy();
@@ -426,6 +450,7 @@ export class Engine {
       colorAttachments: [color(t.albedo), color(t.normal), color(t.material), color(t.velocity)],
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
+    gp.setViewport(0, 0, ...this.renderSize, 0, 1);
     for (const m of this.modules)
       if (m.gbuffer) {
         gp.setBindGroup(0, this.bind.frame);
@@ -441,6 +466,7 @@ export class Engine {
         colorAttachments: [{ view: t.hdr.createView(), loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: t.depth.createView(), depthReadOnly: true },
       });
+      tp.setViewport(0, 0, ...this.renderSize, 0, 1);
       for (const m of this.modules)
         if (m.transparent) {
           tp.setBindGroup(0, this.bind.frame);
@@ -562,8 +588,8 @@ export class Engine {
     const zero = (n: string, dim: GPUTextureDimension = '2d') => one(n, 'rgba16float', new Uint16Array(4), 8, dim);
     const s = this.shared;
     s.shadowCascades = this.shadowMap.createView({ dimension: '2d-array' });
-    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
-    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
+    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg16unorm', new Uint16Array(2), 4);
+    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg16unorm', new Uint16Array(2), 4);
     s.transmittanceLut = zero('transmittance default');
     s.multiScatterLut = zero('multiScatter default');
     s.skyViewLut = zero('skyView default');

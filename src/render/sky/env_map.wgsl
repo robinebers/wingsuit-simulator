@@ -35,7 +35,8 @@ fn bankAt(p: vec2f, y: f32) -> f32 {
   return m;
 }
 
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
+  let id = vec2u(id0.x, spreadRow(id0.y, 8u, skyU.turn.x, skyU.every.x));
   let size = vec2f(textureDimensions(outTex));
   let uv = (vec2f(id.xy) + 0.5) / size;
   let p = unwarp(uv);

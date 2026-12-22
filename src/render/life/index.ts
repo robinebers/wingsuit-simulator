@@ -28,7 +28,7 @@ export default function createLife(): LifeModule {
       await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng)]);
     },
     async init(eng) {
-      const data = await loadLife();
+      const [data] = await Promise.all([loadLife(), eng.loaded]);
       actors = new Actors(data, (x, z) => eng.world.heightAt(x, z));
       const bin = eng.buffer('life data', new Uint8Array(data.bin), GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.STORAGE);
       bodies.init(eng, data, bin);

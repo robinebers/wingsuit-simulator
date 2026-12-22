@@ -57,7 +57,7 @@ export default function createBuildings(): Module {
       const d = Math.hypot(dx, dy, dz);
       const r = d < near ? c.near : c.far;
       mesh.add(r[0], r[1]);
-      for (let g = 0; g < GROUPS; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
+      for (let g = 0; g < data.groups; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
     }
   };
 

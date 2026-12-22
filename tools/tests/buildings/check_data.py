@@ -1,6 +1,7 @@
-"""Checks the shipped files of the vectors area against each other and against the terrain. Takes about 10 seconds.
+"""Checks the files of the vectors area against each other and against the terrain, before tools/pack packs them. Takes about
+10 seconds.
 
-usage: python -I check_data.py <public/world> <shared_dir with dtm_*.npy>
+usage: python -I check_data.py <plain files>/world <shared_dir with dtm_*.npy>
 """
 import gzip, json, sys
 from pathlib import Path

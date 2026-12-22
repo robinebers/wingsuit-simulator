@@ -53,6 +53,13 @@ export class CliffField {
     return this.column[c + 1] > this.column[c];
   }
 
+  /** Lowest and highest elevation the field knows about in a column, twice 0 where it does not rule. */
+  span(x: number, z: number): [number, number] {
+    if (!this.covers(x, z)) return [0, 0];
+    const c = (Math.floor(z * this.inv) - this.info.k0) * this.info.nx + Math.floor(x * this.inv) - this.info.i0;
+    return [this.lowest[c] * this.size, (this.lowest[c] + this.column[c + 1] - this.column[c]) * this.size];
+  }
+
   /** Metres to the rock, negative inside, clamped to the range. NaN where the height raster is right. */
   distance(x: number, y: number, z: number): number {
     const { i0, k0, nx, nz, cell, samples: n } = this.info, S = this.size;

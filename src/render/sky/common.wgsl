@@ -4,14 +4,20 @@ struct SkyU {
   sunScale: vec4f,    // rgb: true solar illuminance / frame.sunIlluminance, a: pixels per side of a block that shares one cloud ray
   trace: vec4f,       // number of cloud rays across and down, pixel inside each block that is traced this frame
   volY: vec4f,        // altitudes of the light volume that is being read: bottom, layer start, layer end, top
-  volW: vec4f,        // their texture coordinates: x = layer start, y = layer end
+  volW: vec4f,        // their texture coordinates: x = layer start, y = layer end. zw: size of the picture in the history
   bakeY: vec4f,       // the same for the volume that is being built
   bakeW: vec4f,
   bakeDrift: vec4f,   // xy: air mass offset frozen for this build, z: time
-  bakeZ: vec4u,       // first slice of this frame's shape part, first slice of the light part, -, -
-  shape: vec4f,       // x: shadow map reference altitude, y: blend of the new light volume, z: -, w: -
+  turn: vec4u,        // which set of rows this frame computes: light volume, cloud shadow. z: first column of the sky view
+  every: vec4u,       // number of such sets, w: first row or column of the transmittance and multiple scattering tables
 }
 @group(2) @binding(0) var<uniform> skyU: SkyU;
+
+/**
+ * Row of a map that is built over several frames. A frame takes every n-th group of rows instead of one strip, so that each gets the same
+ * mix of clouds and clear air and costs the same.
+ */
+fn spreadRow(y: u32, group: u32, turn: u32, every: u32) -> u32 { return (y / group * every + turn) * group + y % group; }
 
 // Horizontal mapping of all sky maps and volumes: fine around the flight corridor, coarser outside, 65 km each way.
 const WARP_C = vec2f(-500.0, 900.0);
@@ -38,6 +44,7 @@ fn volumeY(w: f32, Y: vec4f, W: vec4f) -> f32 {
   return select(select(c, b, w < W.y), a, w < W.x);
 }
 
+const FARTHEST = 65504.0;        // largest distance in the ray and history textures (half floats): the sky
 const GAP_CELLS = 192.0;         // horizontal cells of the empty-space field
 const TAU_K = 0.11;              // optical depths are stored as exp(-TAU_K tau)
 const DIFFUSE_K = 0.145;         // 1 - g: optical depth to scaled depth for multiple scattering

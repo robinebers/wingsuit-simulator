@@ -5,22 +5,22 @@
 @group(2) @binding(0) var<uniform> water: WaterU;
 @group(2) @binding(1) var<storage, read> falls: array<FallInfo>;
 @group(2) @binding(2) var<storage, read> visible: array<Visible>;
-@group(2) @binding(3) var rows: texture_2d_array<f32>;       // see fall_table.wgsl
+@group(2) @binding(3) var rows: texture_2d<f32>;             // see fall_table.wgsl
 @group(2) @binding(4) var spray3: texture_3d<f32>;           // see volume_noise.wgsl
 @group(2) @binding(5) var phaseTex: texture_2d<f32>;         // Mie scattering: x angle 0..180 deg, row 0 spray, row 1 fine mist
 @group(2) @binding(6) var cometTex: texture_2d_array<f32>;   // clump * 6 + age
-@group(2) @binding(7) var sceneDepth: texture_depth_2d;
+@group(2) @binding(7) var sceneDepth: texture_2d<f32>;
 @group(2) @binding(8) var<storage, read> comets: array<Comet>;
 @group(2) @binding(9) var<storage, read> sway: array<vec4f>;  // see fall_table.wgsl
 
 /** Wind at a fall right now, m/s. */
 fn fallWind(slot: u32) -> vec3f { return sway[MAX_FALLS * FALL_ROWS + slot].xyz; }
 
-/** Row of a fall at height v (0 lip .. 1 foot). Layers: 0 centre xz rel, radius, time; 1 extinction, fell, mist shift xz; 2 sun, free; 3 around, speed. */
+/** Row of a fall at height v (0 lip .. 1 foot). Layers, one below the other: 0 centre xz rel, radius, time; 1 extinction, fell, mist shift xz; 2 sun, free; 3 around, speed. */
 fn fallRow(v: f32, slot: u32, layer: u32) -> vec4f {
   let n = f32(FALL_ROWS);
-  let uv = vec2f((clamp(v, 0.0, 1.0) * (n - 1.0) + 0.5) / n, (f32(slot) + 0.5) / f32(MAX_FALLS));
-  return textureSampleLevel(rows, sLinearClamp, uv, layer, 0.0);
+  let uv = vec2f((clamp(v, 0.0, 1.0) * (n - 1.0) + 0.5) / n, (f32(layer * MAX_FALLS + slot) + 0.5) / f32(4u * MAX_FALLS));
+  return textureSampleLevel(rows, sLinearClamp, uv, 0.0);
 }
 
 /**
@@ -37,7 +37,7 @@ fn sprayPhase(dir: vec3f, fine: f32) -> vec3f {
 
 /** Metres along the view ray to the opaque scene. */
 fn sceneDistance(px: vec2f, dir: vec3f) -> f32 {
-  let d = textureLoad(sceneDepth, vec2i(px), 0);
+  let d = textureLoad(sceneDepth, vec2i(px), 0).x;
   return linearDepth(d) / max(dot(dir, frame.camFwd), 1e-3);
 }
 

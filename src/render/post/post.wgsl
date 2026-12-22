@@ -20,7 +20,7 @@ struct PostUniform {
   outS: vec2f,             // half size of the output image in lens units
   prevSrcT: vec2f,
   prevOutS: vec2f,
-  _a: vec2f,
+  prevRenderSize: vec2f,
   ratio: f32,              // output pixels per source pixel in the image centre
   historyValid: f32,       // 0 after a cut
   mbSize: vec2f,           // motion blur, bloom and glare resolution

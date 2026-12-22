@@ -1,5 +1,5 @@
 /** Loads the laser-measured valley walls (docs/assets/cliffs.md) into textures for cliff.wgsl. Works without them. */
-import { loadGzip, loadJSON } from '../../engine/assets';
+import { loadGzip, loadJSON, loadPacked } from '../../engine/assets';
 import type { Engine } from '../../engine/engine';
 
 interface Manifest {
@@ -43,7 +43,7 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
 
   try {
     const [files, masks] = await Promise.all([
-      Promise.all(manifest.files.map((f) => loadGzip(f.file, { base }))),
+      Promise.all(manifest.files.map((f) => loadPacked('bricks', f.file, { base }))),
       Promise.all(manifest.mask.tiles.map((t) => loadGzip(t.file, { base }))),
     ]);
     const layers = Math.ceil(manifest.count / (PER_SIDE * PER_SIDE));

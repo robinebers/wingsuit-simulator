@@ -20,8 +20,7 @@ const REDUCED = 'rgb10a2unorm';
 /** Made once per device, however often they are asked for. */
 export const colorPipelines = (device: GPUDevice) => Promise.all([
   BlockEncoder.create(device, 'bc7-opaque'),
-  reducer(device, 'sharp', REDUCED, { ENCODE: true }),
-  reducer(device, 'sharp', REDUCED, { DECODE: true, ENCODE: true }),
+  reducer(device, 'sharp', REDUCED),
 ]);
 
 /**
@@ -68,7 +67,7 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
       for (const mipLevel of [0, 1]) device.queue.writeTexture({ texture, mipLevel }, new Uint8Array(16), { bytesPerRow: 16 }, [4, 4]);
       await device.queue.onSubmittedWorkDone();
     }
-    const [encoder, fromLinear, fromReduced] = await colorPipelines(device);
+    const [encoder, shrink] = await colorPipelines(device);
     const image = (name: string, w: number, h: number) => temp(device.createTexture({
       label: `${label} ${name}`, format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], size: [w, h],
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,
@@ -97,7 +96,7 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
         const used = encoder.encode(commands, slot.tile.createView(), { w: tile, h: tile }, slot.blocks, { texture, x: tx * tile, y: ty * tile });
         if (mips > 1) {
           used.push(
-            reduce(device, commands, fromLinear, { source: linear(slot.tile), target: slot.half.createView(), from: [0, 0, tile, tile], to: [0, 0, half, half] }),
+            reduce(device, commands, shrink, { colour: 'linear', source: linear(slot.tile), target: slot.half.createView(), from: [0, 0, tile, tile], to: [0, 0, half, half] }),
             ...encoder.encode(commands, slot.half.createView(), { w: half, h: half }, slot.blocks, { texture, mip: 1, x: tx * half, y: ty * half }),
           );
         }
@@ -130,9 +129,9 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
         const strip = (b - 1) * s;
         const offset = strip + STRIP - 2 * EDGE;
         used.push(
-          reduce(device, commands, fromLinear, { source: linear(columns!), target: across.createView(), from: [strip, 0, s, size], to: [0, 0, 2 * EDGE, long], offset: [offset, 0], scale: [2, 2] }),
+          reduce(device, commands, shrink, { colour: 'linear', source: linear(columns!), target: across.createView(), from: [strip, 0, s, size], to: [0, 0, 2 * EDGE, long], offset: [offset, 0], scale: [2, 2] }),
           ...encoder.encode(commands, across.createView(), { w: 2 * EDGE, h: long }, blocks, { texture, mip: 1, x: at, y: 0 }),
-          reduce(device, commands, fromLinear, { source: linear(rows!), target: along.createView(), from: [0, strip, size, s], to: [0, 0, long, 2 * EDGE], offset: [0, offset], scale: [2, 2] }),
+          reduce(device, commands, shrink, { colour: 'linear', source: linear(rows!), target: along.createView(), from: [0, strip, size, s], to: [0, 0, long, 2 * EDGE], offset: [0, offset], scale: [2, 2] }),
           ...encoder.encode(commands, along.createView(), { w: long, h: 2 * EDGE }, blocks, { texture, mip: 1, x: 0, y: at }),
         );
       }
@@ -153,7 +152,7 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
         const above = mipSize(size, mip - 1);
         const commands = device.createCommandEncoder({ label: `${label} mip ${mip}` });
         const used = [
-          reduce(device, commands, mip === 2 ? fromLinear : fromReduced, { source: mip === 2 ? mipView(1) : chainView(mip - 1), target: chainView(mip), from: [0, 0, above, above], to: [0, 0, w, w] }),
+          reduce(device, commands, shrink, { colour: mip === 2 ? 'linear' : 'encoded', source: mip === 2 ? mipView(1) : chainView(mip - 1), target: chainView(mip), from: [0, 0, above, above], to: [0, 0, w, w] }),
           ...encoder.encode(commands, chainView(mip), { w, h: w }, blocks, { texture, mip }),
         ];
         device.queue.submit([commands.finish()]);

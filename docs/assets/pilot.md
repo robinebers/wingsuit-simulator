@@ -4,8 +4,8 @@
 
 | File | Content |
 |---|---|
-| `pilot.glb` | skeleton, suit, harness, gear, helmet, visor, 13 clips, 14 morph targets |
-| `canopy.glb` | parachute with 12 morph targets for the opening, slider, ribs, pilot chute; line topology in the mesh `extras` |
+| `pilot.bin.gz` | packed from `pilot.glb`: skeleton, suit, harness, gear, helmet, visor, 13 clips, 14 morph targets |
+| `canopy.bin.gz` | packed from `canopy.glb`: parachute with 12 morph targets for the opening, slider, ribs, pilot chute; line topology in the mesh `extras`. Comes after the first picture |
 | `suit_color.png`, `gear_color.png` 4096², `canopy_color.png` 2048² | sRGB albedo, alpha = sheen (cloth) or F0 scale (hard gear) |
 | `suit_nra.png`, `gear_nra.png` 4096², `canopy_nra.png` 2048² | tangent normal x, y (0.5 = 0, y along +v, down in the image), roughness, occlusion. The layout of `loadLayerArray('normal-rough-ao')` |
 
@@ -26,6 +26,8 @@ own cloth simulation, stored in bind space. Suit and harness carry them.
 
 ## Meshes
 
+Names and attributes are those of the `.glb` files. The packed ones hold the buffers of `skin.wgsl`, `draw.wgsl` and `canopy.wgsl`.
+
 `suit` 25 842 vertices, 50 688 triangles. `suit_lod1` 12 672, `suit_lod2` 3 168 triangles. `harness`, `gear`, `head`, `visor` together 26 600 triangles, each with
 `_lod1` and `_lod2`. In the coarse meshes TEXCOORD_1.x is the number of the vertex in the exporter's full list. `head` and `visor` are separate so that the
 helmet view can hide them. COLOR_0: R flutter amplitude, G phase, B thinness, A shading model / 255.
@@ -45,6 +47,7 @@ against exactly these frames.
 5. `06_gear.py W public/pilot [task,...|all]` helmet, pack, boots, gloves ... (cached per task)
 6. `07_export.py W public/pilot`
 7. `08_canopy.py W`, `09_canopy_export.py W public/pilot`
+8. move the two `.glb` to `<plain>/pilot`, then `node tools/pack/pack.mjs <plain> pilot` (`assets.md`)
 
 `look.py` renders any of it in Cycles, `view.py` in clay. Set `DYLD_FALLBACK_LIBRARY_PATH` to a folder with libomp for a faster solver.
 

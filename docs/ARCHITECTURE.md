@@ -22,8 +22,9 @@ The first picture comes as early as it can look finished, and everything else fo
 
 1. `main.ts` asks for the device, the workers, the sound device and all code at once. `pipelines` of every module runs as soon as the device exists.
 2. `World.load` fetches heights, classes and the photos of L1 to L3 completely, and the photo tiles of L0 around the first exit.
-3. `init` of every module runs side by side. A module joins the frame when it is ready. The first picture waits only for `FIRST` in
-   `main.ts`: terrain, pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
+3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
+   `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `main.ts`: terrain,
+   pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
 4. Warm frames: only `update` and `prepare` run (`f.warm`), one after the other, until `eng.pending` is 0. A module that builds its surroundings
    over several frames says in `pending` how much is left, and does as much as the GPU takes while `f.warm` is set.
 5. A few hidden frames let the exposure settle, then the loading screen goes.
@@ -34,7 +35,9 @@ What comes later must not cost a frame: download and decode in workers, spread u
 
 `src/app/pace.ts` keeps the rhythm of the display. Frame times are whole beats, so motion stays even when a callback comes late. When the GPU cannot fill every
 beat, the render scale goes down a little, and up again when there is room. Only when that is not enough, every second beat gets a frame.
-So `eng.renderScale` changes at any time during a flight: `resize` of your module must be cheap when only the scale changes, and must keep its history.
+So the render scale changes at any time during a flight. `eng.setScale()` makes no new targets: the picture then fills only the upper left part of them, and
+every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
+your own passes on the targets.
 `?scale=` and `?pace=off` switch it off, and the tools always do.
 
 ## Bind groups
@@ -48,6 +51,14 @@ So `eng.renderScale` changes at any time during a flight: `resize` of your modul
 Unused group 1 in a G-buffer pipeline: put an empty bind group layout there. WGSL has `#include "path from src"`, `#if NAME`, `@{NAME}`
 (`src/engine/wgsl.ts`); compile with `eng.shader(path, defines)`, errors point at the real file and line.
 Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl`, `shaders/gbuffer.wgsl`.
+
+## Compiling
+
+`src/engine/compile.ts` stands behind `create*PipelineAsync` of the device, nobody has to call it. It takes the loaders first,
+then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices
+of their own and then takes them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives
+every pipeline its own layouts without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the
+pipeline. `?compile=safari` does all that in Chrome, for tests.
 
 ## Conventions
 
@@ -66,8 +77,14 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
   `unfilterable-float` and `textureLoad`. r32float is filterable here, rgba16float too.
 - Never allocate GPU objects per frame when you can keep them, and no large JavaScript objects either: collecting them makes frames late. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
   it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
-  `compiled` before it uses a pipeline of its own.
-- Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
+  `eng.loaded` before it reads the world and `compiled` before it uses a pipeline of its own.
+- Compile time decides how long a first visit takes. In Safari's engine nearly all of it goes into **kinds of textures**: sample type or
+  storage access, plus dimension. Every kind that an entry point uses costs 0.35 s on an M1, code hardly anything. So use few kinds per
+  entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
+  Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
+  Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
+- Create size-dependent textures in `resize`, as large as `eng.targets.hdr`; it runs again when the display changes, not when the render scale does.
+- The alpha of `eng.targets.hdr` belongs to the sky: 0, or the distance of the cloud in front of an opaque surface, for the motion vectors of post.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 
 ## Who owns what

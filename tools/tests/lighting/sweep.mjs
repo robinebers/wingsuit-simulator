@@ -63,8 +63,8 @@ await run(async () => {
     for (const [az, el] of [[128, 36], [100, 20], [150, 55]]) {
       await setSun(az, el, 3);
       const c = await app.ev('points on the walls', 60e3, async (count, az, el) => {
-        const w = window.__wing.engine.world, m = (await (await fetch('/world/cliffs.json')).json()).sdf, b = await (await fetch('/world/' + m.file)).arrayBuffer();
-        const raw = new Uint8Array(b, 0, 1)[0] === 0x1f ? await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b;
+        const w = window.__wing.engine.world, m = (await (await fetch('/world/cliffs.json')).json()).sdf, { loadPacked } = await import('/src/engine/assets/index.ts');
+        const raw = (await loadPacked('bricks', m.file)).buffer;
         const n = m.nx * m.nz, col = new Uint32Array(raw, 0, n + 1), low = new Int32Array(raw, 4 * (n + 1), n), slot = new Int32Array(raw, 4 * (2 * n + 1), m.slots), d8 = new Int8Array(raw, 4 * (2 * n + 1 + m.slots));
         const dist = (x, y, z) => { // docs/assets/cliffs.md
           const i = Math.floor(x / 14), j = Math.floor(y / 14), k = Math.floor(z / 14); if (i < m.i0 || k < m.k0 || i >= m.i0 + m.nx || k >= m.k0 + m.nz) return NaN;

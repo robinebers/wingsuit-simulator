@@ -24,10 +24,11 @@ export function devicePage(opt) {
     last = t;
   });
   const flush = () => {
-    const body = { stage, phase: window.__wing?.state?.phase, frames: frames.splice(0), problems: problems.splice(0), at: performance.now(), loaded: stage === 'loading' ? loaded() : undefined };
+    const body = { stage, phase: window.__wing?.state?.phase, frames: frames.splice(0), problems: problems.splice(0), at: performance.now() };
     return send('part', body);
   };
-  const loaded = () => { const r = performance.getEntriesByType('resource').filter((e) => !e.name.includes('__device')); return { files: r.length, bytes: r.reduce((a, e) => a + (e.encodedBodySize || 0), 0), sent: r.reduce((a, e) => a + (e.transferSize || 0), 0) }; };
+  /** Milliseconds after opening the page at which each stage of the start was over, see main.ts. */
+  const marks = () => Object.fromEntries(performance.getEntriesByType('mark').map((m) => [m.name, Math.round(m.startTime)]));
 
   const sign = document.createElement('div');
   sign.style.cssText = 'position:fixed;left:50%;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:99;padding:8px 14px;border-radius:12px;background:#000b;color:#fff;font:600 14px/1.3 system-ui;text-align:center;pointer-events:none;width:max-content;max-width:88vw';
@@ -41,11 +42,11 @@ export function devicePage(opt) {
     await send('start', { agent: navigator.userAgent, screen: [screen.width, screen.height], view: [innerWidth, innerHeight], dpr: devicePixelRatio, hdr: matchMedia('(dynamic-range: high)').matches, cores: navigator.hardwareConcurrency, gpu: info ?? null, query: location.search });
     const beat = setInterval(flush, 3000);
     await window.__wing.ready;
-    const ready = performance.now(), first = loaded();
+    const ready = performance.now();
     stage = 'start';
-    await send('ready', { ready, first, error: window.__wing.error });
+    await send('ready', { ready, marks: marks(), error: window.__wing.error });
     if (window.__wing.error) return say(`The game did not start: ${window.__wing.error}`);
-    void window.__wing.complete?.then(() => send('complete', { complete: performance.now(), all: loaded() }));
+    void window.__wing.complete?.then(() => send('complete', { complete: performance.now() }));
     const { state, engine, stats, playAutopilot } = window.__wing;
     const report = (name) => send('stats', { stage: name, size: engine.displaySize, render: engine.renderSize, ...stats() });
 
@@ -79,7 +80,7 @@ export function devicePage(opt) {
     } else if (opt.film) problem('film', 'this browser cannot record a canvas');
     clearInterval(beat);
     await flush();
-    await send('done', { phase: state.phase, loaded: loaded() });
+    await send('done', { phase: state.phase });
     say('Done, thank you. You can close this page.');
   })().catch((e) => { problem('tool', e.stack ?? e); void flush(); say(`The test stopped: ${e.message ?? e}`); });
 }

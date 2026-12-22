@@ -1,4 +1,4 @@
-"""Snow-bearing ridge lines above 2900 m, where the wind lifts spindrift. Writes src/render/water/data/ridges.bin:
+"""Snow-bearing ridge lines above 2900 m, where the wind lifts spindrift. Writes src/render/water/data/ridges.bin (gzip it):
 f32 little-endian, 8 per point: x, y, z, sharpness 0..1, ridge direction x and z, exposure 0..1 (height over the
 surroundings), length in metres that the point stands for.
 usage: python -I ridges.py <shared_dir> <out.bin> [preview.png]

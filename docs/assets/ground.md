@@ -20,7 +20,7 @@ View distance and density fall with speed (`Fields.reach`), because motion blur 
 
 ## Files in `public/ground/`
 
-Little-endian.
+Little-endian. The two meshes are shipped as `plants.bin.gz` and `rocks.bin.gz` (`assets.md`) and become this again when they are loaded.
 
 - `plants.bin`, `plants.json`: made by `tools/blender/ground/build_plants.py OUT_DIR`. Vertices of 16 bytes, then u16 indices relative to
   each mesh's first vertex. `4 x snorm16` position in units of `size` and tint (1 follows the meadow's colour, 0 own colour),
@@ -36,8 +36,9 @@ Little-endian.
 ```sh
 blender -t 3 -b --factory-startup -P tools/blender/ground/bake_rock.py -- scan.gltf object_name out.npz 1024   # one scan, a few seconds
 python tools/blender/ground/snow_chunk.py out.npz 1 512
-python tools/blender/ground/pack_rocks.py public/ground BAKES a01:angular ... n06:round r01:round s01:snow s02:snow
-python tools/blender/ground/build_plants.py public/ground
+python tools/blender/ground/pack_rocks.py <plain>/ground BAKES a01:angular ... n06:round r01:round s01:snow s02:snow
+python tools/blender/ground/build_plants.py <plain>/ground
+node tools/pack/pack.mjs <plain> ground
 ```
 The shapes in use and their order: a01 a02 a04 a06 b07 b11 b13 n03 (angular), n06 r01 (round), s01 s02 (snow). Needs numpy, scipy, Pillow.
 
