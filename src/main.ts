@@ -122,7 +122,8 @@ async function boot() {
       const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
       if (pace) pace.resize(range);
       else pace = new Pace(range);
-      eng.resize(w, h, pace.scale);
+      eng.resize(w, h, full);
+      eng.setScale(pace.scale);
     };
     fit();
     window.addEventListener('resize', fit);
@@ -202,7 +203,7 @@ async function boot() {
       if (!dt) return;
       fps = fps ? fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
       if (frozen) return;
-      if (paced && pace!.scale !== eng.renderScale) eng.resize(...eng.displaySize, pace!.scale);
+      if (paced) eng.setScale(pace!.scale);
       tick(dt);
     };
     requestAnimationFrame(loop);

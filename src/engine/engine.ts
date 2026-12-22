@@ -148,6 +148,8 @@ export class Engine {
   displaySize: [number, number] = [0, 0];
   renderSize: [number, number] = [0, 0];
   renderScale = 1;
+  /** Render scale the targets were made for: the largest that setScale() can choose. */
+  maxScale = 1;
   near = 0.1;
   canvasFormat: GPUTextureFormat = 'bgra8unorm';
   cpuMs = 0;
@@ -344,15 +346,25 @@ export class Engine {
     });
   }
 
-  resize(displayW: number, displayH: number, scale = this.renderScale) {
+  /**
+   * Changes the render scale between two frames. Free of charge: the picture then fills only the upper left part of the targets, and
+   * every history survives. Shaders must take the size of the picture from frame.renderSize, never from textureDimensions().
+   */
+  setScale(scale: number) {
+    this.renderScale = Math.min(scale, this.maxScale);
+    this.renderSize = this.displaySize.map((n) => Math.max(16, Math.round(n * this.renderScale))) as [number, number];
+  }
+
+  /** New targets for this display size and for render scales up to `scale`. */
+  resize(displayW: number, displayH: number, scale = this.maxScale) {
     const dw = Math.max(16, Math.round(displayW));
     const dh = Math.max(16, Math.round(displayH));
     const rw = Math.max(16, Math.round(dw * scale));
     const rh = Math.max(16, Math.round(dh * scale));
-    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && rw === this.renderSize[0] && rh === this.renderSize[1]) return;
+    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && scale === this.maxScale) return;
     this.displaySize = [dw, dh];
     this.renderSize = [rw, rh];
-    this.renderScale = scale;
+    this.renderScale = this.maxScale = scale;
     this.canvas.width = dw;
     this.canvas.height = dh;
     if (this.targets) for (const t of Object.values(this.targets)) (t as GPUTexture).destroy();
@@ -426,6 +438,7 @@ export class Engine {
       colorAttachments: [color(t.albedo), color(t.normal), color(t.material), color(t.velocity)],
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
+    gp.setViewport(0, 0, ...this.renderSize, 0, 1);
     for (const m of this.modules)
       if (m.gbuffer) {
         gp.setBindGroup(0, this.bind.frame);
@@ -441,6 +454,7 @@ export class Engine {
         colorAttachments: [{ view: t.hdr.createView(), loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: t.depth.createView(), depthReadOnly: true },
       });
+      tp.setViewport(0, 0, ...this.renderSize, 0, 1);
       for (const m of this.modules)
         if (m.transparent) {
           tp.setBindGroup(0, this.bind.frame);
