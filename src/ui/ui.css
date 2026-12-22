@@ -1,0 +1,492 @@
+/*
+ * One typeface, two lines, two numbers.
+ *
+ * The bottom line is the ground: speed stands on it, height hovers above it and comes down with the pilot.
+ * Horizontal quantities are set wide, vertical ones tall. Speed gains weight.
+ * Everything is measured in --m, one hundredth of the picture's width on a 16:10 screen.
+ */
+
+@font-face {
+  font-family: 'Special Gothic UI';
+  src: url('/fonts/special-gothic.woff2') format('woff2');
+  font-weight: 400 700;
+  font-stretch: 75% 125%;
+  font-display: block;
+}
+
+@property --m {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 14px;
+}
+
+.wsui {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.wsui .stage {
+  --m: min(1cqw, 1.6cqh);
+  /* Ultra-wide screens keep both numbers within sight of the pilot. */
+  --x: max(0px, (100cqw - 205cqh) / 2);
+  --l: calc(max(4 * var(--m), env(safe-area-inset-left, 0px) + 1.6 * var(--m)) + var(--x));
+  --r: calc(max(4 * var(--m), env(safe-area-inset-right, 0px) + 1.6 * var(--m)) + var(--x));
+  --t: max(4 * var(--m), env(safe-area-inset-top, 0px) + 1.6 * var(--m));
+  --g: max(4.8 * var(--m), env(safe-area-inset-bottom, 0px) + 3.6 * var(--m));
+  --small: clamp(14px, 0.62 * var(--m) + 7.4px, 27px);
+  --tiny: clamp(12px, 0.5 * var(--m) + 6px, 22px);
+
+  position: absolute;
+  inset: 0;
+  color: #fff;
+  font-family: 'Special Gothic UI', 'Helvetica Neue', Arial, sans-serif;
+  font-size: var(--small);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-kerning: normal;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wsui .stage > * {
+  position: absolute;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.25s,
+    visibility 0s 0.25s;
+}
+
+.wsui .stage > .on {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.5s,
+    visibility 0s;
+}
+
+/* Every box below is exactly as tall as its capitals, so things align by ink and not by line height. */
+.wsui :is(.name, .prompt, .run, .unit, .small, .value, .count i) {
+  text-box: trim-both cap alphabetic;
+}
+
+/* A fine dark contour carries white type over snow; the soft part only settles it. Both vanish over forest. */
+.wsui :is(.name, .fig) {
+  text-shadow:
+    0 0 1.5px rgb(8 16 28 / 0.86),
+    0 0 0.018em rgb(8 16 28 / 0.7),
+    0 0.006em 0.034em rgb(8 16 28 / 0.42),
+    0 0.014em 0.15em rgb(8 16 28 / 0.26);
+}
+.wsui :is(.prompt, .unit, .small, .value) {
+  text-shadow:
+    0 0 1.5px rgb(8 16 28 / 0.95),
+    0 0 2.5px rgb(8 16 28 / 0.78),
+    0 1px 4px rgb(8 16 28 / 0.44),
+    0 0 14px rgb(8 16 28 / 0.32);
+}
+
+.wsui b {
+  font-weight: 700;
+}
+
+/* ---------- picture exposure and terrain line ---------- */
+
+.wsui .veil {
+  inset: 0;
+  background: #000;
+}
+.wsui .stage > .veil.on {
+  opacity: var(--dark, 1);
+}
+
+.wsui .section {
+  inset: 0;
+  overflow: hidden;
+}
+.wsui .section svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  stroke-width: max(1.5px, 0.11 * var(--m));
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.wsui .faint {
+  opacity: 0.24;
+}
+.wsui .mask,
+.wsui .unmask {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  will-change: transform;
+}
+
+/* ---------- headline and what to press ---------- */
+
+.wsui .head {
+  left: var(--l);
+  top: var(--t);
+}
+.wsui .name {
+  font-size: calc(9.2 * var(--m));
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.wsui .prompt {
+  font-size: calc(2.35 * var(--m));
+  font-weight: 500;
+  letter-spacing: -0.005em;
+}
+.wsui .head .prompt {
+  margin-top: calc(3.9 * var(--m));
+}
+
+/* ---------- the two numbers ---------- */
+
+/* Room for --n digits of --d em each. The spare 0.05em on the left keeps a full number right aligned. */
+.wsui .fig,
+.wsui .run {
+  flex: none;
+  width: calc(var(--n) * var(--d) * 1em + 0.05em);
+  height: 0.71em;
+}
+/* Fixed size plus containment, and not itself a flex item: only then does the browser lay it out on its own. */
+.wsui .run {
+  text-align: right;
+  font-kerning: none;
+  contain: size layout style;
+}
+
+.wsui .speed {
+  left: var(--l);
+  bottom: var(--g);
+  will-change: transform;
+}
+/*
+ * Empty cells are pushed out to the left, so the number always starts at the margin. A new digit is there at once; only
+ * under the parachute, when a digit goes away, the rest glides into the free space.
+ */
+.wsui .set {
+  display: flex;
+  align-items: flex-end;
+  transform: translateX(calc(var(--blank, 0) * -0.842 * 12.6 * var(--m)));
+}
+.wsui .stage[data-mode='canopy'] .set.glide {
+  transition: transform 0.45s cubic-bezier(0.3, 0, 0.1, 1);
+}
+.wsui .speed .fig {
+  font-size: calc(12.6 * var(--m));
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+  --n: 3;
+  --d: 0.842;
+  /* The side bearing of the first digit, so that its ink stands on the margin. */
+  margin-left: calc(-0.075em - 0.05em);
+}
+.wsui .unit {
+  margin-left: calc(0.4 * var(--m));
+  font-size: calc(2.3 * var(--m));
+  font-weight: 650;
+}
+
+.wsui .height {
+  right: var(--r);
+  bottom: var(--g);
+}
+.wsui .lift {
+  display: flex;
+  align-items: flex-end;
+  will-change: transform;
+}
+/* In flight the position is set about ten times a second and the compositor fills the frames in between. */
+.wsui .lift.glide {
+  transition: transform 0.12s linear;
+}
+.wsui .height .fig {
+  font-size: calc(9.2 * var(--m));
+  font-stretch: 75%;
+  font-weight: 590;
+  --n: 4;
+  --d: 0.47;
+  margin-left: -0.05em;
+}
+
+/* ---------- small type ---------- */
+
+.wsui .small {
+  font-size: var(--small);
+  letter-spacing: 0.006em;
+}
+
+.wsui .exits {
+  left: var(--l);
+  bottom: var(--g);
+  display: flex;
+  gap: calc(2.4 * var(--m));
+}
+.wsui :is(.exits, .weather) .small {
+  display: flex;
+  gap: 0.45em;
+  font-size: calc(1.12 * var(--small));
+  font-weight: 550;
+}
+
+.wsui .weather {
+  right: var(--r);
+  /* On the baseline of "Press Space to jump". */
+  top: calc(var(--t) + 12.1 * var(--m) - 0.71 * 1.12 * var(--small));
+}
+.wsui [hidden] {
+  display: none;
+}
+
+.wsui .controls {
+  left: var(--l);
+  bottom: calc(var(--g) - 2.5 * var(--m));
+  display: flex;
+  gap: calc(1.7 * var(--m));
+}
+.wsui .controls .small {
+  font-weight: 550;
+  word-spacing: 0.08em;
+}
+.wsui .credits {
+  right: var(--r);
+  bottom: calc(var(--g) - 2.5 * var(--m));
+}
+.wsui .credits .small {
+  font-size: var(--tiny);
+  font-stretch: 94%;
+  font-weight: 600;
+}
+
+/* Where the controls need the room, the credit line breaks once. */
+@container (max-width: 1420px) {
+  .wsui .credits .small {
+    width: 33em;
+    line-height: 1.35;
+    text-align: right;
+    text-wrap: balance;
+    white-space: normal;
+  }
+}
+
+/* ---------- countdown ---------- */
+
+.wsui .count {
+  top: var(--t);
+  bottom: var(--g);
+  right: var(--r);
+  width: 0.47em;
+  /* The digits' own side bearing, so that their ink stands on the margin. */
+  margin: 0 -0.046em;
+  /* Capitals exactly from the top line to the ground line. */
+  font-size: calc((100cqh - var(--t) - var(--g)) / 0.71);
+  font-stretch: 75%;
+  text-shadow:
+    0 0 1px rgb(8 16 28 / 0.5),
+    0 0.002em 0.008em rgb(8 16 28 / 0.4),
+    0 0.005em 0.05em rgb(8 16 28 / 0.26);
+}
+.wsui .count.left {
+  right: auto;
+  left: var(--l);
+}
+.wsui .count i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-style: normal;
+  visibility: hidden;
+}
+.wsui .count.on i.now {
+  visibility: visible;
+}
+
+/* ---------- things that come and go in flight ---------- */
+
+.wsui .hint {
+  left: 0;
+  right: 0;
+  /* Between the pilot's feet and the top of the speed. */
+  bottom: calc(var(--g) + 10.2 * var(--m));
+  display: flex;
+  justify-content: center;
+}
+
+/* On the top line, in the gap between the longest headline and the height. */
+.wsui .note {
+  left: calc(var(--l) + 52 * var(--m));
+  top: var(--t);
+}
+
+/* ---------- the end: the flight display at rest ---------- */
+
+.wsui .label {
+  position: absolute;
+  left: calc(var(--empty, 0) * 0.47 * 9.2 * var(--m));
+  bottom: calc(-2.5 * var(--m));
+  visibility: hidden;
+}
+.wsui .rest {
+  bottom: var(--g);
+  /* From the ink of the speed to the ink of the drop, so that all gaps in the row come out equal. */
+  left: calc(var(--l) + 37 * var(--m));
+  right: calc(var(--r) + 19.3 * var(--m));
+  display: flex;
+  justify-content: space-evenly;
+}
+.wsui .stat {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  /* Never narrower than the longest label, however short the value is. */
+  font-size: var(--small);
+  min-width: 6.2em;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.wsui .on .stat {
+  opacity: 1;
+  transition: opacity 0.6s;
+}
+.wsui .stat .unit {
+  font-size: calc(1.95 * var(--m));
+}
+.wsui .value {
+  font-size: calc(3.5 * var(--m));
+  font-weight: 640;
+}
+/* Distance is a horizontal quantity, like speed. */
+.wsui .distance .value {
+  font-stretch: 125%;
+  letter-spacing: -0.02em;
+}
+.wsui .stage:is([data-mode='landed'], [data-mode='died']) .label {
+  visibility: visible;
+}
+
+.wsui .loading {
+  left: var(--l);
+  bottom: calc(var(--g) - 2.5 * var(--m));
+}
+
+/* ---------- death ---------- */
+
+.wsui .stage[data-mode='died'] > .head {
+  /* A little above the middle, where the eye rests. */
+  top: calc(50cqh - 9.6 * var(--m));
+}
+.wsui .stage[data-mode='died'] .name {
+  font-size: calc(15 * var(--m));
+}
+.wsui .stage[data-mode='died'] .prompt {
+  margin-top: calc(4.2 * var(--m));
+}
+.wsui .died {
+  left: var(--l);
+  bottom: var(--g);
+  display: flex;
+  gap: calc(4.6 * var(--m));
+}
+.wsui .died .stat {
+  opacity: 1;
+  min-width: 0;
+}
+.wsui .fast .value {
+  font-stretch: 125%;
+}
+.wsui .high .value {
+  font-stretch: 75%;
+}
+
+/* ---------- timing ---------- */
+
+.wsui .stage[data-mode='loading'] > .veil {
+  transition: none;
+}
+
+/* The black lifts slowly. The drawn line stays a moment longer, over the mountain it was measured from. */
+.wsui .stage[data-mode='title'] > .veil {
+  transition:
+    opacity 1.7s cubic-bezier(0.45, 0, 0.25, 1),
+    visibility 0s 1.7s;
+}
+.wsui .stage[data-mode='title'] > .section {
+  transition:
+    opacity 1.2s 0.5s,
+    visibility 0s 1.7s;
+}
+.wsui .stage[data-mode='title'] > .head {
+  transition: opacity 0.9s 0.35s;
+}
+.wsui .stage[data-mode='title'] > :is(.exits, .weather, .controls, .credits) {
+  transition: opacity 0.9s 0.9s;
+}
+
+/* The countdown and the first flight numbers are cuts, not fades. */
+.wsui .stage > .count,
+.wsui .stage > .count.on {
+  transition: none;
+}
+.wsui .stage[data-mode='countdown'] > :not(.count) {
+  transition-duration: 0.12s, 0s;
+}
+.wsui .stage[data-mode='flight'] > :is(.speed, .height) {
+  transition: none;
+}
+
+/* Landing: the numbers come to rest one after the other. */
+.wsui .stage[data-mode='landed'] > .height {
+  transition: opacity 0.6s 0.5s;
+}
+.wsui .stage[data-mode='landed'] .airtime {
+  transition-delay: 0.15s;
+}
+.wsui .stage[data-mode='landed'] .closest {
+  transition-delay: 0.27s;
+}
+.wsui .stage[data-mode='landed'] .distance {
+  transition-delay: 0.39s;
+}
+
+/* Impact: black in the same frame. Then the words alone, while the picture of the place slowly comes up in the dark. */
+.wsui .stage[data-mode='black'] > * {
+  transition: none;
+}
+.wsui .stage[data-mode='died'] > .veil {
+  transition: opacity 2.6s cubic-bezier(0.3, 0, 0.3, 1);
+}
+.wsui .stage[data-mode='died'] > .head {
+  transition: opacity 1.1s cubic-bezier(0.3, 0, 0.3, 1);
+}
+.wsui .stage[data-mode='died'] .prompt {
+  opacity: 0;
+}
+.wsui .stage[data-mode='died'][data-breathed] .prompt {
+  opacity: 1;
+  transition: opacity 0.9s;
+}
+.wsui .stage > .died.on {
+  transition: opacity 0.9s;
+}
+
+.wsui .stage[data-paused] > :is(.veil, .head) {
+  transition: opacity 0.16s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wsui .set {
+    transition: none;
+  }
+}

@@ -1,0 +1,341 @@
+{
+ "version": 1,
+ "start": "jungfrau",
+ "exits": [
+  {
+   "id": "jungfrau",
+   "name": "Jungfrau",
+   "about": "North-west ridge, with the whole valley below.",
+   "x": 2160,
+   "z": 2586,
+   "y": 4039.6,
+   "heading": 345,
+   "views": [
+    {
+     "azimuth": [
+      230,
+      251
+     ],
+     "radius": [
+      7.2,
+      6.2
+     ],
+     "height": [
+      1.4,
+      0.6
+     ],
+     "fov": [
+      44,
+      41
+     ],
+     "seconds": 28,
+     "x": 0.26
+    },
+    {
+     "azimuth": [
+      252,
+      236
+     ],
+     "radius": [
+      40,
+      36
+     ],
+     "height": [
+      7,
+      5
+     ],
+     "fov": [
+      24,
+      22
+     ],
+     "seconds": 20,
+     "x": 0.3
+    },
+    {
+     "azimuth": [
+      188,
+      174
+     ],
+     "radius": [
+      3.8,
+      6
+     ],
+     "height": [
+      1,
+      3.2
+     ],
+     "fov": [
+      54,
+      54
+     ],
+     "seconds": 18,
+     "x": 0.2
+    }
+   ]
+  },
+  {
+   "id": "silberhorn",
+   "name": "Silberhorn",
+   "about": "A white pyramid straight above Lauterbrunnen.",
+   "x": 1501,
+   "z": 2928,
+   "y": 3694.2,
+   "heading": 275,
+   "views": [
+    {
+     "azimuth": [
+      146,
+      170
+     ],
+     "radius": [
+      7.4,
+      6.4
+     ],
+     "height": [
+      1.3,
+      0.8
+     ],
+     "fov": [
+      44,
+      42
+     ],
+     "seconds": 28,
+     "x": 0.24
+    },
+    {
+     "azimuth": [
+      98,
+      118
+     ],
+     "radius": [
+      40,
+      36
+     ],
+     "height": [
+      6,
+      5
+     ],
+     "fov": [
+      26,
+      24
+     ],
+     "seconds": 20,
+     "x": 0.28
+    },
+    {
+     "azimuth": [
+      214,
+      228
+     ],
+     "radius": [
+      6.5,
+      6
+     ],
+     "height": [
+      1,
+      0.8
+     ],
+     "fov": [
+      46,
+      44
+     ],
+     "seconds": 18,
+     "x": 0.22
+    }
+   ]
+  },
+  {
+   "id": "muerren",
+   "name": "Mürren wall",
+   "about": "Nearly 800 metres of limestone and meadow.",
+   "x": -2461,
+   "z": -1243,
+   "y": 1589.6,
+   "heading": 80,
+   "views": [
+    {
+     "azimuth": [
+      304,
+      286
+     ],
+     "radius": [
+      7.4,
+      6.2
+     ],
+     "height": [
+      1.3,
+      0.7
+     ],
+     "fov": [
+      46,
+      44
+     ],
+     "seconds": 28,
+     "x": 0.24
+    },
+    {
+     "azimuth": [
+      96,
+      112
+     ],
+     "radius": [
+      40,
+      34
+     ],
+     "height": [
+      6,
+      5
+     ],
+     "fov": [
+      28,
+      26
+     ],
+     "seconds": 20,
+     "x": 0.26
+    },
+    {
+     "azimuth": [
+      172,
+      188
+     ],
+     "radius": [
+      3.8,
+      5.6
+     ],
+     "height": [
+      1,
+      2.8
+     ],
+     "fov": [
+      54,
+      54
+     ],
+     "seconds": 18,
+     "x": 0.2
+    }
+   ]
+  }
+ ],
+ "landings": [
+  {
+   "id": "staubbach",
+   "name": "Staubbach meadow",
+   "x": -2026,
+   "z": -2722,
+   "y": 811.4,
+   "radius": 66
+  },
+  {
+   "id": "camping",
+   "name": "Lauterbrunnen south",
+   "x": -1642,
+   "z": -2548,
+   "y": 793.8,
+   "radius": 72
+  },
+  {
+   "id": "buchen",
+   "name": "Buchen meadow",
+   "x": -1884,
+   "z": -2418,
+   "y": 808.9,
+   "radius": 48
+  },
+  {
+   "id": "hasenbach",
+   "name": "Hasenbach meadow",
+   "x": -1570,
+   "z": -2064,
+   "y": 801.4,
+   "radius": 76
+  },
+  {
+   "id": "sandbach-north",
+   "name": "Upper valley floor",
+   "x": -1762,
+   "z": -1810,
+   "y": 804.4,
+   "radius": 80
+  },
+  {
+   "id": "sandbach",
+   "name": "Sandbach meadow",
+   "x": -1806,
+   "z": -1618,
+   "y": 808.1,
+   "radius": 96
+  },
+  {
+   "id": "truemmelbach-north",
+   "name": "Trümmelbach north",
+   "x": -1916,
+   "z": -1254,
+   "y": 814.5,
+   "radius": 98
+  },
+  {
+   "id": "truemmelbach",
+   "name": "Trümmelbach meadow",
+   "x": -1970,
+   "z": -1058,
+   "y": 818.4,
+   "radius": 68
+  },
+  {
+   "id": "truemmelbach-south",
+   "name": "Trümmelbach south",
+   "x": -2048,
+   "z": -870,
+   "y": 821.9,
+   "radius": 76
+  },
+  {
+   "id": "sichellauenen-north",
+   "name": "Mid valley",
+   "x": -2012,
+   "z": -480,
+   "y": 829.6,
+   "radius": 56
+  },
+  {
+   "id": "sichellauenen",
+   "name": "Mid valley south",
+   "x": -1862,
+   "z": -294,
+   "y": 832.7,
+   "radius": 64
+  },
+  {
+   "id": "aegertenbach",
+   "name": "Below Mürren",
+   "x": -2214,
+   "z": 302,
+   "y": 849.1,
+   "radius": 91
+  },
+  {
+   "id": "stechelberg-station",
+   "name": "Cable car meadow",
+   "x": -2348,
+   "z": 584,
+   "y": 853.6,
+   "radius": 73
+  },
+  {
+   "id": "stechelberg",
+   "name": "Stechelberg meadow",
+   "x": -2548,
+   "z": 1290,
+   "y": 874.9,
+   "radius": 65
+  },
+  {
+   "id": "stechelberg-south",
+   "name": "Stechelberg south",
+   "x": -2430,
+   "z": 1624,
+   "y": 890.8,
+   "radius": 56
+  }
+ ]
+}

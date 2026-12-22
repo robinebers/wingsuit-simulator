@@ -1,0 +1,17 @@
+{
+ "note": "The 12 hero shots of the flight, in order. World frame metres; yaw clockwise from north, pitch up, fov vertical, degrees. refs = codes in $S/reference. Render with heroes.py.",
+ "shots": [
+  {"n": 1, "name": "exit-ledge", "pos": [2162.7, 4045.9, 2591.3], "yaw": 333, "pitch": -13, "fov": 70, "refs": ["R02", "S02", "S04"]},
+  {"n": 2, "name": "first-drop", "pos": [2110, 3880, 2400], "yaw": 325, "pitch": -32, "fov": 80, "refs": ["R04", "R05", "G04"]},
+  {"n": 3, "name": "glacier", "pos": [1689.9, 3246.5, 1726.8], "yaw": 349.6, "pitch": -26, "fov": 65, "view": "glacier-close", "refs": ["G02", "G08", "G15"]},
+  {"n": 4, "name": "above-clouds", "pos": [900, 3500, 1700], "yaw": 318, "pitch": -24, "fov": 75, "refs": ["C01", "C04", "C09"]},
+  {"n": 5, "name": "inside-cloud", "pos": [-350, 2750, 1350], "yaw": 315, "pitch": -15, "fov": 80, "refs": ["C07", "C05", "C10"]},
+  {"n": 6, "name": "valley-reveal", "pos": [-1500, 2300, 900], "yaw": 338, "pitch": -24, "fov": 80, "refs": ["V04", "V07", "C05"]},
+  {"n": 7, "name": "wall-proximity", "pos": [-2464.6, 1230.6, -270], "yaw": 342, "pitch": -6, "fov": 75, "view": "west-wall-15m", "refs": ["W01", "V08", "W02"]},
+  {"n": 8, "name": "waterfall-pass", "pos": [-2060, 985, -2870], "yaw": 293, "pitch": 0, "fov": 80, "refs": ["W02", "W03", "F02"]},
+  {"n": 9, "name": "treetop-skim", "pos": [-2754, 1691, -808], "yaw": 20, "pitch": -18, "fov": 70, "view": "treetops-10m", "refs": ["R10", "R11", "R14"]},
+  {"n": 10, "name": "village", "pos": [-2560, 1880, 120], "yaw": 241.7, "pitch": -22.1, "fov": 60, "view": "muerren-air", "refs": ["M02", "M04", "M07"]},
+  {"n": 11, "name": "canopy-flight", "pos": [-2400, 1150, 900], "yaw": 8, "pitch": -10, "fov": 75, "refs": ["R16", "V04", "V10"]},
+  {"n": 12, "name": "landing", "pos": [-2531, 893.3, 1726], "yaw": 8, "pitch": 6, "fov": 70, "view": "landing-meadow", "refs": ["R17", "V15", "M01"]}
+ ]
+}

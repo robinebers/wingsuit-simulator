@@ -1,0 +1,80 @@
+{
+ "about": "Real trees detected in swisstopo swissSURFACE3D minus swissALTI3D. Format in docs/assets/heights.md.",
+ "count": 1568419,
+ "file": "trees.bin.gz",
+ "bytes": 11898514,
+ "stride": 12,
+ "fields": [
+  {
+   "name": "x",
+   "type": "f32",
+   "offset": 0
+  },
+  {
+   "name": "z",
+   "type": "f32",
+   "offset": 4
+  },
+  {
+   "name": "height",
+   "type": "u8",
+   "offset": 8,
+   "scale": 0.25
+  },
+  {
+   "name": "radius",
+   "type": "u8",
+   "offset": 9,
+   "scale": 0.1
+  },
+  {
+   "name": "species",
+   "type": "u8",
+   "offset": 10
+  },
+  {
+   "name": "seed",
+   "type": "u8",
+   "offset": 11
+  }
+ ],
+ "cells": {
+  "file": "trees_cells.bin.gz",
+  "bytes": 47362,
+  "x0": -8192.0,
+  "z0": -8192.0,
+  "size": 64.0,
+  "nx": 256,
+  "nz": 256,
+  "entries": 65537,
+  "maxPerCell": 637,
+  "used": 24630
+ },
+ "species": [
+  {
+   "id": 0,
+   "name": "spruce",
+   "count": 930656
+  },
+  {
+   "id": 1,
+   "name": "larch",
+   "count": 7044
+  },
+  {
+   "id": 2,
+   "name": "broadleaf",
+   "count": 289833
+  },
+  {
+   "id": 3,
+   "name": "shrub",
+   "count": 340886
+  }
+ ],
+ "height": {
+  "min": 1.25,
+  "median": 10.0,
+  "max": 59.0
+ }
+}

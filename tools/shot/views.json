@@ -1,0 +1,42 @@
+{
+ "note": "Written by make-views.py from the real terrain. pos = x east, y elevation, z south in metres; yaw clockwise from north, pitch up, fov vertical, all in degrees. \"sun\" follows the sun. agl = height above bare ground.",
+ "views": {
+  "jungfrau-exit": {"pos": [2160.0, 4041.6, 2586.0], "yaw": 345.0, "pitch": -20.0, "fov": 75, "what": "exit on the Jungfrau, in the direction of the jump", "agl": 2.0},
+  "exit-silberhorn": {"pos": [1501.0, 3696.2, 2928.0], "yaw": 275.0, "pitch": -20.0, "fov": 75, "what": "exit Silberhorn, in the direction of the jump", "agl": 2.0},
+  "exit-muerren": {"pos": [-2455.6, 1591.6, -1244.0], "yaw": 80.0, "pitch": -20.0, "fov": 75, "what": "exit M\u00fcrren wall, in the direction of the jump", "agl": 22.6},
+  "summit-n": {"pos": [2192.5, 4170.2, 2923.5], "yaw": 0.0, "pitch": -6.0, "fov": 65, "what": "summit panorama, north", "agl": 12.0},
+  "summit-e": {"pos": [2192.5, 4170.2, 2923.5], "yaw": 90.0, "pitch": -6.0, "fov": 65, "what": "summit panorama, east", "agl": 12.0},
+  "summit-s": {"pos": [2192.5, 4170.2, 2923.5], "yaw": 180.0, "pitch": -6.0, "fov": 65, "what": "summit panorama, south", "agl": 12.0},
+  "summit-w": {"pos": [2192.5, 4170.2, 2923.5], "yaw": 270.0, "pitch": -6.0, "fov": 65, "what": "summit panorama, west", "agl": 12.0},
+  "glacier-close": {"pos": [1689.9, 3246.5, 1726.8], "yaw": 349.6, "pitch": -26.0, "fov": 65, "what": "crevasses of the ice fall from 16 m above the ice", "agl": 16.0},
+  "rock-30m": {"pos": [-2702.6, 1311.3, 180.5], "yaw": 246.4, "pitch": 0.0, "fov": 65, "what": "sunlit limestone of the west wall from 30 m", "agl": 200.6},
+  "rock-5m": {"pos": [-2741.8, 1311.3, 197.6], "yaw": 246.4, "pitch": 0.0, "fov": 65, "what": "sunlit limestone of the west wall from 5 m", "agl": 38.6},
+  "rock-shade-20m": {"pos": [-1313.5, 1145.1, -1624.3], "yaw": 102.3, "pitch": 0.0, "fov": 65, "what": "shaded limestone of the east wall from 20 m", "agl": 152.6},
+  "west-wall-15m": {"pos": [-2464.6, 1230.6, -270.0], "yaw": 342.0, "pitch": -6.0, "fov": 75, "what": "proximity flight 15 m beside the west wall, looking down the valley", "agl": 263.7},
+  "above-clouds": {"pos": [150.0, 3150.0, 1450.0], "yaw": 320.7, "pitch": -30.0, "fov": 70, "what": "high above the valley, looking down onto the cloud layer", "agl": 609.7},
+  "valley-south": {"pos": [-2250.0, 1500.0, 3300.0], "yaw": 1.5, "pitch": -7.7, "fov": 65, "what": "the whole U-shaped valley from its southern end", "agl": 388.7},
+  "staubbach": {"pos": [-1844.0, 792.3, -2992.0], "yaw": 262.6, "pitch": 27.4, "fov": 72, "what": "Staubbach fall from the middle of the valley", "agl": 5.0},
+  "treetops-10m": {"pos": [-2754.0, 1691.0, -808.0], "yaw": 20.0, "pitch": -18.0, "fov": 70, "what": "10 m above the spruce tops", "agl": 40.5},
+  "muerren-air": {"pos": [-2560.0, 1880.0, 120.0], "yaw": 241.7, "pitch": -22.1, "fov": 60, "what": "Muerren on its terrace above the cliff, from the air", "agl": 903.4},
+  "chalet-20m": {"pos": [-3381.3, 1393.2, 1978.9], "yaw": 304.7, "pitch": 23.5, "fov": 60, "what": "a single chalet in Gimmelwald from 20 m", "agl": 3.0},
+  "landing-meadow": {"pos": [-2531.0, 893.3, 1726.0], "yaw": 8.0, "pitch": 6.0, "fov": 70, "what": "the landing meadow from 2 m, looking down the valley", "agl": 2.0},
+  "into-sun": {"pos": [-1700.0, 2300.0, -300.0], "yaw": "sun", "pitch": "sun", "fov": 75, "what": "straight into the sun, which stands over the Jungfrau in the morning", "pitchOffset": -12, "agl": 1440.6},
+  "down-1500m": {"pos": [-2150.0, 2343.9, 100.0], "yaw": 0.0, "pitch": -85.0, "fov": 65, "what": "looking down on the valley from 1,500 m", "agl": 1500.0},
+  "valley-flight": {"pos": [-2150.0, 1199.5, 700.0], "yaw": 6.0, "pitch": -7.0, "fov": 85, "what": "typical flight position between the walls, 260 m above the river", "agl": 273.8},
+  "weather-sunny": {"pos": [2053.5, 4156.2, 3021.5], "yaw": 54.8, "pitch": 0.0, "fov": 50, "what": "windy and clear: spindrift blowing off the summit ridge", "weather": "sunny", "agl": 125.9},
+  "weather-broken": {"pos": [150.0, 3330.0, 1450.0], "yaw": 318.0, "pitch": -16.0, "fov": 72, "what": "just above a broken cloud layer, the valley in the gaps", "weather": "broken", "agl": 789.7},
+  "weather-flurries": {"pos": [2160.0, 4041.6, 2586.0], "yaw": "sun", "pitch": 6.0, "fov": 72, "what": "ice crystals glittering against the sun at the exit", "weather": "flurries", "agl": 2.0},
+  "weather-snow": {"pos": [-2720.0, 1740.0, 330.0], "yaw": 253.7, "pitch": -11.3, "fov": 62, "what": "snow showers over Muerren, new snow on the terrace", "weather": "snow", "agl": 723.7},
+  "weather-storm": {"pos": [-1750.0, 2050.0, -500.0], "yaw": 250.0, "pitch": 6.0, "fov": 80, "what": "the front with its towers coming over the western ridge", "weather": "storm", "agl": 1221.8},
+  "weather-clearing": {"pos": [-1950.0, 1500.0, -300.0], "yaw": 308.0, "pitch": -14.0, "fov": 80, "what": "after the rain: wet walls, fog, rainbow opposite the sun", "weather": "clearing", "agl": 667.2},
+  "weather-golden": {"pos": [-2900.0, 2050.0, 500.0], "yaw": 112.0, "pitch": 4.0, "fov": 62, "what": "last light on the Jungfrau, the valley already in shade", "weather": "golden", "agl": 500.2}
+ },
+ "flights": {
+  "wall": {"speed": 55, "fov": 85, "what": "proximity flight along the west wall", "points": [[-2823.4, 1330.0, 500.0], [-2799.7, 1319.0, 420.0], [-2758.5, 1308.0, 340.0], [-2713.6, 1297.0, 260.0], [-2673.4, 1286.0, 180.0], [-2634.3, 1275.0, 100.0], [-2587.6, 1264.0, 20.0], [-2534.4, 1253.0, -60.0], [-2488.2, 1242.0, -140.0], [-2459.4, 1231.0, -220.0], [-2443.5, 1220.0, -300.0], [-2427.8, 1209.0, -380.0], [-2407.2, 1198.0, -460.0], [-2381.2, 1187.0, -540.0], [-2352.9, 1176.0, -620.0], [-2333.7, 1165.0, -700.0], [-2325.5, 1154.0, -780.0], [-2321.9, 1143.0, -860.0], [-2319.5, 1132.0, -940.0], [-2318.3, 1121.0, -1020.0]]},
+  "glacier": {"speed": 60, "fov": 85, "what": "from the exit down over the glacier", "points": [[2144.5, 3911.9, 2528.0], [2082.4, 3538.7, 2296.2], [1978.8, 3411.3, 1909.9], [1875.3, 3248.3, 1523.5], [1771.8, 3159.7, 1137.1], [1668.2, 2579.8, 750.7]]},
+  "valley": {"speed": 55, "fov": 85, "what": "through the middle of the valley, 220 m above the river", "points": [[-2300.0, 1138.8, 1300.0], [-2200.0, 1136.9, 800.0], [-2080.0, 1092.5, 300.0], [-1950.0, 1055.0, -200.0], [-1850.0, 1047.9, -700.0], [-1800.0, 1050.9, -1200.0], [-1790.0, 1026.8, -1700.0]]},
+  "trees": {"speed": 45, "fov": 85, "what": "low over the forest on the terrace", "points": [[-2774.0, 1681.7, -548.0], [-2754.0, 1689.1, -678.0], [-2754.0, 1690.6, -808.0], [-2744.0, 1709.9, -938.0], [-2729.0, 1740.0, -1068.0], [-2714.0, 1747.9, -1198.0]]},
+  "landing": {"speed": 11, "fov": 75, "what": "canopy approach to the landing meadow, down to 2 m", "lookAhead": 25, "points": [[-2545.0, 933.3390350341797, 1831.0], [-2539.0, 913.3390350341797, 1781.0], [-2534.0, 897.3390350341797, 1744.0], [-2531.0, 893.5390350341797, 1726.0], [-2529.0, 893.8061370849609, 1711.0]]}
+ },
+ "sets": {"weather": ["weather-sunny", "weather-broken", "weather-flurries", "weather-snow", "weather-storm", "weather-clearing", "weather-golden"], "exits": ["jungfrau-exit", "exit-silberhorn", "exit-muerren"], "quick": ["jungfrau-exit", "valley-flight", "west-wall-15m", "landing-meadow"], "perf": ["jungfrau-exit", "glacier-close", "above-clouds", "valley-flight", "west-wall-15m", "treetops-10m", "landing-meadow"], "near": ["glacier-close", "rock-30m", "rock-5m", "rock-shade-20m", "west-wall-15m", "treetops-10m", "chalet-20m", "landing-meadow"]}
+}

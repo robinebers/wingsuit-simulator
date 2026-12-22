@@ -1,0 +1,41 @@
+/**
+ * Asset pipeline: turns the files in public/ into GPU textures and typed arrays without stalling the page.
+ *
+ *   import { AssetProgress, loadColorLevel, loadHeightLevel, loadNormalLayers, warmUpWorkers } from './engine/assets';
+ *
+ *   warmUpWorkers();                          // first thing on the page, they start while the rest of the code loads
+ *   const progress = new AssetProgress();
+ *   const [height, color, rock] = await Promise.all([
+ *     loadHeightLevel(device, levels.L0, progress.task('heights', levels.L0.bytes)),
+ *     loadColorLevel(device, colors.L0, { onProgress: progress.task('aerial', colors.L0.bytes) }),
+ *     loadNormalLayers(device, ['rock.webp', 'scree.webp'], { base: '/materials/', onProgress: progress.task('rock', 9e6) }),
+ *   ]);
+ *   // meanwhile in every frame: bar.value = progress.tick(dt)
+ *   // height.texture, height.minmax for the GPU; height.cpu, height.peaks, height.min, height.max for the simulation
+ *
+ * Good to know
+ * - File names are relative to `world/`. Pass `base` for another folder, or an address that starts with `/`.
+ * - Downloads, unpacking and decoding run in up to six module workers, compression and mips on the GPU. Start all loaders
+ *   at the same time: together they keep their temporary memory below 600 MB and wait for each other if they have to.
+ * - A loader rejects with an AssetError whose `url` names the file. Network errors and 5xx answers are tried three more times.
+ * - The device needs ASSET_FEATURES. Height rasters are r16unorm and rg16unorm, which WebGPU cannot filter: bind them as
+ *   `unfilterable-float` and use textureLoad.
+ * - Packing of material images, measured quality and the tests are described in docs/assets/assets.md.
+ */
+export { ASSET_FEATURES, temporaryMemory } from './gpu';
+export { AssetError, fetchBytes, type FetchOptions, type ProgressFn } from './fetch';
+export { AssetProgress } from './progress';
+export type { LoadOptions, TileLevel, TileRef } from './tiles';
+export { loadHeightLevel, loadSurfaceLevel, MINMAX_BLOCK, type HeightLevel, type HeightLevelInfo, type Peaks, type SurfaceLevel } from './heights';
+export { loadColorLevel } from './color';
+export { loadLayerArray, loadNormalLayers, loadTexture, type LayerKind, type LayerOptions, type TextureOptions } from './textures';
+export { loadBytes, loadGLB, loadGzip, loadJSON } from './files';
+export { parseGLB, type GLB, type GLBAnimation, type GLBChannel, type GLBImage, type GLBMaterial, type GLBMesh, type GLBMorph, type GLBNode, type GLBPrimitive, type GLBSkin } from './glb';
+export { BlockEncoder, blockTextureFormat, createBlockTexture, type BlockFormat } from './bcn';
+export { generateMips, type MipFilter } from './mips';
+
+import { pool } from './pool';
+/** Starts the workers early, for example while the page fetches its manifests. */
+export const warmUpWorkers = (): void => void pool.warmUp();
+/** Ends the workers and frees their memory. They also end by themselves after 15 idle seconds. */
+export const stopWorkers = () => pool.dispose();

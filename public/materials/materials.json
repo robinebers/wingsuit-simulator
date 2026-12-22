@@ -1,0 +1,948 @@
+{
+ "version": 1,
+ "generated": "2026-12-22",
+ "pixels": 2048,
+ "conventions": {
+  "tiling": "Every image repeats in both directions. Row 0 is the top of the image; on a wall the top is up. uv = (right, down) / size_m",
+  "detail": "rgb * 2 is a factor on linear albedo, 0.5 means unchanged. Linear data, never decode as sRGB. Average 1 over any area wider than detailNeutralAbove_m",
+  "height": "metres outwards from the mean surface = (alpha - heightMid) * heightRange_m",
+  "normal": "x = r * 2 - 1 (right), y = g * 2 - 1 (UP in the image, OpenGL), z = sqrt(1 - x*x - y*y). Derived from the height, same amplitude",
+  "roughness": "b, perceptual (alpha = roughness squared), absolute values, no remapping needed",
+  "occlusion": "a, 1 = open, up to about 1 m, for sky light only"
+ },
+ "layers": [
+  {
+   "id": 0,
+   "name": "limestone_a",
+   "about": "Blocky, bedded grey limestone: beds, joints, small ledges",
+   "detailHeight": "00_limestone_a_dh.webp",
+   "normalRoughAo": "00_limestone_a_nra.webp",
+   "bytes": [
+    3405646,
+    3713836
+   ],
+   "size_m": 20.0,
+   "meanAlbedo": [
+    0.315,
+    0.3,
+    0.272
+   ],
+   "heightRange_m": 0.38972,
+   "heightMid": 0.51732,
+   "detailNeutralAbove_m": 3.0,
+   "sharpBeyond_m": 9.0,
+   "roughness": {
+    "p1": 0.72,
+    "median": 0.816,
+    "p99": 0.95
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": true,
+   "sources": [
+    "Rock023",
+    "marble_cliff_03",
+    "marble_cliff_06",
+    "marble_cliff_04",
+    "rock_face_03"
+   ]
+  },
+  {
+   "id": 1,
+   "name": "limestone_b",
+   "about": "Smooth, massive limestone with black and ochre water streaks",
+   "detailHeight": "01_limestone_b_dh.webp",
+   "normalRoughAo": "01_limestone_b_nra.webp",
+   "bytes": [
+    3391200,
+    3304972
+   ],
+   "size_m": 20.0,
+   "meanAlbedo": [
+    0.345,
+    0.33,
+    0.3
+   ],
+   "heightRange_m": 0.22798,
+   "heightMid": 0.50586,
+   "detailNeutralAbove_m": 3.0,
+   "sharpBeyond_m": 9.0,
+   "roughness": {
+    "p1": 0.55,
+    "median": 0.755,
+    "p99": 0.93
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": true,
+   "sources": [
+    "marble_cliff_05",
+    "rock_08"
+   ]
+  },
+  {
+   "id": 2,
+   "name": "gneiss",
+   "about": "High alpine gneiss and schist, fractured and frost shattered",
+   "detailHeight": "02_gneiss_dh.webp",
+   "normalRoughAo": "02_gneiss_nra.webp",
+   "bytes": [
+    3470550,
+    4002310
+   ],
+   "size_m": 14.0,
+   "meanAlbedo": [
+    0.172,
+    0.163,
+    0.149
+   ],
+   "heightRange_m": 0.26307,
+   "heightMid": 0.53138,
+   "detailNeutralAbove_m": 2.6,
+   "sharpBeyond_m": 6.3,
+   "roughness": {
+    "p1": 0.6,
+    "median": 0.726,
+    "p99": 0.92
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": true,
+   "sources": [
+    "Rock026",
+    "Rock024",
+    "marble_cliff_06",
+    "marble_cliff_02",
+    "rock_face_03"
+   ]
+  },
+  {
+   "id": 3,
+   "name": "scree",
+   "about": "Angular scree, 3 to 60 cm",
+   "detailHeight": "03_scree_dh.webp",
+   "normalRoughAo": "03_scree_nra.webp",
+   "bytes": [
+    3542024,
+    5049506
+   ],
+   "size_m": 8.0,
+   "meanAlbedo": [
+    0.275,
+    0.265,
+    0.245
+   ],
+   "heightRange_m": 0.30257,
+   "heightMid": 0.2664,
+   "detailNeutralAbove_m": 1.6,
+   "sharpBeyond_m": 3.6,
+   "roughness": {
+    "p1": 0.76,
+    "median": 0.854,
+    "p99": 0.96
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": [
+    "rocks_ground_01",
+    "gray_rocks",
+    "rocky_trail",
+    "rock_08",
+    "rock_face_03"
+   ]
+  },
+  {
+   "id": 4,
+   "name": "snow",
+   "about": "Wind-packed snow with ripples, sastrugi and drift. Wind blows towards +V, steep faces look towards +V",
+   "detailHeight": "04_snow_dh.webp",
+   "normalRoughAo": "04_snow_nra.webp",
+   "bytes": [
+    3202640,
+    3000710
+   ],
+   "size_m": 12.8,
+   "meanAlbedo": [
+    0.835,
+    0.845,
+    0.86
+   ],
+   "heightRange_m": 0.14745,
+   "heightMid": 0.44456,
+   "detailNeutralAbove_m": 2.0,
+   "sharpBeyond_m": 5.8,
+   "roughness": {
+    "p1": 0.4,
+    "median": 0.657,
+    "p99": 0.9
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": false,
+   "sources": []
+  },
+  {
+   "id": 5,
+   "name": "ice",
+   "about": "Bare, dusty glacier ice. Foliation bands run along V (the direction of flow)",
+   "detailHeight": "05_ice_dh.webp",
+   "normalRoughAo": "05_ice_nra.webp",
+   "bytes": [
+    2722770,
+    3113620
+   ],
+   "size_m": 12.8,
+   "meanAlbedo": [
+    0.3449,
+    0.3673,
+    0.3751
+   ],
+   "heightRange_m": 0.30968,
+   "heightMid": 0.59738,
+   "detailNeutralAbove_m": 2.2,
+   "sharpBeyond_m": 5.8,
+   "roughness": {
+    "p1": 0.16,
+    "median": 0.583,
+    "p99": 0.78
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": false,
+   "sources": []
+  },
+  {
+   "id": 6,
+   "name": "meadow",
+   "about": "Alpine meadow with clover, buttercup, daisy, hawkbit, yarrow",
+   "detailHeight": "06_meadow_dh.webp",
+   "normalRoughAo": "06_meadow_nra.webp",
+   "bytes": [
+    5033426,
+    4587400
+   ],
+   "size_m": 4.0,
+   "meanAlbedo": [
+    0.0888,
+    0.1224,
+    0.033
+   ],
+   "heightRange_m": 0.08852,
+   "heightMid": 0.55178,
+   "detailNeutralAbove_m": 0.8,
+   "sharpBeyond_m": 1.8,
+   "roughness": {
+    "p1": 0.7,
+    "median": 0.775,
+    "p99": 0.86
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": []
+  },
+  {
+   "id": 7,
+   "name": "forest",
+   "about": "Spruce forest floor: needles, moss, wood sorrel, twigs, cones",
+   "detailHeight": "07_forest_dh.webp",
+   "normalRoughAo": "07_forest_nra.webp",
+   "bytes": [
+    4100120,
+    2719354
+   ],
+   "size_m": 5.0,
+   "meanAlbedo": [
+    0.0597,
+    0.0509,
+    0.0213
+   ],
+   "heightRange_m": 0.12595,
+   "heightMid": 0.50788,
+   "detailNeutralAbove_m": 1.0,
+   "sharpBeyond_m": 2.3,
+   "roughness": {
+    "p1": 0.86,
+    "median": 0.906,
+    "p99": 0.97
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": [
+    "Ground077",
+    "Ground068"
+   ]
+  },
+  {
+   "id": 8,
+   "name": "gravel",
+   "about": "Compacted gravel road and trail",
+   "detailHeight": "08_gravel_dh.webp",
+   "normalRoughAo": "08_gravel_nra.webp",
+   "bytes": [
+    3426244,
+    3289298
+   ],
+   "size_m": 5.0,
+   "meanAlbedo": [
+    0.255,
+    0.235,
+    0.2
+   ],
+   "heightRange_m": 0.05635,
+   "heightMid": 0.42339,
+   "detailNeutralAbove_m": 1.1,
+   "sharpBeyond_m": 2.3,
+   "roughness": {
+    "p1": 0.78,
+    "median": 0.898,
+    "p99": 0.97
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": [
+    "Ground069",
+    "rocky_trail",
+    "rock_08"
+   ]
+  },
+  {
+   "id": 9,
+   "name": "riverbed",
+   "about": "Rounded grey cobbles in grit",
+   "detailHeight": "09_riverbed_dh.webp",
+   "normalRoughAo": "09_riverbed_nra.webp",
+   "bytes": [
+    3629298,
+    3997418
+   ],
+   "size_m": 7.0,
+   "meanAlbedo": [
+    0.245,
+    0.245,
+    0.235
+   ],
+   "heightRange_m": 0.21915,
+   "heightMid": 0.28308,
+   "detailNeutralAbove_m": 1.4,
+   "sharpBeyond_m": 3.2,
+   "roughness": {
+    "p1": 0.42,
+    "median": 0.625,
+    "p99": 0.86
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": [
+    "Rocks024L",
+    "ganges_river_pebbles",
+    "river_small_rocks",
+    "rock_08",
+    "rock_face_03"
+   ]
+  },
+  {
+   "id": 10,
+   "name": "asphalt",
+   "about": "Worn mountain road asphalt",
+   "detailHeight": "10_asphalt_dh.webp",
+   "normalRoughAo": "10_asphalt_nra.webp",
+   "bytes": [
+    3478790,
+    2819170
+   ],
+   "size_m": 5.0,
+   "meanAlbedo": [
+    0.098,
+    0.097,
+    0.094
+   ],
+   "heightRange_m": 0.00628,
+   "heightMid": 0.53781,
+   "detailNeutralAbove_m": 1.1,
+   "sharpBeyond_m": 2.3,
+   "roughness": {
+    "p1": 0.74,
+    "median": 0.849,
+    "p99": 0.95
+   },
+   "rotate": true,
+   "mirrorU": true,
+   "wall": false,
+   "sources": [
+    "Asphalt031",
+    "asphalt_pit_lane"
+   ]
+  },
+  {
+   "id": 11,
+   "name": "ledges",
+   "about": "Stepped limestone with moss and grass on every ledge",
+   "detailHeight": "11_ledges_dh.webp",
+   "normalRoughAo": "11_ledges_nra.webp",
+   "bytes": [
+    3961432,
+    4303122
+   ],
+   "size_m": 12.0,
+   "meanAlbedo": [
+    0.2518,
+    0.2384,
+    0.1952
+   ],
+   "heightRange_m": 0.31494,
+   "heightMid": 0.52888,
+   "detailNeutralAbove_m": 2.0,
+   "sharpBeyond_m": 5.4,
+   "roughness": {
+    "p1": 0.76,
+    "median": 0.806,
+    "p99": 0.95
+   },
+   "rotate": false,
+   "mirrorU": true,
+   "wall": true,
+   "sources": [
+    "Rock023",
+    "marble_cliff_03",
+    "marble_cliff_06",
+    "rock_face_03",
+    "Moss001"
+   ]
+  }
+ ],
+ "macro": {
+  "name": "macro_cliff",
+  "height": "macro_cliff_h.webp",
+  "normalAo": "macro_cliff_n.webp",
+  "bytes": [
+   3084202,
+   4541342
+  ],
+  "size_m": 128.0,
+  "heightRange_m": 3.29888,
+  "heightMid": 0.69493,
+  "mirrorU": true,
+  "wall": true,
+  "sources": [
+   "Rock023",
+   "marble_cliff_03",
+   "marble_cliff_05"
+  ],
+  "decode": "height image: value = (r * 256 + g) * 255 / 65535, metres = (value - heightMid) * heightRange_m, outwards positive. normal image: r, g normal as above, b occlusion up to 9 m. Both opaque. The height is lossless, never blend r and g of different texels before combining them unless with equal weights"
+ },
+ "totalBytes": 94890400,
+ "classes": {
+  "0 rock": [
+   {
+    "layer": "limestone_a",
+    "slopeIn": [
+     38,
+     48
+    ],
+    "elevationOut": [
+     2350,
+     2950
+    ],
+    "when": "blocky zones: large-scale noise (40 to 90 m) below 0.5, or class 0 on slopes under 68 degrees",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      4.5,
+      9.0
+     ]
+    },
+    "roughness": [
+     0.72,
+     0.95
+    ]
+   },
+   {
+    "layer": "limestone_b",
+    "slopeIn": [
+     62,
+     72
+    ],
+    "elevationOut": [
+     2350,
+     2950
+    ],
+    "when": "smooth plates: the same noise above 0.5 on steep walls",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      4.5,
+      9.0
+     ]
+    },
+    "roughness": [
+     0.55,
+     0.93
+    ]
+   },
+   {
+    "layer": "gneiss",
+    "slopeIn": [
+     0,
+     0
+    ],
+    "elevationIn": [
+     2350,
+     2950
+    ],
+    "when": "everything high",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      3.1,
+      6.3
+     ]
+    },
+    "roughness": [
+     0.6,
+     0.92
+    ]
+   },
+   {
+    "layer": "ledges",
+    "slopeIn": [
+     30,
+     42
+    ],
+    "slopeOut": [
+     66,
+     80
+    ],
+    "elevationOut": [
+     2100,
+     2400
+    ],
+    "when": "photo is green: g > 1.04 * max(r, b), weight smoothstep(1.02, 1.12, g / max(r, b))",
+    "albedo": 0.7,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      2.7,
+      5.4
+     ]
+    },
+    "roughness": [
+     0.76,
+     0.95
+    ]
+   },
+   {
+    "layer": "scree",
+    "slopeOut": [
+     34,
+     42
+    ],
+    "when": "flat parts of class 0 (ledges, cliff foot)",
+    "albedo": 0.9,
+    "normal": 1.0,
+    "displace": 0.8,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.8,
+      3.6
+     ]
+    },
+    "roughness": [
+     0.76,
+     0.96
+    ]
+   }
+  ],
+  "1 scree": [
+   {
+    "layer": "scree",
+    "slopeOut": [
+     42,
+     52
+    ],
+    "when": "above 52 degrees use the rock rule",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.8,
+      3.6
+     ]
+    },
+    "roughness": [
+     0.76,
+     0.96
+    ]
+   }
+  ],
+  "2 snow": [
+   {
+    "layer": "snow",
+    "slopeOut": [
+     55,
+     65
+    ],
+    "when": "above 65 degrees show rock",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      2.9,
+      5.8
+     ]
+    },
+    "roughness": [
+     0.4,
+     0.9
+    ]
+   }
+  ],
+  "3 glacier ice": [
+   {
+    "layer": "ice",
+    "when": "V along the fall line of the smoothed terrain",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      2.9,
+      5.8
+     ]
+    },
+    "roughness": [
+     0.16,
+     0.78
+    ]
+   },
+   {
+    "layer": "snow",
+    "when": "where the photo is bright: weight smoothstep(0.5, 0.7, luminance)",
+    "albedo": 1.0,
+    "normal": 0.8,
+    "displace": 0.8,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      2.9,
+      5.8
+     ]
+    },
+    "roughness": [
+     0.4,
+     0.9
+    ]
+   }
+  ],
+  "4 grass": [
+   {
+    "layer": "meadow",
+    "slopeOut": [
+     40,
+     52
+    ],
+    "when": "full strength under and beyond the grass blades",
+    "albedo": 0.85,
+    "normal": 0.7,
+    "displace": 0.6,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      0.9,
+      1.8
+     ]
+    },
+    "roughness": [
+     0.7,
+     0.86
+    ]
+   },
+   {
+    "layer": "ledges",
+    "slopeIn": [
+     40,
+     52
+    ],
+    "when": "steep grass is a mix of turf and rock steps",
+    "albedo": 0.7,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      2.7,
+      5.4
+     ]
+    },
+    "roughness": [
+     0.76,
+     0.95
+    ]
+   }
+  ],
+  "5 forest floor": [
+   {
+    "layer": "forest",
+    "slopeOut": [
+     45,
+     58
+    ],
+    "when": "above 58 degrees use ledges",
+    "albedo": 0.9,
+    "normal": 0.8,
+    "displace": 0.8,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.1,
+      2.3
+     ]
+    },
+    "roughness": [
+     0.86,
+     0.97
+    ]
+   }
+  ],
+  "6 dirt or gravel road": [
+   {
+    "layer": "gravel",
+    "when": "always",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.1,
+      2.3
+     ]
+    },
+    "roughness": [
+     0.78,
+     0.97
+    ]
+   }
+  ],
+  "7 asphalt": [
+   {
+    "layer": "asphalt",
+    "when": "always",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.1,
+      2.3
+     ]
+    },
+    "roughness": [
+     0.74,
+     0.95
+    ]
+   }
+  ],
+  "8 water": [
+   {
+    "layer": "riverbed",
+    "when": "only seen through shallow water",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 0.5,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.6,
+      3.2
+     ]
+    },
+    "roughness": [
+     0.42,
+     0.86
+    ]
+   }
+  ],
+  "9 building": [
+   {
+    "layer": "gravel",
+    "when": "strip around walls that no building mesh covers",
+    "albedo": 0.8,
+    "normal": 0.8,
+    "displace": 0.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.1,
+      2.3
+     ]
+    },
+    "roughness": [
+     0.78,
+     0.97
+    ]
+   }
+  ],
+  "10 riverbed": [
+   {
+    "layer": "riverbed",
+    "when": "always",
+    "albedo": 1.0,
+    "normal": 1.0,
+    "displace": 1.0,
+    "tint": [
+     1,
+     1,
+     1
+    ],
+    "scale": 1.0,
+    "closeUp": {
+     "scale": 0.23,
+     "strength": 0.5,
+     "fade_m": [
+      1.6,
+      3.2
+     ]
+    },
+    "roughness": [
+     0.42,
+     0.86
+    ]
+   }
+  ]
+ }
+}

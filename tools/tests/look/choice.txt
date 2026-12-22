@@ -1,0 +1,152 @@
+# Real flight footage (one video, wingsuit from the Aiguille du Midi, 3,842 m, wide action camera, 48 fps)
+R01 | 57711367@$S/raw/look/video/f/m_54.5.jpg | flight-exit-rock | exit: gneiss right below, one side in sun, one in shade
+R02 | 57711367@$S/raw/look/video/f/m_57.5.jpg | flight-exit-glacier | 2 s before the jump: near rock, glacier and snow behind, valley haze at the top right
+R03 | 57711367@$S/raw/look/video/f/m_66.jpg | flight-into-sun | sun in frame: white disc with a wide glow, suit almost black
+R04 | 57711367@$S/raw/look/video/f/m_68.jpg | flight-first-drop | rock wall beside the flyer, tilted horizon, sky from deep blue to white
+R05 | 57711367@$S/raw/look/video/f/m_72.jpg | flight-shade-edge | mountain shadow against sunlit slope, valley floor blue with distance
+R06 | 57711367@$S/raw/look/video/f/m_84.jpg | flight-high-over-moraine | wide view from height: haze, white moraine, horizon band
+R07 | 57711367@$S/raw/look/video/f/m_110.jpg | flight-ridge | 100 m over grass and scree
+R08 | 57711367@$S/raw/look/video/f/m_116.jpg | flight-banked | banked close to a slope, stones and grass sharp
+R09 | 57711367@$S/raw/look/video/f/m_119.5.jpg | flight-own-shadow | own shadow racing over boulders and meadow about 10 m below
+R10 | 57711367@$S/raw/look/video/f/m_123.jpg | flight-treetop | a few metres over bushes: 98 px per frame and still only 3 px blur
+R11 | 57711367@$S/raw/look/video/f/m_126.jpg | flight-trees-side | conifers at eye level, lit against dark gaps
+R12 | 57711367@$S/raw/look/video/f/m_131.jpg | flight-gorge-entry | forest edge and gorge, black shade against sunlit rock
+R13 | 57711367@$S/raw/look/video/f/m_135.jpg | flight-gorge | shaded side drops to black, sunlit side clips: the real contrast of such footage
+R14 | 57711367@$S/raw/look/video/f/m_146.jpg | flight-over-forest | forest carpet from 150 m, village and far slope in haze
+R15 | 57711367@$S/raw/look/video/f/m_174.jpg | flight-canopy-down | under canopy: forest from above with side light, lines in frame
+R16 | 57711367@$S/raw/look/video/f/m_183.jpg | flight-canopy-forward | under canopy: slow, sharp, forest and road
+R17 | 57711367@$S/raw/look/video/f/m_195.jpg | flight-landing | touchdown on grass: bright, low contrast grass texture near the lens
+
+# Valley of Lauterbrunnen
+V01 | 24429925 | valley-from-wengen-noon | whole valley late in the morning of a clear May day: haze gradient, forest, falls
+V02 | 112913457 | valley-haze-june-morning | from above Wengen at 08:45: strong morning haze, lit meadows glow through it
+V03 | 104784172 | valley-evening-june | evening side light, lit forest edge against shaded wall
+V04 | 46548693 | valley-morning-west-wall-lit | the default light of our flight: west wall lit, east side and floor still in shade
+V05 | 3299817 | valley-overcast | overcast evening: distance fades to grey-blue, no blue cast near by
+V06 | 52871359 | valley-backlit-haze | into the sun: walls become flat blue shapes
+V07 | 119185551 | valley-drone-both-walls | drone at Muerren: shaded east side against sunlit west wall in one exposure (panorama, bent)
+V08 | 167919467 | valley-drone-west-wall | drone detail: sunlit wall 8.7 times brighter than shaded wall, forest edge, floor in shade
+V09 | 119150976 | valley-drone-north | drone: valley mouth, forest, evening sun flare (panorama, bent)
+V10 | 24429870 | gimmelwald-north-morning | morning haze towards the north, solved distances 0.5 to 8 km
+V11 | 24429880 | gimmelwald-north-backlit | same place, 70 degrees from the sun: haze layers in shade
+V12 | 121298316 | valley-from-muerren-wide | 18 mm view down between the walls to the floor
+V13 | 168300358 | valley-stechelberg-down | valley head and Rottal from Muerren
+V14 | 3647205 | valley-from-schynige-platte | whole valley from 10 km north, solved distances 3 to 18 km: haze by distance
+V15 | 143716671 | valley-floor-noon | valley floor at noon, both walls
+V16 | 91647295 | valley-head-morning | first light, blue shade, Schmadri fall in the distance
+V17 | 39372183 | muerren-terrace-day | terrace, forest and hazy valley behind
+
+# The limestone walls
+W01 | 7469762 | wall-close-helicopter | wall close up with a helicopter for scale: blue-grey skin, cream dry rock, hard black streaks
+W02 | 7435226 | wall-staubbach-full | Staubbach and wall in full morning sun: cream plates, ochre wet zone, streaks, ledges with grass
+W03 | 7435206 | wall-top-staubbach | wall edge with trees and the lip of the fall
+W04 | 7435031 | wall-east-from-behind-fall | sunlit east wall seen from behind the Staubbach, black foreground rock
+W05 | 7469969 | wall-edge-light-shade | wall corner: lit edge against shaded wall
+W06 | 91636010 | wall-buchenbach | rust and black streaks, first light
+W07 | 7470356 | wall-and-hut | shaded wall behind a sunlit hut
+W08 | 179103279 | wall-hazy-august | hazy August morning, low contrast wall at 1.5 km
+W09 | 7470217 | wall-ledges-gimmelwald | banded limestone with forest on ledges, 1.5 to 4 km
+
+# Falls
+F01 | 7435141 | staubbach-morning | Staubbach in the sun: rope at the top, mist in the lower half
+F02 | 91637290 | muerrenbach-close | Muerrenbach: braided strands on wet rock, cable car for scale
+F03 | 91637287 | muerrenbach-full | full height with forest at the foot
+F04 | 91633498 | staubbach-evening | soft light, village below
+F05 | 120617568 | staubbach-spring | Staubbach, church and meadow in May
+F06 | 112913454 | staubbach-long-exposure | 3 s exposure, overcast: NOT a motion reference
+F07 | 129806701 | staubbach-low-water | October, little water: thin veil on ochre rock
+
+# Forest
+T01 | 61886023 | forest-steep-cloud | spruces on steep rock with torn cloud between them
+T02 | 62062821 | forest-fog-cap | forest fading into the cloud base
+T03 | 61897562 | forest-cliff-edge | forest edge above the cliff and terrace meadows in side light
+T04 | 7503170 | forest-ridge-telephoto | dark spruce ridge against sunlit rock and snow, solved, with moon
+T05 | 68514944 | forest-conifers-aerial | conifer carpet with light edges from the air
+T06 | 54020089 | forest-young-aerial | bright young broadleaf forest from the air: the wrong colour for spruce
+T07 | 74138043 | forest-spruce-stand | inside a spruce stand
+T08 | 7503007 | forest-near-far | spruces at 250 m in front of rock and snow at 6 km
+
+# Meadows and villages
+M01 | 7469681 | meadows-lauterbrunnen | mown and unmown strips, broadleaf trees, barns
+M02 | 127446655 | muerren-drone-morning | Muerren from the air: roofs, forest, cliff edge
+M03 | 119185304 | muerren-drone-day | Muerren, Eiger to Breithorn (panorama, bent)
+M04 | 201910799 | wengen-roofs | Wengen: grey and red roofs, dark timber
+M05 | 7469683 | chalet-close | chalet: dark timber, white base, flower boxes, eternit roof
+M06 | 24429888 | chalet-gimmelwald | sun-burnt timber house in shade
+M07 | 48841282 | wengen-from-maennlichen | Wengen terrace and valley from 1,000 m above
+M08 | 7502034 | muerren-street | street level, noon
+M09 | 179103293 | lauterbrunnen-village-air | village, meadows and wall in August
+
+# Glacier, snow and high rock
+G01 | 202343981 | giessen-glacier-day | Giessen glacier and Silberhorn from the north
+G02 | 202343979 | giessen-glacier-evening | same view with evening side light: ice structure
+G03 | 202344028 | silberhorn-close | Silberhorn, sunlit and shaded snow side by side
+G04 | 46553345 | silberhorn-half-shade | only the snow face in the sun, everything else in blue shade: 12 to 1
+G05 | 46553460 | silberhorn-noon | shaded side with reflected light: 4 to 1
+G06 | 7502274 | jungfrau-telephoto | Jungfrau north-west side, solved, 2 to 6 km: rock, ice, snow
+G07 | 7502758 | moench-jungfrau-meadow | meadow, rock, snow and sky in one exposure, solved
+G08 | 7502458 | giessen-glacier-telephoto | ice fall with rock islands, solved
+G09 | 39366788 | jungfrau-from-maennlichen | evening side light on rock, snow and grass, solved
+G10 | 24429910 | jungfrau-from-sphinx | snow field and rock at noon from 3,570 m, solved
+G11 | 129806624 | snow-smooth-rock | smooth firn in raking light against dark rock and far valley
+G12 | 129806620 | snow-ridge-rock | rock dusted with snow on every ledge
+G13 | 129806182 | moench-close | gneiss and snow gullies
+G14 | 105241593 | sphinx-rock | warm brown gneiss close up
+G15 | 23463421 | serac-close | seracs: layered blocks, blue in the crack (Andes)
+G16 | 128153386 | nollen-ice | hanging ice on the Moench
+G17 | 3309798 | spelterini-jungfrau-1904 | balloon photograph above the clouds (1904, black and white)
+G18 | 4167954 | spelterini-jungfrau-west-1904 | balloon photograph of our exact slope (1904, black and white)
+G19 | 138949180 | aletsch-bands | glacier with dirt bands and crevasse pattern
+G21 | 7502133 | schwarzmoench-breithorn | rock, forest, alpine meadow and snow in one exposure, solved, 1.5 to 7 km
+G20 | 112785380 | silberhorn-glacier-tele | hanging glacier and limestone bands
+
+# Summit panoramas and far views
+S01 | 72952629 | jungfrau-summit-aletsch | from the summit of the Jungfrau: near-black sky, solved
+S02 | 59704009 | jungfrau-summit-east | from the summit, slide film, strong colour
+S03 | 59704008 | jungfrau-summit-south | from the summit, rock against snow
+S04 | 24429920 | jungfraujoch-north | from the Jungfraujoch to the lowlands: clouds, haze and snow
+S05 | 129806611 | jungfraujoch-north-october | same direction, valley haze in autumn
+S06 | 113084228 | schilthorn-to-jungfrau | from the Schilthorn towards the sun, solved, 5 to 14 km
+S07 | 113274596 | schilthorn-to-breithorn | neighbour frame, solved
+S08 | 98179114 | schilthorn-to-lowlands | haze out to 80 km, solved
+S09 | 106552061 | alps-from-airliner | sky at 11 km, for the zenith colour at altitude
+S10 | 84794732 | jungfrau-from-air | Jungfrau from the south-east at height
+S11 | 46981953 | jungfrau-sunrise | first sun, long blue shadows
+
+# Clouds
+C01 | 23614418 | cumulus-field-above | flyer above a cumulus field: size, gaps, dark forest below
+C02 | 23614422 | cumulus-field-above-2 | same flight, own arm in frame
+C03 | 23614386 | cumulus-towers | large cumulus in hazy light
+C04 | 23614626 | cumulus-beside | beside a cumulus tower, cauliflower edge
+C05 | 23614633 | cloud-gap | falling into a gap: soft veil edges, ground shows through
+C06 | 23614632 | cloud-edge-sky | cloud edge against deep blue sky
+C07 | 23614455 | inside-cloud | inside a cloud: flyers at three distances fade out
+C08 | 23614456 | cloud-deck-low-sun | closed deck at low sun: blue shade, pink tops
+C09 | 23614430 | cloud-shadows-ground | cloud shadows on fields and forest
+C10 | 23614480 | cloud-veil-forest | thin cloud over dark forest
+C11 | 23614471 | sun-over-deck | sun on the horizon over a deck
+C12 | 96019321 | cloud-sea-kiental | cloud sea in the next valley at sunset
+C13 | 97148312 | cloud-sea-mountain-shadow | mountain shadow with glory on a cloud sea
+C14 | 62189483 | cloud-on-peak | cloud torn at a dark peak
+C15 | 106554106 | broken-cloud-peaks | broken cloud between peaks from the air
+C16 | 154936036 | cloud-below-ridge | cumulus tops from a ridge
+
+# Action cameras, suits and parachutes
+A01 | 152116051 | exit-dolomites | exit seen from behind: limestone, forest and gravel far below
+A02 | 191868708 | flyer-mont-blanc | flyer against granite needles
+A03 | 160263563 | flyer-notch-peak | flyer in front of a cliff
+A04 | 8305333 | flyer-matterhorn | fisheye view beside the Matterhorn
+A05 | 5532353 | exit-brento | BASE exit over grey limestone
+A06 | 23614404 | sun-in-frame | sun in frame at altitude: small disc, no starburst, dark suit
+A07 | 23614354 | sun-glare-sea | sun, veil and reflection
+A08 | 23614440 | roll-blur | fast roll: blur grows to the edge of the frame
+A09 | 23614431 | ghost-flares | two round ghosts opposite the sun
+A10 | 23614505 | suit-close-red | suit surface: seams, ribs, print
+A11 | 23614625 | suit-white | white suit against sea and cloud
+A12 | 204106892 | selfie-canyon | helmet and harness against a rock wall
+A13 | 23614454 | flock-tilted | tilted horizon, three suits
+P01 | 23614374 | canopy-above | canopy lit from above, cells and ribs
+P02 | 112417783 | canopy-landing | flare before touchdown
+P03 | 204106893 | canopy-selfie | canopy, lines and risers from below
+P04 | 120493972 | paraglider-glaciers | glider against Grindelwald glaciers
+P05 | 66985684 | paraglider-valley | glider in front of a hazy forest slope

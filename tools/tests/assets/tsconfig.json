@@ -1,0 +1,5 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": { "allowImportingTsExtensions": true, "types": ["@webgpu/types", "vite/client"], "typeRoots": ["../../../node_modules/@webgpu", "../../../node_modules"] },
+  "include": ["./*.ts", "../../../src/engine/assets"]
+}

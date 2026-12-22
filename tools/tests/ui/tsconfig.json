@@ -1,0 +1,4 @@
+{
+  "extends": "../../../tsconfig.json",
+  "include": ["./*.ts", "../../../src/ui", "../../../src/game/state.ts"]
+}

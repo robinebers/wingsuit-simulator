@@ -1,0 +1,64 @@
+{
+ "about": "Valley walls as signed distance fields, from swisstopo swissSURFACE3D laser points. Format in docs/assets/cliffs.md.",
+ "version": 1,
+ "zones": [
+  "staubbach"
+ ],
+ "cell": 1,
+ "brick": 4,
+ "samples": 5,
+ "range": 3,
+ "count": 44856,
+ "box": [
+  -2424,
+  820,
+  -3000,
+  -2196,
+  1308,
+  -2492
+ ],
+ "files": [
+  {
+   "file": "cliffs_0.bin.gz",
+   "name": "staubbach",
+   "count": 44856,
+   "bytes": 2645116,
+   "raw": 5920992,
+   "box": [
+    -2424,
+    820,
+    -3000,
+    -2196,
+    1308,
+    -2492
+   ]
+  }
+ ],
+ "mask": {
+  "level": "L0",
+  "tile": 2048,
+  "tiles": [
+   {
+    "tx": 1,
+    "ty": 0,
+    "file": "cliffmask_L0_1_0.gz",
+    "bytes": 12428
+   }
+  ]
+ },
+ "sdf": {
+  "file": "cliffs_sdf.bin.gz",
+  "bytes": 1091692,
+  "raw": 2392444,
+  "cell": 2.0,
+  "samples": 8,
+  "stride": 7,
+  "range": 12.0,
+  "i0": -174,
+  "k0": -215,
+  "nx": 18,
+  "nz": 38,
+  "slots": 4998,
+  "count": 4623
+ }
+}
