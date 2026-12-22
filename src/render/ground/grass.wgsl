@@ -1,5 +1,6 @@
-// Draws the blades of grow.wgsl as curved triangle strips with 2 * SEGS + 1 vertices. Camera draws are not instanced: the index
-// buffer repeats the strip, which costs Apple GPUs half as much as thousands of tiny instances.
+// Draws the blades of grow.wgsl as curved triangle strips with 2 * segs + 1 vertices. Camera draws are not instanced: the index
+// buffer repeats the strip, which costs Apple GPUs half as much as thousands of tiny instances. An index holds the vertex in the
+// lowest 4 bits, then the blade, then the level of detail from bit 24. The first blade of a level comes in through baseVertex.
 #include "render/ground/instance.wgsl"
 #if SHADOW
 #include "shaders/shadowpass.wgsl"
@@ -8,16 +9,13 @@
 #endif
 
 @group(2) @binding(0) var<storage, read> blades: array<Inst>;
-override SEGS: u32 = 6u;
-override BASE: u32 = 0u;
-override STEP: u32 = 1u;
 
 struct Point { t: f32, x: f32, w: f32 }
 
 /** Position along and across the blade. kind 1 is a stalk with a seed head. */
-fn pointOf(v: u32, kind: u32) -> Point {
-  let last = v == 2u * SEGS;
-  var t = select(f32(v >> 1u) / f32(SEGS), 1.0, last);
+fn pointOf(v: u32, segs: u32, kind: u32) -> Point {
+  let last = v == 2u * segs;
+  var t = select(f32(v >> 1u) / f32(segs), 1.0, last);
   let x = select(f32(v & 1u) * 2.0 - 1.0, 0.0, last);
   var w = sqrt(max(1.0 - t * t * t, 0.0)) * min(0.72 + t * 1.6, 1.0);
   if (kind == 1u) {
@@ -30,12 +28,12 @@ fn pointOf(v: u32, kind: u32) -> Point {
 }
 
 #if SHADOW
-@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
-  let b = blades[BASE + i * STEP];
+@vertex fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) i: u32) -> @builtin(position) vec4f {
+  let b = blades[(vi >> 4u) + i * @{STEP}u];
   let len = f32((b.shape >> 10u) & 2047u) * 0.001;
-  let p = pointOf(v, 0u);
+  let p = pointOf(vi & 15u, 2u, 0u);
   let c = curveAt(p.t, len, unpack2x16float(b.tip));
-  let half = max(f32(b.shape >> 21u) * 0.0001 * f32(STEP), cascade.texel * 0.55);
+  let half = max(f32(b.shape >> 21u) * 0.0001 * @{STEP}.0, cascade.texel * 0.55);
   return cascade.viewProj * vec4f(b.rel + c.at + sideOf(b.shape) * (p.x * p.w * half), 1.0);
 }
 #else
@@ -47,12 +45,11 @@ struct VOut {
 }
 
 @vertex fn vs(@builtin(vertex_index) vi: u32) -> VOut {
-  let v = vi % (2u * SEGS + 1u);
-  let b = blades[BASE + vi / (2u * SEGS + 1u)];
+  let b = blades[(vi >> 4u) & 0xfffffu];
   let len = f32((b.shape >> 10u) & 2047u) * 0.001;
   let half = f32(b.shape >> 21u) * 0.0001;
   let kind = (b.misc >> 24u) & 15u;
-  let p = pointOf(v, kind);
+  let p = pointOf(vi & 15u, 6u - 2u * (vi >> 24u), kind);
   let c = curveAt(p.t, len, unpack2x16float(b.tip));
   let o = curveAt(p.t, len, unpack2x16float(b.old));
   let side = sideOf(b.shape);
@@ -87,7 +84,7 @@ struct VOut {
 
 /** Far blades are one triangle each, drawn without instancing: root left, root right, tip. */
 @vertex fn vsTiny(@builtin(vertex_index) vi: u32) -> VOut {
-  let b = blades[BASE + vi / 3u];
+  let b = blades[vi / 3u];
   let v = vi % 3u;
   let len = f32((b.shape >> 10u) & 2047u) * 0.001;
   let info = unpack4x8unorm(b.misc);
