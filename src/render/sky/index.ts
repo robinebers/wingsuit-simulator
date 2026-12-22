@@ -54,6 +54,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   let sunKey = '';
   let inCloud = 0;
   let block = 3, inside = false, sinceCut = 0;
+  let drawn: [number, number] = [1, 1]; // render size of the last frame
   const readY = [[0, 1, 2, 3, 0, 1], [0, 1, 2, 3, 0, 1]];
 
   const view = (t: GPUTexture, mip?: number) => (mip === undefined ? t.createView() : t.createView({ baseMipLevel: mip, mipLevelCount: 1 }));
@@ -178,8 +179,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     const order = [i % block, Math.floor(i / block)];
     const r = readY[front], b = buildY;
     const scale = TRUE_SUN.map((v, i) => v / eng.sunIlluminance[i]);
-    u.set([...scale, block, tw, th, order[0], order[1], r[0], r[1], r[2], r[3], r[4], r[5], 0, 0, b[0], b[1], b[2], b[3], b[4], b[5], 0, 0], 0);
+    u.set([...scale, block, tw, th, order[0], order[1], r[0], r[1], r[2], r[3], r[4], r[5], ...drawn, b[0], b[1], b[2], b[3], b[4], b[5], 0, 0], 0);
     eng.skyParams.set([...scale, 0], 0);
+    drawn = eng.renderSize;
   };
 
   return {

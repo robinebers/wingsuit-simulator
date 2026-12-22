@@ -73,7 +73,8 @@ fn cloudVelocity(uv: vec2f, distance: f32) -> vec2f {
 
   // History of the moments, and the disocclusion test: all four neighbours were clearly nearer than this surface.
   let prevUv = uv - jitterUv - velocity;
-  let st = prevUv * frame.renderSize - 0.5;
+  let st = prevUv * post.prevRenderSize - 0.5;
+  let prevLast = vec2i(post.prevRenderSize) - 1;
   let i = vec2i(floor(st));
   let f = st - floor(st);
   var m = vec4f(0.0);
@@ -84,11 +85,11 @@ fn cloudVelocity(uv: vec2f, distance: f32) -> vec2f {
   var spoiled = false;
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);
-    let s = textureLoad(prevMoments, clamp(i + o, vec2i(0), size - 1), 0);
+    let q = clamp(i + o, vec2i(0), prevLast);
+    let s = textureLoad(prevMoments, q, 0);
     let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
     m += s * w;
     farthest = max(farthest, s.w);
-    let q = clamp(i + o, vec2i(0), size - 1);
     if (textureLoad(prevNear, q, 0).r < expected * 0.9) {
       let v = textureLoad(prevMotion, q, 0).xy;
       let other = length((v - velocity) * frame.renderSize);

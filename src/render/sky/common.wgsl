@@ -4,7 +4,7 @@ struct SkyU {
   sunScale: vec4f,    // rgb: true solar illuminance / frame.sunIlluminance, a: pixels per side of a block that shares one cloud ray
   trace: vec4f,       // number of cloud rays across and down, pixel inside each block that is traced this frame
   volY: vec4f,        // altitudes of the light volume that is being read: bottom, layer start, layer end, top
-  volW: vec4f,        // their texture coordinates: x = layer start, y = layer end
+  volW: vec4f,        // their texture coordinates: x = layer start, y = layer end. zw: size of the picture in the history
   bakeY: vec4f,       // the same for the volume that is being built
   bakeW: vec4f,
   bakeDrift: vec4f,   // xy: air mass offset frozen for this build, z: time

@@ -25,7 +25,7 @@ fn viewZ(c: vec2i) -> f32 {
  * pixels have collected few frames yet and borrow from a wider ring.
  */
 fn ambientOcclusion(uv: vec2f, z: f32) -> f32 {
-  let size = vec2f(textureDimensions(aoTex));
+  let size = ceil(frame.renderSize * 0.5);
   let st = uv * size - 0.5;
   let b = floor(st);
   let f = st - b;

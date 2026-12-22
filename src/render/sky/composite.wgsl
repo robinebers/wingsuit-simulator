@@ -103,10 +103,11 @@ fn sunDisc(dir: vec3f) -> vec3f {
   let prevUv = pc.xy / pc.w * vec2f(0.5, -0.5) + 0.5 + frame.prevJitter * vec2f(0.5, -0.5);
   let mine = all(vec2i(id.xy) == clamp(cen, vec2i(0), hi) * i32(block) + vec2i(skyU.trace.zw));
   if (frame.cut < 0.5 && pc.w > 0.0 && all(prevUv > vec2f(0.0)) && all(prevUv < vec2f(1.0))) {
-    let hd = textureSampleLevel(histDist, sLinearClamp, prevUv, 0.0).rg;
+    let at = min(prevUv * skyU.volW.zw, skyU.volW.zw - 0.5) / vec2f(textureDimensions(histColor));
+    let hd = textureSampleLevel(histDist, sLinearClamp, at, 0.0).rg;
     let hidden = hd.g < min(scene, dist) * 0.9 - 1.0;
     if (!hidden && matched) {
-      var h = textureSampleLevel(histColor, sLinearClamp, prevUv, 0.0);
+      var h = textureSampleLevel(histColor, sLinearClamp, at, 0.0);
       let speed = length((prevUv - uv) * frame.renderSize);
       // Does the history show the same thing? What it shows at another distance moves differently over the screen: a cloud that
       // has just uncovered the sky, for example. Such history is clamped hard, everything else keeps its smooth edges.

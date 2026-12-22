@@ -138,7 +138,7 @@ export default function createPost(): PostModule {
   let displayKey = '';
   let history: GPUTexture[] = [];
 
-  const prev = { pos: [0, 0, 0] as Vec3, quat: [0, 0, 0, 1] as Quat, fwd: [0, 0, -1] as Vec3, viewProj: m4.create(), valid: false };
+  const prev = { size: [1, 1], pos: [0, 0, 0] as Vec3, quat: [0, 0, 0, 1] as Quat, fwd: [0, 0, -1] as Vec3, viewProj: m4.create(), valid: false };
   let tick = 0;
   let hold = false;
   let exposed = 1 / 60;
@@ -436,7 +436,7 @@ export default function createPost(): PostModule {
       u.set([...prev.fwd, lens.prev.lambda], 20);
       u.set([...lens.now.srcT, ...lens.now.outS, ...lens.prev.srcT, ...lens.prev.outS], 24);
       const ratio = (dh / rh) * (lens.now.srcT[1] / lens.now.outS[1]);
-      u.set([0, 0, ratio, cut ? 0 : 1], 32);
+      u.set([...prev.size, ratio, cut ? 0 : 1], 32);
       u.set([s.mw, s.mh, 1 / s.mw, 1 / s.mh], 36);
       const shutter = f.dt > 1e-5 ? (exposed * params.blur) / f.dt : 0;
       u.set([shutter, s.mw * 0.2, hold ? 1 : 0, rescaled || cut ? 1 : 0], 40);
@@ -458,6 +458,7 @@ export default function createPost(): PostModule {
       eng.queue.writeBuffer(uniform, 0, u);
       if (surface.count) eng.queue.writeBuffer(dropBuf, 0, surface.data, 0, surface.count * DROP_FLOATS);
 
+      prev.size = eng.renderSize;
       prev.pos = [...view.pos];
       prev.quat = [...view.quat];
       prev.fwd = [...view.fwd];
