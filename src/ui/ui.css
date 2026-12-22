@@ -507,7 +507,7 @@
 }
 
 .glass .stage {
-  --m: min(1.16cqw, 1.85cqh);
+  --m: min((100cqw - env(safe-area-inset-left) - env(safe-area-inset-right)) * 0.0116, 1.85cqh);
   --l: calc(env(safe-area-inset-left) + max(16px, 3 * var(--m)));
   --r: calc(env(safe-area-inset-right) + max(16px, 3 * var(--m)));
   --t: calc(env(safe-area-inset-top) + max(18px, 3 * var(--m)));
@@ -701,5 +701,16 @@
 @container (max-width: 359px) {
   .glass .label {
     font-stretch: 90%;
+  }
+}
+@container (max-height: 360px) {
+  .glass .stage[data-mode='landed'] :is(.height, .speed) {
+    transform: translateY(calc(-3.6 * var(--small)));
+  }
+  .glass .stage {
+    --g: calc(var(--base) + 2.1 * var(--small));
+  }
+  .glass .stage[data-mode='died'] .head {
+    top: calc(40cqh - 9.6 * var(--m));
   }
 }

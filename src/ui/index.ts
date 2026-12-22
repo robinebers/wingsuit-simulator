@@ -628,6 +628,7 @@ export function createUI(root: HTMLElement): UI {
   window.addEventListener('wing-device', deviceChanged);
   const observer = new ResizeObserver(refit);
   observer.observe(host);
+  if (mobile) observer.observe(count);
   setWeathers([], 0);
   setDevice();
   layout();
