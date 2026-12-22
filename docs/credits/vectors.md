@@ -8,7 +8,7 @@
 
 Show in the game's credits: **© swisstopo · © OpenStreetMap contributors (ODbL)**
 
-The derived files `hydro.*`, `lines.json`, `vectors.json`, `overlay_*` and `buildings.*` contain data derived from OpenStreetMap. ODbL asks for
+The derived files `hydro.*`, `lines.json`, `vectors.json`, `classes_*` (roads, water, houses) and `buildings.*` contain data derived from OpenStreetMap. ODbL asks for
 attribution and that a derived database is offered under the same licence.
 
 Made by hand from measured heights: the Sphinx observatory, the new Schilthornbahn stations, the Top of Europe building. Shapes of balconies,

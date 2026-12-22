@@ -2,7 +2,7 @@ import { fillPipeline, forEachLimit, mipCount, mipSize, requireFeatures, yieldTo
 import code from './heights.wgsl?raw';
 import type { ProgressFn } from './fetch';
 import { generateMips, reducer } from './mips';
-import { pool } from './pool';
+import { pool, type RunOptions, type Tile } from './pool';
 import { checkTiles, FileProgress, fileUrl, linkedAbort, type LoadOptions, type TileLevel } from './tiles';
 
 /** A height level of public/world/heights.json. */
@@ -10,6 +10,16 @@ export interface HeightLevelInfo extends TileLevel {
   /** Metres that the values 0 and 65535 stand for. */
   min: number;
   max: number;
+}
+
+type Samples = Uint8Array<ArrayBuffer> | Uint16Array<ArrayBuffer>;
+
+/** Tiles of a level at half its resolution, for the level around it, which takes them out of here. */
+export type Halves<A> = { data: A; side: number; tx: number; ty: number }[];
+
+export interface Nested<A> {
+  /** The finer level inside, loaded with `half`. It fills `inner` of this one. */
+  finer?: Promise<{ half: Halves<A> }>;
 }
 
 export interface HeightLevel {
@@ -28,6 +38,8 @@ export interface HeightLevel {
   cpu: Uint16Array;
   /** Highest sample per block for the CPU. src/sim/world.ts takes it as `pyramid` and then does not have to make its own. */
   peaks: Peaks;
+  /** Filled when asked for. */
+  half: Halves<Uint16Array<ArrayBuffer>>;
   /** Samples per side. */
   size: number;
   min: number;
@@ -40,23 +52,47 @@ export interface Peaks { mips: Uint16Array[]; widths: number[]; heights: number[
 /** Samples per side of the smallest bounds block. */
 export const MINMAX_BLOCK = 16;
 
-const PARALLEL = 8;
+const PARALLEL = 12;
 
-/** Runs `use` for every tile as soon as it is decoded. The first failure stops the other downloads. */
-async function eachTile<T>(level: TileLevel, o: LoadOptions, load: (url: string, i: number, signal: AbortSignal, progress: FileProgress) => Promise<T>, use: (data: T, i: number) => Promise<void> | void) {
+/** Takes `w` x `h` samples that begin at `offset` in an array with `stride` samples per row to (x, y) of the level. */
+type Put<A> = (data: A, offset: number, stride: number, x: number, y: number, w: number, h: number) => void;
+
+/**
+ * Hands all tiles to `put` one by one, each in its own task. The first failure stops the other downloads. What the finer level says
+ * about the ground inside comes last.
+ */
+async function eachTile<A extends Samples>(level: TileLevel, o: LoadOptions & Nested<A>, load: (url: string, run: RunOptions) => Promise<Tile<A>>, put: Put<A>): Promise<Halves<A>> {
+  const { tile, tiles, inner } = level;
   const abort = linkedAbort(o.signal);
-  const progress = new FileProgress(level.tiles.map((t) => t.bytes), o.onProgress);
-  await forEachLimit(level.tiles, PARALLEL, async (t, i) => {
-    const data = await load(fileUrl(t.file, o.base), i, abort.signal, progress);
+  const progress = new FileProgress(tiles.map((t) => t.bytes), o.onProgress);
+  const halves: Halves<A> = [];
+  await forEachLimit(tiles, PARALLEL, async ({ tx, ty, file }, i) => {
+    const { data, half } = await load(fileUrl(file, o.base), { signal: abort.signal, onBytes: (b) => progress.received(i, b) });
+    if (half) halves.push({ data: half, side: tile / 2, tx, ty });
     await yieldToMain();
-    await use(data, i);
+    put(data, 0, tile, tx * tile, ty * tile, tile, tile);
     progress.finished(i);
   }, abort.stop);
+  if (!inner) return halves;
+  if (!o.finer) throw new Error(`${o.label}: a part of this level comes from the finer one, which is missing.`);
+  const { half } = await o.finer;
+  for (const { data, side, tx, ty } of half.splice(0)) {
+    const at = [inner.x - inner.margin + tx * side, inner.y - inner.margin + ty * side];
+    const x = Math.max(at[0], inner.x), y = Math.max(at[1], inner.y);
+    const w = Math.min(at[0] + side, inner.x + inner.size) - x, h = Math.min(at[1] + side, inner.y + inner.size) - y;
+    await yieldToMain();
+    if (w > 0 && h > 0) put(data, (y - at[1]) * side + x - at[0], side, x, y, w, h);
+  }
+  return halves;
 }
 
-/** Copies a tile into the array of the whole level. */
-function place<A extends Uint8Array | Uint16Array>(into: A, size: number, data: A, tile: number, tx: number, ty: number) {
-  for (let y = 0; y < tile; y++) into.set(data.subarray(y * tile, (y + 1) * tile), (ty * tile + y) * size + tx * tile);
+/** A `Put` into the texture and the array of a whole level. */
+function into<A extends Samples>(device: GPUDevice, texture: GPUTexture, cpu: A): Put<A> {
+  const bytes = cpu.BYTES_PER_ELEMENT;
+  return (data, offset, stride, x, y, w, h) => {
+    device.queue.writeTexture({ texture, origin: [x, y] }, data, { offset: offset * bytes, bytesPerRow: stride * bytes }, [w, h]);
+    for (let j = 0; j < h; j++) cpu.set(data.subarray(offset + j * stride, offset + j * stride + w), (y + j) * texture.width + x);
+  };
 }
 
 /** Fills mip 0 of `target` from mip 0 of `source` and every other mip from the one before. */
@@ -111,8 +147,8 @@ export const heightPipelines = (device: GPUDevice) => Promise.all([
   reducer(device, 'average', 'r16unorm'),
 ]);
 
-/** Loads one height level: the raster with mips, its bounds pyramid and the samples for physics. */
-export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo, onProgress?: ProgressFn, o: LoadOptions = {}): Promise<HeightLevel> {
+/** Loads one height level: the raster with mips, its bounds pyramid and the samples for physics. `half` is the level around it. */
+export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo, onProgress?: ProgressFn, o: LoadOptions & Nested<Uint16Array<ArrayBuffer>> & { half?: HeightLevelInfo } = {}): Promise<HeightLevel> {
   const { size, tile, min, max } = level;
   const label = o.label ?? 'height';
   requireFeatures(device, ['texture-formats-tier1'] as GPUFeatureName[], 'A height level');
@@ -126,21 +162,16 @@ export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo,
   const n = Math.ceil(size / MINMAX_BLOCK);
   const minmax = device.createTexture({ label: `${label} bounds`, format: 'rg16unorm', size: [n, n], mipLevelCount: mipCount(n, n), usage });
   try {
-    await eachTile(level, { onProgress, ...o },
-      (url, i, signal, p) => pool.run<'height'>({ kind: 'height', url, samples: tile }, { signal, onBytes: (b) => p.received(i, b) }),
-      async (data, i) => {
-        const { tx, ty } = level.tiles[i];
-        device.queue.writeTexture({ texture, origin: [tx * tile, ty * tile] }, data, { bytesPerRow: tile * 2 }, [tile, tile]);
-        await yieldToMain();
-        place(cpu, size, data, tile, tx, ty);
-      });
+    const half = await eachTile<Uint16Array<ArrayBuffer>>(level, { onProgress, ...o, label },
+      (url, run) => pool.run<'height'>({ kind: 'height', url, samples: tile, half: o.half && { from: [min, max], to: [o.half.min, o.half.max] } }, run),
+      into(device, texture, cpu));
 
     await generateMips(device, texture, { filter: 'average' });
     const [blocks, combine, first, next] = await pipelines;
     const encoder = device.createCommandEncoder({ label: 'height bounds' });
     fillPyramid(device, encoder, texture, minmax, blocks, combine);
     const peaks = await readPeaks(device, encoder, texture, first, next);
-    return { texture, minmax, cpu, peaks, size, min, max };
+    return { texture, minmax, cpu, peaks, half, size, min, max };
   } catch (e) {
     texture.destroy();
     minmax.destroy();
@@ -153,11 +184,12 @@ export interface SurfaceLevel {
   texture: GPUTexture;
   /** The same classes for the CPU, row by row from the north, west to east. */
   cpu: Uint8Array;
+  half: Halves<Uint8Array<ArrayBuffer>>;
   size: number;
 }
 
-/** Loads the surface classes of a level (surf_*.gz). */
-export async function loadSurfaceLevel(device: GPUDevice, level: TileLevel, onProgress?: ProgressFn, o: LoadOptions = {}): Promise<SurfaceLevel> {
+/** Loads the surface classes of a level. */
+export async function loadSurfaceLevel(device: GPUDevice, level: TileLevel, onProgress?: ProgressFn, o: LoadOptions & Nested<Uint8Array<ArrayBuffer>> & { half?: boolean } = {}): Promise<SurfaceLevel> {
   const { size, tile } = level;
   const label = o.label ?? 'surface classes';
   checkTiles(level, label);
@@ -165,14 +197,10 @@ export async function loadSurfaceLevel(device: GPUDevice, level: TileLevel, onPr
   // RENDER_ATTACHMENT only because Dawn can then clear the texture without a staging buffer of its full size.
   const texture = device.createTexture({ label, format: 'r8uint', size: [size, size], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
   try {
-    await eachTile(level, { onProgress, ...o },
-      (url, i, signal, p) => pool.run<'gzip'>({ kind: 'gzip', url, size: tile * tile }, { signal, onBytes: (b) => p.received(i, b) }),
-      (data, i) => {
-        const { tx, ty } = level.tiles[i];
-        device.queue.writeTexture({ texture, origin: [tx * tile, ty * tile] }, data, { bytesPerRow: tile }, [tile, tile]);
-        place(cpu, size, data, tile, tx, ty);
-      });
-    return { texture, cpu, size };
+    const half = await eachTile<Uint8Array<ArrayBuffer>>(level, { onProgress, ...o, label },
+      (url, run) => pool.run<'classes'>({ kind: 'classes', url, samples: tile, half: o.half || undefined }, run),
+      into(device, texture, cpu));
+    return { texture, cpu, half, size };
   } catch (e) {
     texture.destroy();
     throw e;

@@ -1,13 +1,12 @@
 """Write BRIEF-format test tiles (heights, colours, surface classes, material images) for the asset pipeline tests.
 
-usage: python -I make_test_data.py <out_dir> <shared_raster_dir> [what ...]
+usage: python make_test_data.py <out_dir> <shared_raster_dir> [what ...]
        what is any of: heights surf color materials seams (default: all)
 
 Real rasters from <shared_raster_dir> are used when they exist (dtm_L0_1m.npy, ortho_L0_rgb.npy). Otherwise the
 script synthesises terrain and imagery with a similar spectrum, so the tests never depend on another area's downloads.
-Everything goes to <out_dir>; the shared rasters are only read. At most 6 processes.
+Everything goes to <out_dir>; the shared rasters are only read. At most 6 processes. Needs numba.
 """
-import gzip
 import io
 import json
 import sys
@@ -16,6 +15,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).parents[2] / "geo/world"))
+import codec  # noqa: E402
 
 TILE = 2048
 WORKERS = 6
@@ -33,24 +35,12 @@ def fractal(n, seed, beta=2.0):
     return (a / a.max()).astype(np.float32)
 
 
-def encode_hz(v):
-    """BRIEF height encoding: gradient predictor inside the tile, zigzag, low bytes then high bytes, one gzip stream."""
-    v = v.astype(np.int64)
-    p = np.zeros((v.shape[0] + 1, v.shape[1] + 1), np.int64)
-    p[1:, 1:] = v
-    r = (v - (p[1:, :-1] + p[:-1, 1:] - p[:-1, :-1])) & 0xFFFF
-    s = r.astype(np.uint16).view(np.int16).astype(np.int32)
-    z = ((s << 1) ^ (s >> 15)).astype(np.uint32) & 0xFFFF
-    raw = (z & 0xFF).astype(np.uint8).tobytes() + (z >> 8).astype(np.uint8).tobytes()
-    return gzip.compress(raw, 6, mtime=0)
-
-
 def height_job(a):
     src, out, tx, ty, lo, hi = a
     h = np.load(src, mmap_mode="r")[ty * TILE:(ty + 1) * TILE, tx * TILE:(tx + 1) * TILE]
     v = np.clip(np.round((h.astype(np.float64) - lo) / (hi - lo) * 65535), 0, 65535).astype(np.uint16)
-    b = encode_hz(v)
-    name = f"height_L0_{tx}_{ty}.hz"
+    b, _ = codec.encode_heights(v, np.zeros((TILE // codec.BLOCK,) * 2, np.int64))   # step 1: without loss
+    name = f"height_L0_{tx}_{ty}.bin"
     (out / name).write_bytes(b)
     # A checksum the browser can recompute: sum and xor-rotate free position-weighted sum, both modulo 2^32.
     w = (np.arange(v.size, dtype=np.uint64) % 65521) + 1
@@ -72,8 +62,8 @@ def surf_job(a):
     src, out, tx, ty = a
     h = np.load(src, mmap_mode="r")[ty * TILE:(ty + 1) * TILE, tx * TILE:(tx + 1) * TILE]
     k = np.digitize(h, [800, 1000, 1500, 1900, 2300, 2700, 3100]).astype(np.uint8)
-    b = gzip.compress(k.tobytes(), 6, mtime=0)
-    name = f"surf_L0_{tx}_{ty}.gz"
+    b, _ = codec.encode_classes(k, np.ones(k.shape, bool))
+    name = f"classes_L0_{tx}_{ty}.bin"
     (out / name).write_bytes(b)
     return {"tx": tx, "ty": ty, "file": name, "bytes": len(b), "sum": int(k.sum(dtype=np.uint64))}
 
