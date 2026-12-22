@@ -21,12 +21,11 @@ const TEST = params.get('terrain') === 'test';
 const STILL = params.has('still');
 
 /**
- * GPU time for new chunks: this share of a frame, within these milliseconds. After a cut, while chunks are missing in view, more.
+ * GPU time for new chunks: this share of a frame, and at least these milliseconds. A slow GPU draws fewer frames in the same time, so
+ * the share stays, however long they get. After a cut, while chunks are missing in view, more.
  */
-const SHARE = 0.2;
-const LEAST = 1.5;
-const MOST = 2.5;
-const HURRY = 8;
+const CALM = { share: 0.15, least: 1.5 };
+const HURRY = { share: 0.3, least: 8 };
 
 export interface TerrainModule extends Module {
   /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
@@ -199,7 +198,8 @@ export default function createTerrain(): TerrainModule {
       mesher.adopt(tree.search);
       tree.update(focus, f.view.planes, jump);
       interval += (f.dt * 1000 - interval) * 0.1;
-      const time = f.warm || STILL ? Infinity : !tree.settled && tree.missing ? HURRY : clamp(interval * SHARE, LEAST, MOST);
+      const { share, least } = !tree.settled && tree.missing ? HURRY : CALM;
+      const time = f.warm || STILL ? Infinity : Math.max(least, interval * share);
       stats.started = mesher.start(tree.wanted, Math.min(mesher.affords(time, f.dt * 1000), JOBS));
       tree.pick(f.dt);
 
