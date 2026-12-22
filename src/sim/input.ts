@@ -9,6 +9,7 @@ const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'A
 
 /** Zoom per pixel of wheel or two-finger scroll, per pixel of a pinch, and per second of a held key. */
 const SCROLL = 0.0014, PINCH = 0.011, ZOOM_KEY = 1.3;
+const TRAVEL = 64;
 const ZOOM: Record<string, number> = { '+': -1, '=': -1, '-': 1, _: 1 };
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
@@ -41,8 +42,8 @@ function touchStick(target: HTMLElement, zoom: (delta: number) => void) {
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    p.dx = clamp(p.dx + dx, -64, 64);
-    p.dy = clamp(p.dy + dy, -64, 64);
+    p.dx = clamp(p.dx + dx, -TRAVEL, TRAVEL);
+    p.dy = clamp(p.dy + dy, -TRAVEL, TRAVEL);
     if (fingers.size !== 2) return;
     for (const q of fingers.values()) {
       if (q === p) continue;
@@ -65,10 +66,9 @@ function touchStick(target: HTMLElement, zoom: (delta: number) => void) {
   };
   const apply = (f: InputFrame) => {
     if (pinching || !fingers.size) return;
-    f.rate = 16;
     for (const p of fingers.values()) {
-      f.roll = clamp(f.roll + stickCurve(p.dx / 64), -1, 1);
-      f.pitch = clamp(f.pitch - stickCurve(p.dy / 64), -1, 1);
+      f.roll = clamp(f.roll + stickCurve(p.dx / TRAVEL), -1, 1);
+      f.pitch = clamp(f.pitch - stickCurve(p.dy / TRAVEL), -1, 1);
     }
   };
   return { down, move, up, clear, apply };
@@ -185,7 +185,7 @@ export function createInput(target: HTMLElement): InputSource {
     poll(dt) {
       clock += dt;
       const f = idleInput();
-      f.rate = 7;
+      f.rate = device === 'touch' ? 16 : 7;
       f.roll = key(['KeyD', 'ArrowRight']) - key(['KeyA', 'ArrowLeft']);
       f.pitch = key(['KeyW', 'ArrowUp']) - key(['KeyS', 'ArrowDown']);
       f.tuck = held.has('ShiftLeft') || held.has('ShiftRight') ? 1 : next.tuck;

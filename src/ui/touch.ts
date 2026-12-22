@@ -36,12 +36,14 @@ export function screenGuard() {
     const x = e.changedTouches[0].clientX;
     if (e.cancelable && (x < 24 || x > innerWidth - 24)) e.preventDefault();
   };
-  const prevent = (e: Event) => e.preventDefault();
-  document.addEventListener('visibilitychange', visibility);
-  window.addEventListener('blur', interrupt);
-  window.addEventListener('pagehide', interrupt);
-  document.addEventListener('touchstart', edge, { passive: false });
-  document.addEventListener('gesturestart', prevent);
+  const events = new AbortController();
+  const { signal } = events;
+  document.addEventListener('visibilitychange', visibility, { signal });
+  window.addEventListener('blur', interrupt, { signal });
+  window.addEventListener('pagehide', interrupt, { signal });
+  window.addEventListener('wing-interrupted', interrupt, { signal });
+  document.addEventListener('touchstart', edge, { signal, passive: false });
+  document.addEventListener('gesturestart', (e) => e.preventDefault(), { signal });
   const set = (active: boolean) => {
     if (flying === active) return;
     flying = active;
@@ -60,11 +62,7 @@ export function screenGuard() {
     set,
     dispose() {
       set(false);
-      document.removeEventListener('visibilitychange', visibility);
-      window.removeEventListener('blur', interrupt);
-      window.removeEventListener('pagehide', interrupt);
-      document.removeEventListener('touchstart', edge);
-      document.removeEventListener('gesturestart', prevent);
+      events.abort();
     },
   };
 }
