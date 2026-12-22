@@ -26,14 +26,22 @@ A GPU mesher (`mesh.wgsl`, `mesher.ts`) cuts the surface out of that solid in cu
 evenly sized in all three dimensions, so a vertical wall gets as many as a meadow. An octree (`lod.ts`) keeps cubes in 15 levels
 around the camera, voxels from 6 cm to 1 km, each level out to 190 of its voxels.
 
+Most of a cube is rock or air, so the mesher narrows the work down step by step, and every step runs over a list that the one before has
+written: columns (ground elevation and wall share), bricks of 4³ voxels the surface can touch, the field at their corners, the voxels
+and edges with a change of sign, the exact crossings on those edges, the vertices, the quads. 0.06 to 0.1 ms per cube on an M1.
+
 - **No popping:** every vertex also stores where the vertex of its parent voxel sits and slides there with distance. When a level ends
   it is already identical to the next one.
 - **No cracks:** three rules make neighbouring levels fit exactly. The field is the same function at every level (only normals are
   filtered). Positions are integers on a lattice until the last step of the vertex shader. The slide of a level ends before its
   border can begin, and the next level starts its own slide behind it (`ChunkTree.morphRange`).
 - **No loading after a cut:** a chunk is drawn in the frame it is meshed, from the mesher's slot and with draw arguments written on the
-  GPU. A few frames later the CPU knows its size and moves it into the pools. After a jump across the map the picture is complete in
-  one or two frames.
+  GPU. A few frames later the CPU knows its size and moves it into the pools.
+- **Even frames:** new cubes get a fifth of a frame, 1.5 to 2.5 ms of GPU time, and 4 ms while something in view is missing after a cut.
+  `Mesher.affords()` knows from the last frames how many that is. Behind the loading screen there is no limit. What is needed is looked
+  up every 8 frames, or when the camera has moved so far that a level could end too early.
+- **Memory:** cubes that nobody needs go first. Only when the pools are full of cubes in use, all levels give way a little (`thrift`).
+- **Standing on it:** `TerrainModule.heights()` reads the drawn triangles below a few points back (`probe.ts`), for the pilot's shoes.
 
 Rebuild rules if you change something: a new term in `field()` must not depend on the level, must be reflected in the elevation bounds
 in `ChunkTree.elevations()`, and must stay between `ROCK_DEEPEST` and `ROCK_HIGHEST` unless the early exit in `fieldInColumn()` is adapted.
