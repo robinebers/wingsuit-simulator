@@ -38,7 +38,8 @@ the page until there is some.
 ## Even frames
 
 `src/app/pace.ts` keeps the rhythm of the display. Frame times are whole beats, so motion stays even when a callback comes late. When the GPU cannot fill every
-beat, the render scale goes down a little, and up again when there is room. Only when that is not enough, every second beat gets a frame.
+beat, the render scale goes down a little, and up again when there is room. Before that shows, to 60 % for 60 frames per second and 75 % for 120, every second
+beat gets a frame instead.
 So the render scale changes at any time during a flight. `eng.setScale()` makes no new targets: the picture then fills only the upper left part of them, and
 every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
 your own passes on the targets.

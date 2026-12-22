@@ -34,6 +34,9 @@ export const TOUCH = {
   distance: 'Pinch to zoom',
 };
 
+/** Instead of the prompt when the start was pressed before everything was there. */
+export const WAIT = 'Loading the valley';
+
 export const HEAD = { paused: 'Paused', landed: 'Landed', died: 'You died' };
 
 export const LABEL = {

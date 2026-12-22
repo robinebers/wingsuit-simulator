@@ -2,7 +2,7 @@ import './ui.css';
 import type { ExitPoint } from '../game/exits';
 import type { GameState } from '../game/state';
 import type { Device } from '../sim/input';
-import { CONTROLS, CREDITS, GPU_LOST, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WEATHER } from './copy';
+import { CONTROLS, CREDITS, GPU_LOST, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WAIT, WEATHER } from './copy';
 import { el, Figure, keyed, Line } from './dom';
 import { Section } from './section';
 import { speedUnit } from './speed-unit';
@@ -221,7 +221,9 @@ export function createUI(root: HTMLElement): UI {
   /** The headline: text, weight and its measure in --m, 0 for the whole width. */
   let headline: [string, number, number] = ['', 700, 0];
   type Prompt = 'title' | 'paused' | 'landed' | 'died';
+  let waiting = false;
   function promptFor(key: Prompt) {
+    if (key === 'title' && waiting) return keyed(WAIT);
     if (device !== 'touch') return keyed((device === 'gamepad' ? PAD_PROMPT : PROMPT)[key]);
     if (key === 'title') return [button(() => command({ start: true }), TOUCH.title)];
     const again = button(() => command({ restart: true }), key === 'paused' ? TOUCH.restart : TOUCH[key]);
@@ -577,6 +579,11 @@ export function createUI(root: HTMLElement): UI {
     }
 
     if (mode === 'title') {
+      if (waiting !== (s.hint === 'wait')) {
+        waiting = !waiting;
+        headPrompt.replaceChildren(...promptFor('title'));
+        swap(headPrompt);
+      }
       if (exits[exitIndex].id !== s.exitId) {
         const i = exits.findIndex((e) => e.id === s.exitId);
         if (i >= 0) setExits(exits, i);

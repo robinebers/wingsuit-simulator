@@ -19,6 +19,7 @@ flight it is the height above ground, after a landing it is the vertical drop.
 
 - **Loading**: black. The terrain from the valley to the exit as one line at true scale, the number climbs along it.
 - **Title**: place, exit height, "Press Space to jump", the two other exits, the weather, the three controls one needs, the data credit.
+  Who presses Space before the trees and houses are there reads "Loading the valley" until the countdown starts.
 - **Countdown**: 3, 2, 1 from the top line to the ground line, on the side where the pilot is not. Cuts, no fades.
 - **Flight and parachute**: speed and height. "Press Space to open the parachute" appears until the player has done it once.
 - **Landed** (1.7 s after the touchdown): five numbers on the ground line, R to go again.

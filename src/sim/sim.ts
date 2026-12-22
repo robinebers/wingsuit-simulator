@@ -794,7 +794,7 @@ export class Sim {
       const i = damp(20, st.dt), g = Math.max(this.slow, 0.05) * st.dt;
       for (let j = 0; j < 3; j++) cam.vel[j] += ((cam.pos[j] - v1[j]) / g - cam.vel[j]) * i;
     }
-    st.hint = p === 'title' ? 'start' : p === 'landed' || p === 'crashed' ? 'restart' : this.advice();
+    st.hint = p === 'title' ? (this.wishes.length ? 'wait' : 'start') : p === 'landed' || p === 'crashed' ? 'restart' : this.advice();
   }
 
   private breeze(): Vec3 {
