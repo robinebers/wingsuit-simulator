@@ -16,6 +16,8 @@ export interface Reduction {
   /** Source texels per output texel. Default is the ratio of the two regions. */
   scale?: [number, number];
   wrap?: boolean;
+  /** Only this part of the output region: first row and number of rows. */
+  rows?: [number, number];
 }
 
 /** Shader variant for a target format. The flags are for sRGB encoded colour in formats without hardware conversion. */
@@ -36,7 +38,9 @@ export function reduce(device: GPUDevice, encoder: GPUCommandEncoder, pipeline: 
     layout: pipeline.getBindGroupLayout(0),
     entries: [{ binding: 0, resource: r.source }, { binding: 1, resource: { buffer: uniform } }],
   }));
-  pass.setScissorRect(...r.to);
+  const [x, y, w, h] = r.to;
+  const [first, rows] = r.rows ?? [0, h];
+  pass.setScissorRect(x, y + first, w, rows);
   pass.draw(3);
   pass.end();
   return uniform;

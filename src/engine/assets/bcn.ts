@@ -65,23 +65,40 @@ export class BlockEncoder {
     for (let by = 0; by < bh; by += SLICE) for (let bx = 0; bx < bw; bx += SLICE) {
       const nx = Math.min(SLICE, bw - bx);
       const ny = Math.min(SLICE, bh - by);
-      const uniform = uniformBuffer(this.device, 'encode', [x + bx * 4, y + by * 4, nx, ny, x + w - 1, y + h - 1, by * stride + bx, stride]);
-      used.push(uniform);
-      const pass = encoder.beginComputePass({ label: `encode ${this.format}` });
-      pass.setPipeline(this.pipeline);
-      pass.setBindGroup(0, this.device.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: source }, { binding: 1, resource: { buffer: blocks } }, { binding: 2, resource: { buffer: uniform } }],
-      }));
-      pass.dispatchWorkgroups(Math.ceil(nx / 8), Math.ceil(ny / 8));
-      pass.end();
+      used.push(this.dispatch(encoder, source, blocks, [x + bx * 4, y + by * 4, nx, ny, x + w - 1, y + h - 1, by * stride + bx, stride]));
     }
-    encoder.copyBufferToTexture(
-      { buffer: blocks, bytesPerRow: this.rowBytes(w), rowsPerImage: bh },
-      { texture: target.texture, mipLevel: target.mip ?? 0, origin: [target.x ?? 0, target.y ?? 0, target.layer ?? 0] },
-      [bw * 4, bh * 4],
-    );
+    this.copy(encoder, blocks, target, w, h);
     return used;
+  }
+
+  /** The two halves of encode() for work in portions: some rows of a w x h mip into `blocks`, which holds all of it, ... */
+  compress(encoder: GPUCommandEncoder, source: GPUTextureView, part: { w: number; h: number; y: number; rows: number }, blocks: GPUBuffer, timestampWrites?: GPUComputePassTimestampWrites): GPUBuffer {
+    const { w, h, y, rows } = part;
+    const stride = this.rowBytes(w) / blockBytes(this.format);
+    return this.dispatch(encoder, source, blocks, [0, y, Math.ceil(w / 4), Math.ceil(rows / 4), w - 1, h - 1, (y / 4) * stride, stride], timestampWrites);
+  }
+
+  /** ... and all of `blocks` into the texture. */
+  copy(encoder: GPUCommandEncoder, blocks: GPUBuffer, target: { texture: GPUTexture; mip?: number; layer?: number; x?: number; y?: number }, w: number, h: number) {
+    encoder.copyBufferToTexture(
+      { buffer: blocks, bytesPerRow: this.rowBytes(w), rowsPerImage: Math.ceil(h / 4) },
+      { texture: target.texture, mipLevel: target.mip ?? 0, origin: [target.x ?? 0, target.y ?? 0, target.layer ?? 0] },
+      [Math.ceil(w / 4) * 4, Math.ceil(h / 4) * 4],
+    );
+  }
+
+  /** `params` is the struct Params of the shaders. */
+  private dispatch(encoder: GPUCommandEncoder, source: GPUTextureView, blocks: GPUBuffer, params: number[], timestampWrites?: GPUComputePassTimestampWrites): GPUBuffer {
+    const uniform = uniformBuffer(this.device, 'encode', params);
+    const pass = encoder.beginComputePass({ label: `encode ${this.format}`, timestampWrites });
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this.device.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: source }, { binding: 1, resource: { buffer: blocks } }, { binding: 2, resource: { buffer: uniform } }],
+    }));
+    pass.dispatchWorkgroups(Math.ceil(params[2] / 8), Math.ceil(params[3] / 8));
+    pass.end();
+    return uniform;
   }
 }
 
