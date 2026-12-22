@@ -8,6 +8,32 @@ export const PROMPT = {
   died: '{R} try again\u2003{T} change spot',
 };
 
+export const PAD_PROMPT = {
+  title: 'Press {A} to jump',
+  parachute: 'Press {A} to open the parachute',
+  paused: '{Start} resume\u2003{B} restart\u2003{X} change spot',
+  landed: '{B} go again\u2003{X} change spot',
+  died: '{B} try again\u2003{X} change spot',
+};
+
+export const TOUCH = {
+  title: 'Tap to jump',
+  pause: 'Pause',
+  paused: 'Resume',
+  restart: 'Restart',
+  landed: 'Go again',
+  died: 'Try again',
+  change: 'Change spot',
+  tuck: 'Tuck',
+  spread: 'Spread',
+  parachute: 'Parachute',
+  deploy: 'Open parachute',
+  flare: 'Drag down to flare',
+  camera: 'Camera: ',
+  cameras: { chase: 'Chase', helmet: 'Helmet', cinematic: 'Cinematic' },
+  distance: 'Pinch to zoom',
+};
+
 export const HEAD = { paused: 'Paused', landed: 'Landed', died: 'You died' };
 
 export const LABEL = {
@@ -21,6 +47,8 @@ export const LABEL = {
 
 /** What a player needs to know before the jump. All keys: src/sim/input.ts. */
 export const CONTROLS = ['{W A S D} steer', '{Shift} go faster', '{Space} parachute'];
+export const PAD_CONTROLS = ['{Left stick} steer', '{Triggers} go faster', '{A} parachute'];
+export const TOUCH_CONTROLS = ['{Drag} to steer', '{↓} pull up', '{↑} dive'];
 
 export const SOUND = { on: 'Sound on', off: 'Sound off' };
 
@@ -32,4 +60,10 @@ export const CREDITS = '© swisstopo, OpenStreetMap contributors, ESA WorldCover
 export const NO_WEBGPU = {
   title: 'This needs WebGPU',
   detail: 'Open it in desktop Chrome on an Apple Silicon Mac, M3 or newer.',
+};
+
+export const NO_MOBILE_GPU = {
+  title: 'Can’t run here',
+  browser: 'This game needs WebGPU. Try the latest version of Safari on iPhone or iPad, or Chrome on a computer.',
+  features: 'Try a newer device or update your browser. Missing graphics features:',
 };
