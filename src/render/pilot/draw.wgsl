@@ -1,5 +1,6 @@
 #include "shaders/gbuffer.wgsl"
 #include "render/pilot/common.wgsl"
+#include "shaders/noise.wgsl"
 
 @group(2) @binding(0) var<uniform> root: PilotRoot;
 @group(2) @binding(1) var<storage, read> verts: array<PilotVertex>;
@@ -18,7 +19,7 @@ struct V2F {
   @location(4) prevRel: vec3f,
   @location(5) thin: f32,
   @location(6) @interpolate(flat, either) look: u32,
-  @location(7) @interpolate(flat, either) squares: f32,
+  @location(7) @interpolate(flat, either) squares: vec2f,   // y: 1 dissolves close to the lens
 }
 
 /**
@@ -54,7 +55,7 @@ fn wideLens(p: vec3f, right: vec3f, up: vec3f, fwd: vec3f) -> vec3f {
   o.uv = vec2f(v.u, v.v);
   o.thin = unpack4x8unorm(v.look).z;
   o.look = v.look >> 24u;
-  o.squares = root.cloth.x;
+  o.squares = root.cloth.xz;
   return o;
 }
 
@@ -81,7 +82,7 @@ fn ripstop(uv: vec2f, dx: vec2f, dy: vec2f, squares: f32) -> vec3f {
   let dx = dpdx(i.uv);
   let dy = dpdy(i.uv);
   if (shade == SHADE_CLOTH && layer == 0u) {
-    let r = ripstop(i.uv, dx, dy, i.squares);
+    let r = ripstop(i.uv, dx, dy, i.squares.x);
     t = vec3f(t.xy + r.xy * 0.20, 0.0);
     rough -= r.z * 0.05;
   }
@@ -100,6 +101,7 @@ fn ripstop(uv: vec2f, dx: vec2f, dy: vec2f, squares: f32) -> vec3f {
   s.custom = select(0.5, c.a, shade == SHADE_CLOTH);
   // Hard gear uses the lacquer model: diffuse, highlight and mirror image, and the weather leaves no snow or water on it.
   if (shade == SHADE_DEFAULT) { s.shade = SHADE_GLASS; }
+  if (i.squares.y > 0.5 && smoothstep(1.5, 3.2, length(i.rel)) <= ign(i.clip.xy, frame.index)) { discard; }
   s.velocity = motionVector(i.rel, i.prevRel);
   return packGBuffer(s);
 }

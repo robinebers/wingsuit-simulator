@@ -1,6 +1,7 @@
 import { loadGzip, loadJSON } from '../engine/assets';
 import type { World as EngineWorld } from '../engine/world';
 import type { ExitFile } from '../game/exits';
+import { cleanSurvey } from '../render/trees/survey';
 import { windAt, windGround } from '../game/wind';
 import { CliffField, type CliffInfo } from './cliffs';
 import { createInput } from './input';
@@ -54,7 +55,7 @@ const remember = {
 export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement): Promise<Sim> {
   const [exits, trees, buildings, cables, cliffs] = await Promise.all([
     optional('exits.json', () => loadJSON<ExitFile>('exits.json')),
-    optional('trees', loadTrees),
+    optional('trees', () => loadTrees(engine)),
     optional('buildings', loadBuildings),
     optional('cables', loadCables),
     optional('cliffs', loadCliffs),
@@ -78,9 +79,18 @@ interface TreeFile {
   stride: number;
   species: { id: number; name: string }[];
 }
-async function loadTrees(): Promise<TreeData> {
+async function loadTrees(engine: EngineWorld): Promise<TreeData> {
   const m = await loadJSON<TreeFile>('trees.json');
-  return parseTrees(await loadGzip(m.file, { size: m.count * m.stride }), m);
+  const raw = await loadGzip(m.file, { size: m.count * m.stride });
+  // The same corrections as on screen, so that nobody hits a tree that is not drawn. A height of 0 means there is none.
+  cleanSurvey(raw, m.count, (x, z) => engine.heightAt(x, z));
+  let kept = 0;
+  for (let o = 0; o < m.count * m.stride; o += m.stride) {
+    if (!raw[o + 8]) continue;
+    if (o !== kept * m.stride) raw.copyWithin(kept * m.stride, o, o + m.stride);
+    kept++;
+  }
+  return parseTrees(raw.subarray(0, kept * m.stride), { ...m, count: kept });
 }
 async function loadBuildings(): Promise<BuildingData> {
   const m = await loadJSON<{ bin: string; rawBytes: number; sections: { buildings: { offset: number; stride: number; count: number } } }>('buildings.json');

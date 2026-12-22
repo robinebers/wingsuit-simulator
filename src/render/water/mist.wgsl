@@ -58,9 +58,9 @@ struct MistIn {
   let t0 = max((-b - sqrt(q)) / a, 0.0);
   let t1 = min((-b + sqrt(q)) / a, sceneDistance(in.pos.xy, dir));
   if (t1 <= t0) { discard; }
-  let steps = clamp(ceil((t1 - t0) / (in.radii.x * 0.30)), 2.0, 6.0);
+  let steps = clamp(ceil((t1 - t0) / (in.radii.x * 0.30)), 3.0, 6.0);
   let dt = (t1 - t0) / steps;
-  let j = jitter(in.pos.xy + 37.0);
+  let j = mix(jitter(in.pos.xy + 37.0), 0.5, smoothstep(60.0, 260.0, t0));
   let lod = clamp(log2(max(t0, 1.0) * frame.pixelAngle * 64.0 / (in.radii.x * 1.6)), 0.0, 5.0);
   var depth = 0.0;
   var lift = 0.0;

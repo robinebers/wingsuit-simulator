@@ -14,7 +14,7 @@ struct PilotVertex {
 struct PilotRoot {
   now: mat3x4f,    // rows: root frame to camera-relative world
   prev: mat3x4f,   // last frame, relative to last frame's camera
-  cloth: vec4f,    // x: ripstop squares per unit of uv on texture layer 0, y: 0..1 strength of the helmet view's wide lens
+  cloth: vec4f,    // x: ripstop squares per unit of uv on texture layer 0, y: 0..1 strength of the helmet view's wide lens, z: 1 dissolves close to the lens
   prevRight: vec4f, prevUp: vec4f, prevFwd: vec4f,   // last frame's camera axes
 }
 

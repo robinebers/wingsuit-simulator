@@ -66,6 +66,9 @@ fn place(id: u32, slot: u32, time: f32, side: vec2f) -> Place {
   // Gathers out of the smooth jet, bursts on rock, frays in gusts.
   gain *= smoothstep(1.5, 12.0, now.fell) * smoothstep(0.35, 0.9, now.free) * smoothstep(1.0, 0.985, time / info.time);
   gain *= 1.0 - 0.45 * r2 * smoothstep(1.5, 7.0, length(sway[MAX_FALLS * FALL_ROWS + slot].xyz));
+  // Bursts stand out in the upper part and dissolve into veils and dust on the way down.
+  gain *= mix(0.45, 0.12, smoothstep(60.0, 220.0, info.lip.y - now.p.y));
+  gain *= 1.0 - farShare(distance(now.p, frame.camPos));
   if (gain < 0.01) { comets[gid.x] = o; return; }
 
   o.head = now.p - frame.camPos;

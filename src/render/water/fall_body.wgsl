@@ -32,7 +32,17 @@ struct BodyIn {
   return BodyIn(frame.viewProj * vec4f(curve(rel), 1.0), rel, slot);
 }
 
-@fragment fn fsBody(in: BodyIn) -> @location(0) vec4f {
+struct Marched {
+  cover: f32, t: f32,           // coverage, distance of the water
+  last: f32,                    // where the ray leaves the tube
+  fine: f32, relief: f32,       // share of fine spray, light and shade between clumps
+  toSun: f32, thick: f32,       // optical depth towards the sun and through the fall
+  v: f32,                       // height in the fall, 0..1
+}
+
+/** Walks through the fall along the view ray. */
+fn march(in: BodyIn) -> Marched {
+  var o: Marched;
   let exit = length(in.rel);
   let dir = in.rel / exit;
   let slot = in.slot;
@@ -56,24 +66,25 @@ struct BodyIn {
   let miss = a.xy - dir.xz * t;
   let half = sqrt(max(reach * reach - dot(miss, miss), 0.0) / flat2);
   var t0 = max(t - half, 0.0);
-  var t1 = min(min(t + half, exit), scene);
+  // The water hangs a few metres off its wall, but distant terrain is coarser than that and would swallow it. Trees and hills
+  // much closer to the camera still hide it.
+  var t1 = min(min(t + half, exit), scene + farShare(t) * (8.0 + 0.012 * t));
   // Only between lip and foot.
   if (abs(dir.y) > 1e-4) {
     let e0 = (top + 0.3) / dir.y; let e1 = (top - info.drop) / dir.y;
     t0 = max(t0, min(e0, e1)); t1 = min(t1, max(e0, e1));
   }
   t1 = min(t1, t0 + 90.0);
-  if (t1 <= t0) { discard; }
+  if (t1 <= t0) { return o; }
 
-  let sunRow = fallRow(v, slot, 2u);
-  let aroundRow = fallRow(v, slot, 3u);
   // Patterns that are finer than a pixel fade into their mean through the mips. One texel is about radius / 27.
   let lod = clamp(log2(max(foot / max(a.z / 27.0, 0.01), 0.7)), 0.0, 6.0);
   let steps = clamp(ceil((t1 - t0) / max(a.z * 0.17, foot)), 2.0, visible[slot].steps);
   let dt = (t1 - t0) / steps;
   // Detail between two steps would only turn into noise.
   let calm = max(lod, min(log2(max(dt * 27.0 / max(a.z, 0.1), 1.0)) - 2.0, 2.0));
-  let j = jitter(in.pos.xy);
+  // Dithering hides the steps close by. Far away the pattern is as smooth as the pixels, dithering would only make it flicker.
+  let j = mix(jitter(in.pos.xy), 0.5, smoothstep(90.0, 320.0, t));
   let thin = min(a.z / foot, 1.0);                      // the proxy is wider than the water when far away
   let seed = info.seed * 7.31;
   let tear = 0.6 * smoothstep(1.5, 7.0, length(fallWind(slot)));   // gusts tear the veils
@@ -115,12 +126,12 @@ struct BodyIn {
       let n = textureSampleLevel(spray3, sLinearRepeat, at, calm);
       let f = textureSampleLevel(spray3, sLinearRepeat, vec3f(q * 1.10 + seed * 1.7, left / 3.3), calm + 1.4);
       // A closed jet at the lip. Then gaps open, from the edge inwards, until clumps and their tails are left.
-      let share = clamp(mix(1.05, 0.60, min(old * 1.6, 1.0)) - old * (0.20 * r2 + 0.22 * tear), 0.05, 1.05);
+      let share = clamp(mix(1.05, 0.40, min(old * 1.6, 1.0)) - old * (0.16 * r2 + 0.15 * tear), 0.05, 1.05);
       let r = n.r + (0.40 * (f.r - 0.5) - 0.30 * (f.a - 0.49)) * old;
-      let body = covering(r, share, mix(0.5, 0.30, old), smoothstep(1.5, 4.5, lod));
+      let body = covering(r, share, mix(0.5, 0.16, old), smoothstep(1.5, 4.5, lod));
       let knots = 0.35 + 1.5 * smoothstep(0.30, 0.75, knot);
       puff = f.g + 0.30 * n.r;
-      d = body * exp(-r2 * mix(3.0, 0.75, old)) * rim * (2.0 - rim) * mix(1.0, knots, 0.35 + 0.35 * old) * (0.55 + 0.9 * f.b) / share;
+      d = body * exp(-r2 * mix(3.0, 0.75, old)) * rim * (2.0 - rim) * mix(1.0, knots, 0.35 + 0.35 * old) * (0.35 + 1.3 * f.b) / max(share, 0.25);
       // Clumps shade themselves: compare with the water a bit closer to the sun.
       if (fineSteps && d > 0.02) {
         let sunward = textureSampleLevel(spray3, sLinearRepeat, at + vec3f(frame.sunDir.xz * 0.055, frame.sunDir.y * 0.055 * ra.z * 2.5 / 8.0 / 17.0), lod + 0.6).r;
@@ -147,20 +158,49 @@ struct BodyIn {
     let toSun = max(-dot(q, l) + sqrt(max(dot(q, l) * dot(q, l) - r2 * dot(l, l) + 1.4 * dot(l, l), 0.0)), 0.0) / max(dot(l, l), 0.05);
     shade += (d + m) * e * min(rb.x * toSun * ra.z * 0.42, 12.0);
     reliefSum += (d * relief + m) * e;
-    if (depth > 5.0) { break; }
+    if (depth > 3.0) { break; }
   }
   let sum = veilSum + mistSum;
-  if (sum < 0.002) { discard; }
+  if (sum < 0.002) { return o; }
   // Fine strands on the first dense layer.
   if (foot < 0.2) {
     let p = dir * front;
     let ra = fallRow((top - p.y) / info.drop, slot, 0u);
     depth *= mix(1.0, strands(p.xz - ra.xy + seed, water.time - ra.w, foot), smoothstep(2.0, 20.0, b.y) * 0.85 + 0.15);
   }
-  let cover = 1.0 - exp(-depth);
-  let fine = mistSum / sum;
-  let thick = b.x * a.z * 1.3;
-  let c = sprayRadiance(sprayPhase(dir, fine * 0.4), sunRow.rgb * (reliefSum / sum), aroundRow.rgb * mix(1.0, reliefSum / sum, 0.35), shade / sum, max(thick, depth));
+  // Far away the clumps are not drawn one by one, their water is in the body.
+  depth *= 1.0 + 0.8 * farShare(t);
+  o.cover = 1.0 - exp(-depth);
+  o.t = t; o.last = t1; o.v = v;
+  o.fine = mistSum / sum;
+  o.relief = reliefSum / sum;
+  o.toSun = shade / sum;
+  o.thick = max(b.x * a.z * 1.3, depth);
+  return o;
+}
+
+@fragment fn fsBody(in: BodyIn) -> @location(0) vec4f {
+  let m = march(in);
+  let near = 1.0 - farShare(m.t);
+  if (m.cover * near < 0.002) { discard; }
+  let dir = normalize(in.rel);
+  let sun = fallRow(m.v, in.slot, 2u).rgb; let around = fallRow(m.v, in.slot, 3u).rgb;
+  let c = sprayRadiance(sprayPhase(dir, m.fine * 0.4), sun * (m.relief * 0.8), around * mix(1.0, m.relief, 0.35), m.toSun, m.thick);
   // Close to the camera the tube must not end in a hard edge.
-  return hazed(c, cover * smoothstep(0.0, 0.8, t1), dir * max(t, 0.1));
+  let a = m.cover * near * smoothstep(0.0, 0.8, m.last);
+  if (m.t < 60.0) { return vec4f(c * a, a); }          // no haze worth its price this close
+  return hazed(c, a, dir * max(m.t, 0.1));
+}
+
+// From afar a fall is a few pixels wide and right in front of its wall. There it is painted into the G-buffer: lighting and
+// haze come for free, and temporal AA keeps it steady, which it cannot do for thin bright things in the transparent pass.
+struct Painted { @location(0) albedo: vec4f, @location(1) normal: vec2f, @location(2) material: vec4f, @location(3) velocity: vec2f }
+
+@fragment fn fsBodyFar(in: BodyIn) -> Painted {
+  let m = march(in);
+  let a = m.cover * farShare(m.t);
+  if (a < 0.03) { discard; }
+  let white = vec3f(0.37, 0.38, 0.395) * silt(water.turbid) * mix(1.0, m.relief, 0.5);
+  // 4 is SHADE_WATER in gbuffer.wgsl: scatters like snow, and rain does not darken it.
+  return Painted(vec4f(white * a, a), vec2f(0.0), vec4f(0.8, 4.5 / 255.0, 0.0, 0.5), vec2f(0.0));
 }

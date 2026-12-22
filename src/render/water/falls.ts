@@ -1,11 +1,13 @@
 /** Waterfalls: a table of where the water is right now (compute), then body, clumps and mist in the transparent pass. */
-import { HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
+import { GBUFFER_FORMATS, HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
 import { smoothstep } from '../../engine/math';
 import { FALL_ROWS, FALL_VECS, loadBytes, type Fall, type Hydro } from './hydro';
 import { off, type WaterClock } from './index';
 
 /** Keep in sync with common.wgsl. */
 const MAX_FALLS = 96;
+/** Metres between which falls move from the transparent pass into the G-buffer, see farShare() in common.wgsl. */
+const FAR: [number, number] = [300, 450];
 /** Clump slots per fall. */
 const COMETS = 96;
 const COMET_BYTES = 64;
@@ -32,6 +34,9 @@ export class Falls {
   count = 0;
   /** Metres to the closest one. */
   nearest = Infinity;
+  /** The first of them that needs the transparent pass, and how many are painted onto their wall. */
+  private firstNear = 0;
+  private painted = 0;
   readonly list: Fall[];
   private visible = new ArrayBuffer(MAX_FALLS * 16);
   private u32 = new Uint32Array(this.visible);
@@ -42,6 +47,7 @@ export class Falls {
   private movePipe!: GPUComputePipeline;
   private shredPipe!: GPUComputePipeline;
   private bodyPipe!: GPURenderPipeline;
+  private farPipe!: GPURenderPipeline;
   private cometPipe!: GPURenderPipeline;
   private mistPipe!: GPURenderPipeline;
   private dropPipe!: GPURenderPipeline;
@@ -116,6 +122,8 @@ export class Falls {
       });
     };
     const box: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'front' };
+    /** The tube of the body turns the other way round than the boxes: this keeps its far side. */
+    const tube: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back' };
     const card: GPUPrimitiveState = { topology: 'triangle-strip', cullMode: 'none' };
     [this.tablePipe, this.movePipe, this.shredPipe] = await Promise.all([
       compute('fall table', eng.shader('render/water/fall_table.wgsl'), 'main', tableLayout),
@@ -123,12 +131,23 @@ export class Falls {
       compute('fall shreds', move, 'shreds', moveLayout),
     ]);
     [this.bodyPipe, this.cometPipe, this.mistPipe, this.dropPipe, this.splashPipe] = await Promise.all([
-      draw('fall body', eng.shader('render/water/fall_body.wgsl'), 'vsBody', 'fsBody', box),
+      draw('fall body', eng.shader('render/water/fall_body.wgsl'), 'vsBody', 'fsBody', tube),
       draw('fall clumps', eng.shader('render/water/comet_draw.wgsl'), 'vsComet', 'fsComet', card),
       draw('fall mist', eng.shader('render/water/mist.wgsl'), 'vsMist', 'fsMist', box),
       draw('fall drops', streaks, 'vsDrop', 'fsStreak', card),
       draw('fall splashes', streaks, 'vsSplash', 'fsStreak', card),
     ]);
+    const body = eng.shader('render/water/fall_body.wgsl');
+    const rgb = GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE;
+    this.farPipe = await d.createRenderPipelineAsync({
+      label: 'fall body far', layout: eng.pipelineLayout(g.frame, d.createBindGroupLayout({ entries: [] }), this.drawLayout),
+      vertex: { module: body, entryPoint: 'vsBody' },
+      fragment: {
+        module: body, entryPoint: 'fsBodyFar',
+        targets: [{ format: GBUFFER_FORMATS[0], blend: PREMULTIPLIED, writeMask: rgb }, { format: GBUFFER_FORMATS[1], writeMask: 0 }, { format: GBUFFER_FORMATS[2] }, { format: GBUFFER_FORMATS[3], writeMask: 0 }],
+      },
+      primitive: tube, depthStencil: { ...TRANSPARENT_DEPTH, depthCompare: 'always' },
+    });
     const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
     this.tableGroup = d.createBindGroup({
       layout: tableLayout,
@@ -180,12 +199,15 @@ export class Falls {
     o.sort((a, b) => b.dist - a.dist);
     this.count = o.length;
     this.nearest = o.length ? o[o.length - 1].dist : Infinity;
+    this.firstNear = o.findIndex((q) => q.dist < FAR[1]);
+    if (this.firstNear < 0) this.firstNear = o.length;
+    this.painted = o.findLastIndex((q) => q.dist + q.fall.radius * 2 > FAR[0]) + 1;
     o.forEach(({ fall, dist }, i) => {
       const rate = 1.4 + 9 * Math.pow(fall.flow, 0.55);
       this.u32[i * 4] = fall.id;
       this.u32[i * 4 + 1] = Math.min(Math.max(Math.round((rate * fall.time) / 1.12), 4), COMETS);
       this.f32[i * 4 + 2] = dist;
-      this.f32[i * 4 + 3] = dist < 300 ? 9 : dist < 1000 ? 6 : 3;
+      this.f32[i * 4 + 3] = dist < 60 ? 4 : dist < 1000 ? 5 : 3;
     });
     if (this.count) this.eng.queue.writeBuffer(this.visibleBuf, 0, this.visible, 0, this.count * 16);
   }
@@ -209,16 +231,24 @@ export class Falls {
     p.end();
   }
 
+  /** Paints the falls in the distance into the G-buffer. */
+  paint(pass: GPURenderPassEncoder) {
+    if (!this.painted || off.has('body')) return;
+    pass.setPipeline(this.farPipe);
+    pass.setBindGroup(2, this.drawGroup);
+    pass.draw(17 * 8 * 6, this.painted);
+  }
+
   draw(pass: GPURenderPassEncoder) {
     if (!this.count) return;
     pass.setBindGroup(2, this.drawGroup);
     if (!off.has('body')) {
       pass.setPipeline(this.bodyPipe);
-      pass.draw(17 * 8 * 6, this.count);
+      pass.draw(17 * 8 * 6, this.count - this.firstNear, 0, this.firstNear);
     }
     if (!off.has('comets')) {
       pass.setPipeline(this.cometPipe);
-      pass.draw(4, this.count * COMETS);
+      pass.draw(4, (this.count - this.firstNear) * COMETS, 0, this.firstNear * COMETS);
     }
     if (!off.has('mist')) {
       pass.setPipeline(this.mistPipe);

@@ -37,6 +37,11 @@ pause just work, and two runs give the same picture.
 - **Rainbow.** `bow_angle.py` measures it in a picture: red at 41.9, blue at 40.6 degrees from the antisolar point (true 42.4 and 40.5),
   the secondary bow at 51 to 53 degrees with reversed colours.
 
+- **Brightness** is set against photographs: `wall_ratio.py` compares water and wall in view `hero8`. Photos 0.93 (upper half) and 0.69
+  (lower half), we have 1.25 and 0.77. Knobs: drop size in `fall_table.wgsl` (density), `sprayRadiance()` (light).
+- **Far falls** (over 300 to 450 m) are painted into the G-buffer (`fsBodyFar`), because temporal AA cannot steady thin bright things in the
+  transparent pass.
+
 ## Rivers
 
 Boxes along the centre line find the ground behind each pixel and change its material, so water always lies on the terrain. Standing

@@ -115,6 +115,9 @@ export class CameraRig {
   private roll = new Spring();
   private dist = new Spring();
   private wide = new Spring();
+  /** While the parachute comes out the camera steps aside: the fabric streams back exactly along the usual arm. */
+  private aside = new Spring();
+  private asideSign = 0;
   private lag: Vec3 = [0, 0, 0];
   private lagV: Vec3 = [0, 0, 0];
   private arm = 1;
@@ -235,6 +238,17 @@ export class CameraRig {
     const far = this.near, D = this.dist.step(distWish, 1.6, dt) * far, fov = this.wide.step(wideWish, 2.2, dt);
     frame(h, pa, roll * 0.75, f, r, u);
 
+    // 1 from the throw until the wing is overhead. Fast out, slow back.
+    const out = s.phase === 'deploy' ? 1 - smoothstep(0.7, 1, s.canopy) : 0;
+    if (this.fresh) { this.aside.set(0); this.asideSign = 0; }
+    if (out > 0 && !this.asideSign) {
+      // The side with more room.
+      const p = s.pos, room = (m: number) => this.world.sweep(p[0], p[1], p[2], p[0] - f[0] * 1.8 + r[0] * 8.2 * m, p[1] - f[1] * 1.8 + r[1] * 8.2 * m, p[2] - f[2] * 1.8 + r[2] * 8.2 * m, 0.5, this.hit);
+      this.asideSign = room(-1) > room(1) ? -1 : 1;
+    }
+    const step = saturate(this.aside.step(out, out > 0.5 ? 5 : 1.7, dt));
+    if (out === 0 && step < 0.01) this.asideSign = 0;
+
     // Inertia of the one who films: accelerations of the pilot arrive late.
     const w = 3.6, soft = 0.55 * (1 - 0.7 * hang);
     for (let i = 0; i < 3; i++) {
@@ -244,8 +258,8 @@ export class CameraRig {
     const ll = vlen(this.lag), cap = 1.5;
     if (ll > cap) for (let i = 0; i < 3; i++) this.lag[i] *= cap / ll;
 
-    const U = lerp(0.82 + 0.1 * smoothstep(40, 85, V), 1.4, hang) * far, S = -0.55 * Math.sin(s.bank) * (1 - hang);
-    for (let i = 0; i < 3; i++) t0[i] = -f[i] * D + u[i] * U + r[i] * S + this.lag[i];
+    const U = lerp(0.82 + 0.1 * smoothstep(40, 85, V), 1.4, hang) * far, S = -0.55 * Math.sin(s.bank) * (1 - hang) + 8.2 * step * this.asideSign;
+    for (let i = 0; i < 3; i++) t0[i] = -f[i] * lerp(D, 1.8, step) + u[i] * U + r[i] * S + this.lag[i];
     this.clear(s, t0, dt, 0.65);
     vcopy(o.p, t0);
 
@@ -253,7 +267,7 @@ export class CameraRig {
     const lead = clamp(s.turn * 0.55, -16 * DEG, 16 * DEG);
     frame(h + lead, pa - 4 * DEG, 0, f, r, u);
     vnorm(t1, vset(t1, -t0[0], -t0[1] + lerp(0.62, 2.6, hang) * lerp(1, far, 0.6), -t0[2]));
-    vnorm(f, vlerp(f, f, t1, lerp(0.45, 0.8, Math.max(hang, falling * 0.6))));
+    vnorm(f, vlerp(f, f, t1, lerp(lerp(0.45, 0.8, Math.max(hang, falling * 0.6)), 0.92, step)));
     this.free(s, f);
     frame(h, pa, roll, t1, r, u);
     qlook(qa, f, u);

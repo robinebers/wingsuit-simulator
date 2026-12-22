@@ -80,6 +80,8 @@ def main(w, name, lv):
                 for t in 'TB': e = S.I[s + t][(RING + 1) * k:, -1]; S.W[e] = 1
         n, c = inflate.LEVELS[k]
         p = inflate.pressures(S, pt, pb, c)
+        loose = max(pt, pb) < .5 and name != 'fly_slack'
+        if loose: S.thick = .0112 / k ** .8; path = 44                        # small pose steps, so that layers cannot jump through each other
         steps = np.linspace(0, 1, path + 1)[1:] if q == 0 else [1.0]
         x = N['v1'].copy() if q == 0 else inflate.prolong(S, X, kp, k)
         Told = blended(Wk, P0) if q == 0 else None
@@ -111,22 +113,22 @@ def main(w, name, lv):
                 back = inv(Told_n) if i else None
                 x = apply(Tn, apply(back, x) if i else x); Told_n = Tn
             x[pin] = apply(Tn, rest)[pin]
-            S.X[:] = x; S.Xp[:] = x
+            S.X[:] = x; S.Xp[:] = x; S._pairs = None
             S.anchor = apply(Tn[hi], a_rest).astype(F)
             nn = np.einsum('nij,nj->ni', Tn[hi][:, :, :3], n_rest); S.hold_n = (nn / np.linalg.norm(nn, axis=1)[:, None]).astype(F)
             sep()
             last = i == len(steps) - 1
             G = -grav * c * 12
-            r = (n if last else 90)
-            for part in range(max(1, r // 90)):
-                S.run(90, p, grav=(0, G, 0), iters=2, damp=.98, vmax=.0015, wind=wf); sep()
+            r, m_ = (n if last else 60 if loose else 90), 60 if loose else 90
+            for part in range(max(1, r // m_)):
+                S.run(m_, p, grav=(0, G, 0), iters=2, damp=.98, vmax=.0015, wind=wf); sep()
             if last: S.run(n // 4, p, grav=(0, G, 0), iters=2, damp=.92, vmax=.0008, wind=wf)
             x = S.X.astype(float).copy()
         X, kp = x, k
         print(f'{name} level {k}: {time.time() - t0:.0f} s', flush=True)
     I1, n1 = suit.index_maps(1); X1 = np.zeros((n1, 3))
     for q in I1: X1[I1[q]] = X[S.I[q]][::kp, ::kp]
-    if max(pt, pb) < .5: X1 = untangle(X1, I1)
+    if name == 'fly_slack': X1 = untangle(X1, I1)
     F_, T_ = suit.faces(S.I); d1 = store(w, name, X1, target, dict(v=X, f=F_, t=T_, k=kp))
     np.savez(w + f'/posed_{name}.npz', v=Bd.v, f=Bd.f)
     print(f'{name}: max offset {np.linalg.norm(d1, axis=1).max():.3f} m, done {time.time() - t0:.0f} s', flush=True)

@@ -217,6 +217,18 @@ def separate(X, W, A, B, N, gap):
                 X[a, k] += s * W[a] * N[q, k]; X[b, k] -= s * W[b] * N[q, k]
 
 
+@njit(fastmath=True, cache=True)
+def repel(X, W, A, B, dmin, k):
+    """Self-collision: vertices of different cloth layers keep their distance."""
+    d2 = dmin * dmin
+    for q in range(len(A)):
+        a = A[q]; b = B[q]; dx = X[a, 0] - X[b, 0]; dy = X[a, 1] - X[b, 1]; dz = X[a, 2] - X[b, 2]; r = dx * dx + dy * dy + dz * dz
+        if r >= d2 or r < F(1e-12): continue
+        w = W[a] + W[b]
+        if w <= F(0): continue
+        r = np.sqrt(r); s = k * (dmin - r) / (r * w); X[a, 0] += s * W[a] * dx; X[a, 1] += s * W[a] * dy; X[a, 2] += s * W[a] * dz; X[b, 0] -= s * W[b] * dx; X[b, 1] -= s * W[b] * dy; X[b, 2] -= s * W[b] * dz
+
+
 class Grid:
     """One fabric panel grid: positions of the pattern (rest shape) give the rest lengths."""
 
@@ -253,6 +265,8 @@ class Sim:
         self.seps = []       # (A,B,N,gap)
         self.mu = F(0.5)
         self.hold = None; self.anchor = None; self.hold_n = None
+        self.thick = 0.0          # > 0: self-collision distance in metres, needs self.rest
+        self._pairs = None; self._age = 0
 
     def run(self, steps, press, grav=(0, 0, 0), damp=0.985, iters=1, vmax=0.004, wind=None, report=0, ramp=0):
         """press: dict grid name -> (R-1,C-1) array: displacement per step^2 and mean vertex area (metres)."""
@@ -268,12 +282,18 @@ class Sim:
                 if p is not None: pressure(self.X, Fo, G.I, G.sgn, (p * r).astype(F) if ramp and s < ramp else p)
             if wind is not None: wind(self, Fo, s)
             integrate(self.X, self.Xp, self.X0, Fo, self.W, g, F(damp), F(vmax))
+            if self.thick > 0:
+                if self._pairs is None or self._age >= 8:
+                    p = cKDTree(self.X).query_pairs(self.thick * 1.45, output_type='ndarray'); r = np.linalg.norm(self.rest[p[:, 0]] - self.rest[p[:, 1]], axis=1); p = p[r > 2.1 * self.thick].astype(np.int32)
+                    self._pairs = (np.ascontiguousarray(p[:, 0]), np.ascontiguousarray(p[:, 1])); self._age = 0
+                self._age += 1
             for it in range(iters):
                 for A, B, L, k, kc in self.links: solve_links(self.X, self.W, A, B, L, k, F(kc))
                 for G in (self.grids if (s + it) % 2 == 0 else self.grids[::-1]):
                     solve_grid(self.X, self.W, G.I, G.Lr, G.Lc, G.Da, G.Db, G.Br, G.Bc, self.k_st, self.k_co, G.sh, G.be,
                                (s + it) % 2 == 1)
                 for A, B, N, gap in self.seps: separate(self.X, self.W, A, B, N, gap)
+                if self.thick > 0: repel(self.X, self.W, self._pairs[0], self._pairs[1], F(self.thick), F(.5))
                 for ids, ym in self.clamps: clamp_top(self.X, self.W, ids, ym)
                 if self.hold is not None:
                     i, sg, lim = self.hold

@@ -160,6 +160,7 @@ export class Streams {
       p.draw(14, falls * PIECES);
     }
     if (!off.has('stream')) draw('stream', this.runs);
+    this.falls.paint(p);
     p.end();
   }
 }

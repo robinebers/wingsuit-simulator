@@ -53,7 +53,7 @@ fn main(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) i: u32
   let radius = (r0.z + 0.05 * blown) * grow;
   let fell = r1.x;
   // Extinction of drops: 1.5 * water content / (density * diameter). The stream breaks into finer drops as it falls.
-  let size = mix(0.0045, 0.0009, smoothstep(0.0, 120.0, torn(fell, info.lip.y - r2.w))) * mix(1.0, 0.75, smoothstep(2.0, 20.0, blown));
+  let size = mix(0.0055, 0.0042, smoothstep(0.0, 120.0, torn(fell, info.lip.y - r2.w))) * mix(1.0, 0.75, smoothstep(2.0, 20.0, blown));
   let sigma = min(1.5 * flow * 0.55 / (max(r1.w, 1.0) * PI * radius * radius * 0.5 * size), 45.0);
 
   let c = vec3f(r0.x + veil.x, r2.w, r0.y + veil.y);

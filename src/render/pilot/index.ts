@@ -291,6 +291,7 @@ class Pilot implements Module {
     r[24] = 489; // ripstop squares of 5.5 mm across the suit atlas (2.69 m)
     eng.queue.writeBuffer(this.root, 0, r);
     r[25] = 0;
+    r[26] = this.helmet ? 0 : 1; // the parachute never covers an outside camera
     r[24] = 1354; // and across the canopy atlas (7.45 m)
     eng.queue.writeBuffer(this.canopyRoot, 0, r);
     const A = this.anim, base = this.canopy.riserBase;

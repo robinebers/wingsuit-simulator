@@ -33,5 +33,7 @@ export const VIEWS = {
   /** Inside a cloud. */
   aircloud: { pos: [-900, 2500, 600], yaw: 320, pitch: -10, fov: 85, vel: [-30, -18, -36] },
   meadow: { pos: [-2531, 893.3, 1726], yaw: 120, pitch: 12, fov: 60 },
+  /** Hero shot 8 of the art direction. */
+  hero8: { pos: [-2060, 985, -2870], yaw: 293, pitch: 0, fov: 80 },
   flyby: { pos: [-2195, 1020, -2830], yaw: 345, pitch: -8, fov: 85, vel: [-3, -14, -48] },
 };

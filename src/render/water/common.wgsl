@@ -33,6 +33,9 @@ struct Comet {
   amb: vec3f, look: f32,                   // mean radiance around, variant 0..8 + slimness 0..1, negative = mirrored
 }
 
+/** 0 near .. 1 far: how much of a fall at this distance is painted onto the wall instead of drawn in front of it. */
+fn farShare(dist: f32) -> f32 { return smoothstep(300.0, 450.0, dist); }   // keep in sync with falls.ts
+
 /** Metres of fall that count for how torn the water is. Hitting a ledge does not turn spray back into a smooth jet. */
 fn torn(fell: f32, belowLip: f32) -> f32 { return max(fell, 0.55 * belowLip); }
 
@@ -49,10 +52,10 @@ fn silt(turbid: f32) -> vec3f { return mix(vec3f(1.0), vec3f(0.90, 0.80, 0.65), 
  */
 fn sprayRadiance(phase: vec3f, sun: vec3f, around: vec3f, toSun: f32, thick: f32) -> vec3f {
   // Two-stream reflectance of a slab of drops. Torn, wobbling drops and the air between them send far more light back than
-  // spheres do, so thick spray is as white as foam. Thin spray only scatters once.
-  let k = 0.50 * max(thick, 0.02);
+  // spheres do. Set so that the Staubbach is about as bright as the sunlit limestone beside it, as in photographs.
+  let k = 0.17 * max(thick, 0.02);
   let many = k / (1.0 + k) / (1.0 - exp(-max(thick, 0.02)));
   // Behind the first drops of thick spray light has bounced many times and forgotten where it came from.
-  let direct = phase * exp(-0.55 * toSun) / (1.0 + 0.30 * thick) + many * (0.62 + 0.38 * exp(-0.3 * toSun)) / PI;
-  return sun * direct + around * 0.97;
+  let direct = 0.7 * phase * exp(-0.55 * toSun) / (1.0 + 0.30 * thick) + 0.5 * many * (0.62 + 0.38 * exp(-0.3 * toSun)) / PI;
+  return sun * direct + around * 0.6;
 }

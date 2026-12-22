@@ -174,7 +174,7 @@ fn froth() -> vec3f { return mix(vec3f(0.80, 0.84, 0.85), vec3f(0.60, 0.54, 0.45
   o.normal = octEncode(normalize(vec3f(-grad.x, 1.0, -grad.y)));
   // Ripples that no longer fit into a pixel make the water look rougher instead.
   let hidden = smoothstep(0.03, 0.8, q.foot);
-  o.material = vec4f(mix(mix(0.07, 0.30, hidden), 0.75, foam), (f32(select(SHADE_WATER, SHADE_DEFAULT, foam > 0.6)) + 0.5) / 255.0, 0.0, 0.5);
+  o.material = vec4f(mix(mix(0.07, 0.30, hidden), 0.75, foam), (f32(SHADE_WATER) + 0.5) / 255.0, 0.0, 0.5);
   // Foam and ripples travel with the water. Without this temporal AA would drag them into lines.
   let v = flowSpeed(q) * water.dt;
   o.velocity = motionVector(q.p, q.p + frame.camDelta - vec3f(q.t.x * v, -q.slope * v, q.t.y * v));
