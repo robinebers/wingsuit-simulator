@@ -4,11 +4,11 @@
  *   const quality = new QualityController();
  *   // once per frame, after eng.render():
  *   const scale = quality.update({ dt, gpuMs: eng.profiler.gpuMs, cut: state.camera.cut });
- *   if (scale !== eng.renderScale) eng.resize(eng.displaySize[0], eng.displaySize[1], scale);
+ *   if (scale !== eng.renderScale) eng.setScale(scale);
  *
- * The upscaler keeps its history when only the scale changes, so a change is not visible as a pop. It still costs a hitch
- * of a frame or two because all targets are created again. Therefore: down quickly when frames are being missed, up rarely,
- * preferably at camera cuts, and never back and forth.
+ * Every history survives such a change and nothing is created again, so it costs nothing and is not visible as a pop. `max` must not
+ * be above eng.maxScale, the size the targets were made for. Still down quickly when frames are being missed, up rarely, preferably at
+ * camera cuts, and never back and forth: a steady picture is worth more than the last bit of resolution.
  *
  * Two goals. 120 frames per second when the display can show them and the GPU can deliver them at the lowest scale, otherwise
  * 60, and then the spare time goes into resolution.
