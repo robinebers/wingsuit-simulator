@@ -328,7 +328,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
 
       const p2 = f.encoder.beginComputePass({ label: 'sky air', timestampWrites: eng.profiler.pass('sky air') });
       run('shadow', p2, [SHADOW, full ? SHADOW : SHADOW / SHADOW_FRAMES], g.shadow, cloudGroup[front]);
-      if (full || f.index % 8 === 0) run('shadowMean', p2, [SHADOW / 8, SHADOW / 8], g.shadowMean);
+      run('shadowMean', p2, [SHADOW / 8, SHADOW / (full ? 8 : 64)], g.shadowMean);
       run('dirs', p2, [256], g.dirs, cloudGroup[front], [64]);
       run('sum', p2, [1], g.sum, undefined, [1]);
       run('air', p2, AIR, airGroup(eng), cloudGroup[front], [8, 8, AIR[2]]);
