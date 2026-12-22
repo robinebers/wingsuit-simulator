@@ -99,12 +99,13 @@ async function boot() {
     ]);
 
     let pace: Pace | undefined;
+    const paced = !params.has('scale') && params.get('pace') !== 'off';
     const fit = () => {
       const dpr = Number(params.get('dpr') ?? devicePixelRatio);
       const [w, h] = [canvas.clientWidth * dpr, canvas.clientHeight * dpr];
       // Render about two megapixels whatever the display has. Temporal upscaling brings it to the full display resolution.
       const full = Number(params.get('scale') ?? clamp(Math.sqrt(RENDER_PIXELS / (w * h)), 0.4, 1));
-      const range: PaceOptions = { full, least: params.has('scale') || params.get('pace') === 'off' ? full : Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
+      const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
       if (pace) pace.resize(range);
       else pace = new Pace(range);
       eng.resize(w, h, pace.scale);
@@ -172,15 +173,17 @@ async function boot() {
     loading = false;
 
     let frozen = false;
+    let last = performance.now();
     let fps = 0;
     const loop = (now: number) => {
       requestAnimationFrame(loop);
       for (const ms of eng.profiler.frames.splice(0)) pace!.gpu(ms);
-      const dt = pace!.next(now);
+      const dt = paced ? pace!.next(now) : clamp((now - last) / 1000, 0.001, 0.1);
+      last = now;
       if (!dt) return;
       fps = fps ? fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
       if (frozen) return;
-      if (pace!.scale !== eng.renderScale) eng.resize(...eng.displaySize, pace!.scale);
+      if (paced && pace!.scale !== eng.renderScale) eng.resize(...eng.displaySize, pace!.scale);
       tick(dt);
     };
     requestAnimationFrame(loop);

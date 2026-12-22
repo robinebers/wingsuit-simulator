@@ -1,7 +1,7 @@
 /**
  * The 0.5 m photo of level 0. All 64 tiles of 1024 m would take 360 MB, but only the ground within REACH of a camera can show them, so
- * just those are kept, each in one layer of an array texture. Everywhere else, and until a tile has arrived, the 2 m photo of level 1
- * stands in: photoColor() in shaders/world.wgsl looks up which tile is where in the table that write() puts into the frame uniform.
+ * just those are kept, side by side in an atlas. Everywhere else, and until a tile has arrived, the 2 m photo of level 1 stands in:
+ * photoColor() in shaders/world.wgsl looks up which tile is where in the table that write() puts into the frame uniform.
  */
 import type { Vec3 } from '../game/state';
 import { createBlockTexture, type TileLevel } from './assets';
@@ -17,6 +17,9 @@ const SIDE = 8;
  * one looks like level 1, which takes over there.
  */
 export const PHOTO = { texels: 2064, mips: 3 };
+/** Places in the atlas. The camera sees 19 tiles on average, and those it will need soon wait next to them. */
+const COLUMNS = 7;
+const ROWS = 4;
 /** A pixel covers 2 m at this distance, metres. */
 const REACH = 1900;
 /** The loading screen waits for tiles this near only: everywhere else the change is hard to see. */
@@ -31,7 +34,7 @@ const FADE = 0.5;
 const WORK = 1.2;
 const WARM = 12;
 
-interface Tile { file: string; x: number; z: number; layer: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
+interface Tile { file: string; x: number; z: number; slot: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
 
 export class Photo implements Module {
   readonly name = 'photo';
@@ -46,11 +49,11 @@ export class Photo implements Module {
   private broken = 0;
   private warm = false;
 
-  constructor(device: GPUDevice, level: TileLevel, private encoder: GradualEncoder, layers: number) {
-    this.texture = createBlockTexture(device, 'photo tiles', 'bc7-rgba-unorm-srgb', PHOTO.texels, PHOTO.texels, layers, PHOTO.mips);
-    this.free = Array.from({ length: layers }, (_, i) => i);
+  constructor(device: GPUDevice, level: TileLevel, private encoder: GradualEncoder) {
+    this.texture = createBlockTexture(device, 'photo tiles', 'bc7-rgba-unorm-srgb', PHOTO.texels * COLUMNS, PHOTO.texels * ROWS, 1, PHOTO.mips);
+    this.free = Array.from({ length: COLUMNS * ROWS }, (_, i) => i);
     const { x0, z0, size } = LEVELS[0];
-    this.tiles = Array.from({ length: SIDE * SIDE }, (_, i) => ({ file: '', x: x0 + ((i % SIDE) * size) / SIDE, z: z0 + (Math.floor(i / SIDE) * size) / SIDE, layer: -1, share: 0, state: 'none', distance: Infinity }));
+    this.tiles = Array.from({ length: SIDE * SIDE }, (_, i) => ({ file: '', x: x0 + ((i % SIDE) * size) / SIDE, z: z0 + (Math.floor(i / SIDE) * size) / SIDE, slot: -1, share: 0, state: 'none', distance: Infinity }));
     for (const t of level.tiles) this.tiles[t.ty * SIDE + t.tx].file = fileUrl(t.file);
   }
 
@@ -97,40 +100,40 @@ export class Photo implements Module {
         if (t.state === 'there' && (!last || t.distance > last.distance)) last = t;
       }
       if (!next) return;
-      let layer = this.free.pop();
-      if (layer === undefined) {
+      let slot = this.free.pop();
+      if (slot === undefined) {
         if (!last || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
-        layer = last.layer;
+        slot = last.slot;
         last.state = 'none';
       }
-      void this.fetch(next, layer);
+      void this.fetch(next, slot);
     }
   }
 
-  private async fetch(t: Tile, layer: number) {
+  private async fetch(t: Tile, slot: number) {
     t.state = 'loading';
     this.loading++;
     try {
       const picture = await pool.run<'image'>({ kind: 'image', url: t.file });
       if (picture.width !== PHOTO.texels || picture.height !== PHOTO.texels) throw new Error(`${t.file} has ${picture.width} x ${picture.height} pixels`);
-      await this.encoder.add(picture, this.texture, layer);
-      Object.assign(t, { state: 'there', layer, share: 0 });
+      await this.encoder.add(picture, this.texture, { x: (slot % COLUMNS) * PHOTO.texels, y: Math.floor(slot / COLUMNS) * PHOTO.texels });
+      Object.assign(t, { state: 'there', slot, share: 0 });
     } catch (e) {
       this.broken++;
-      this.free.push(layer);
+      this.free.push(slot);
       t.state = 'none';
       console.error('[photo]', e);
     }
     this.loading--;
   }
 
-  /** Two tiles per word: layer + 1 in the low byte, how far it has faded in in the high byte. */
+  /** Two tiles per word: slot + 1 in the low byte, how far it has faded in in the high byte. */
   write(a: Uint32Array, offset: number) {
     for (let i = 0; i < SIDE * SIDE; i += 2) a[offset + i / 2] = word(this.tiles[i]) | (word(this.tiles[i + 1]) << 16);
   }
 }
 
-const word = (t: Tile) => (t.state === 'there' ? (t.layer + 1) | (Math.round(t.share * 255) << 8) : 0);
+const word = (t: Tile) => (t.state === 'there' ? (t.slot + 1) | (Math.round(t.share * 255) << 8) : 0);
 
 /** Horizontal distance to the edge of a tile, metres. */
 function away(t: Tile, x: number, z: number) {

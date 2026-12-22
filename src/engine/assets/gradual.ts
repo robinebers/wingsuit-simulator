@@ -5,7 +5,8 @@ import { reduce, reducer } from './mips';
 /** Texels per slice of work, in whole rows of blocks. */
 const SLICE = 1 << 18;
 
-interface Job { picture: ImageBitmap; texture: GPUTexture; layer: number; done: () => void; mip: number; y: number }
+interface Place { layer?: number; x?: number; y?: number }
+interface Job { picture: ImageBitmap; texture: GPUTexture; to: Place; done: () => void; mip: number; y: number }
 
 /** Compresses pictures while the game runs, a slice per frame. */
 export class GradualEncoder {
@@ -32,9 +33,9 @@ export class GradualEncoder {
     return new GradualEncoder(device, encoder, pipes, o.srgb, o.size, o.mips);
   }
 
-  /** Resolves when every mip of the picture is in `layer` of `texture`. Closes the picture. One picture at a time, the others queue. */
-  add(picture: ImageBitmap, texture: GPUTexture, layer: number): Promise<void> {
-    return new Promise((done) => this.jobs.push({ picture, texture, layer, done, mip: 0, y: 0 }));
+  /** Resolves when every mip of the picture is in `texture`, at `to` in texels of its mip 0. Closes the picture. One picture at a time, the others queue. */
+  add(picture: ImageBitmap, texture: GPUTexture, to: Place = {}): Promise<void> {
+    return new Promise((done) => this.jobs.push({ picture, texture, to, done, mip: 0, y: 0 }));
   }
 
   /** Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. */
@@ -56,7 +57,7 @@ export class GradualEncoder {
         used.push(reduce(device, encoder, this.pipes[j.mip === 1 ? 0 : 1], { source, target: view(j.mip), from: [0, 0, above, above], to: [0, 0, n, n] }));
       }
       const h = Math.min(n - j.y, Math.max(4, Math.floor(SLICE / n / 4) * 4));
-      used.push(...this.encoder.encode(encoder, view(j.mip), { x: 0, y: j.y, w: n, h }, this.blocks, { texture: j.texture, mip: j.mip, layer: j.layer, x: 0, y: j.y }));
+      used.push(...this.encoder.encode(encoder, view(j.mip), { x: 0, y: j.y, w: n, h }, this.blocks, { texture: j.texture, mip: j.mip, layer: j.to.layer, x: (j.to.x ?? 0) >> j.mip, y: ((j.to.y ?? 0) >> j.mip) + j.y }));
       j.y += h;
       if (j.y >= n) { j.mip++; j.y = 0; }
     }

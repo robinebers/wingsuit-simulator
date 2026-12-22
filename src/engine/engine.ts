@@ -205,7 +205,7 @@ export class Engine {
           { binding: 5, visibility: V | F | C, sampler: { type: 'comparison' as const } },
           tex(6),
           ...[7, 8, 9, 10].map((b) => tex(b, 'unfilterable-float')), // r16unorm heights: textureLoad only
-          tex(11, 'float', '2d-array'), tex(12), tex(13), tex(14),
+          ...[11, 12, 13, 14].map((b) => tex(b)),
           ...[15, 16, 17, 18].map((b) => tex(b, 'uint')),
         ],
       }),
@@ -333,7 +333,7 @@ export class Engine {
         ...this.samplers.map((s, i) => ({ binding: 1 + i, resource: s })),
         { binding: 6, resource: this.blueNoise.createView() },
         ...w.height.map((t, i) => ({ binding: 7 + i, resource: t.createView() })),
-        ...w.color.map((t, i) => ({ binding: 11 + i, resource: t.createView({ dimension: i ? '2d' : '2d-array' }) })),
+        ...w.color.map((t, i) => ({ binding: 11 + i, resource: t.createView() })),
         ...w.surf.map((t, i) => ({ binding: 15 + i, resource: t.createView() })),
       ],
     });

@@ -85,8 +85,11 @@ fn photoColor(p: vec2f, footprint: f32) -> vec3f {
   var far = vec3f(0.0);
   if (share < 1.0) { far = textureSampleLevel(colorL1, sLinearClamp, levelUv(1u, p), max(0.0, lod - 2.0)).rgb; }
   if (share <= 0.0) { return far; }
-  let uv = ((q - vec2f(c)) * 2048.0 + 8.0) / 2064.0;
-  return mix(far, textureSampleLevel(photoTiles, sLinearClamp, uv, (tile & 255u) - 1u, max(0.0, lod)).rgb, share);
+  let size = textureDimensions(photoTiles);
+  let columns = size.x / 2064u;
+  let slot = (tile & 255u) - 1u;
+  let at = vec2f(f32(slot % columns), f32(slot / columns)) * 2064.0 + 8.0 + (q - vec2f(c)) * 2048.0;
+  return mix(far, textureSampleLevel(photoTiles, sLinearClamp, at / vec2f(size), max(0.0, lod)).rgb, share);
 }
 fn sampleColor(l: u32, p: vec2f, footprint: f32) -> vec3f {
   let uv = levelUv(l, p);

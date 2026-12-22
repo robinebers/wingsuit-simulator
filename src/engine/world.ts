@@ -59,7 +59,7 @@ const NO_OVERRIDE = 255;
 
 export class World {
   height: GPUTexture[];
-  /** Level 0 is an array texture with some of the tiles of `photo`. */
+  /** Level 0 is the atlas of `photo`. */
   color: GPUTexture[];
   photo?: Photo;
   surf: GPUTexture[];
@@ -104,7 +104,7 @@ export class World {
       })));
       const c = find(l.name, 'color');
       if (c && !i) jobs.push(GradualEncoder.create(this.device, { format: 'bc7-opaque', srgb: true, size: PHOTO.texels, mips: PHOTO.mips }).then((e) => {
-        this.photo = new Photo(this.device, c, e, 32);
+        this.photo = new Photo(this.device, c, e);
         this.color[0] = this.photo.texture;
       }));
       else if (c) jobs.push(progress.watch(`color ${l.name}`, c.bytes, (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` }).then((t) => { this.color[i] = t; })));

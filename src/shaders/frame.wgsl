@@ -94,7 +94,7 @@ struct Frame {
 @group(0) @binding(8) var heightL1: texture_2d<f32>;
 @group(0) @binding(9) var heightL2: texture_2d<f32>;
 @group(0) @binding(10) var heightL3: texture_2d<f32>;
-@group(0) @binding(11) var photoTiles: texture_2d_array<f32>; // level 0: some of its 64 tiles, read them with groundColor()
+@group(0) @binding(11) var photoTiles: texture_2d<f32>; // level 0: some of its 64 tiles, read them with groundColor()
 @group(0) @binding(12) var colorL1: texture_2d<f32>;
 @group(0) @binding(13) var colorL2: texture_2d<f32>;
 @group(0) @binding(14) var colorL3: texture_2d<f32>;
