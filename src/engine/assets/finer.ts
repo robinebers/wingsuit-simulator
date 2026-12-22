@@ -10,8 +10,6 @@ import { AssetError } from './fetch';
 
 /** Decoded images that wait for the GPU. */
 const AHEAD = 2;
-/** GPU time per frame, milliseconds. */
-const WORK = 1.5;
 /** Mips per second. */
 const FADE = 1.5;
 
@@ -19,26 +17,36 @@ const FADE = 1.5;
 export interface FinerSet {
   /** Sets with a lower number come first. */
   order: number;
-  /** Mip of the small versions. It and the coarser ones stay as the small files have them. */
+  /** Mip of the small versions, which stay in use for it and the coarser ones. */
   mip: number;
-  /** The finest mip that may be looked up from now on, in every frame of the fade. Before the first call that is `mip`. */
-  onFiner: (mip: number) => void;
+  /**
+   * Gets the finest mip that may be looked up, in every frame of the fade. Before the first call that is `mip`. The owner sets this when all
+   * textures of the set are made and in use, and nothing fades before.
+   */
+  onFiner?: (mip: number) => void;
 }
 
-interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place; set: FinerSet }
+/** For textures of a set: trilinear, and nothing finer than `mip`. */
+export const finerSampler = (device: GPUDevice, mip: number, o: GPUSamplerDescriptor = {}) =>
+  device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', lodMinClamp: mip, ...o });
+
+/** An image, and which part of which texture it fills. */
+export interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place }
 
 /** Loads a picture for GradualEncoder and checks its size. */
-export async function loadStrips(url: string, [w, h]: [number, number], o: { signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
-  const picture = await pool.run<'strips'>({ kind: 'strips', url }, o);
+export async function loadStrips(url: string, [w, h]: [number, number], o: { low?: boolean; signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
+  const picture = await pool.run<'strips'>({ kind: 'strips', url, low: o.low }, o);
   if (picture.width === w && picture.height === h) return picture;
   for (const s of picture.strips) s.close();
   throw new AssetError(url, `The image has ${picture.width} x ${picture.height} pixels instead of ${w} x ${h}`);
 }
 
+interface Waiting extends Picture { set: FinerSet }
+
 export class Finer implements Module {
   readonly name = 'finer textures';
-  private waiting: Picture[] = [];
-  private loaded: { p: Picture; strips: Promise<Strips> }[] = [];
+  private waiting: Waiting[] = [];
+  private loaded: { p: Waiting; strips: Promise<Strips> }[] = [];
   private left = new Map<FinerSet, number>();
   private fading = new Map<FinerSet, number>();
   private encoder?: GradualEncoder;
@@ -48,33 +56,40 @@ export class Finer implements Module {
 
   constructor(private device: GPUDevice) {}
 
-  /** Sets that are not completely in use yet, except behind the loading screen, which must not wait for them. One with a broken image stays small. */
-  get pending() { return this.warm ? 0 : this.left.size + this.fading.size; }
+  /** Sets that are not complete yet, except behind the loading screen, which must not wait for them. One with a broken image stays small. */
+  get pending() { return this.warm ? 0 : this.left.size; }
 
-  add(p: Picture) {
-    this.waiting.push(p);
+  add(set: FinerSet, pictures: Picture[]) {
+    this.waiting.push(...pictures.map((p) => ({ ...p, set })));
     this.waiting.sort((a, b) => a.set.order - b.set.order);
-    this.left.set(p.set, (this.left.get(p.set) ?? 0) + 1);
+    this.left.set(set, (this.left.get(set) ?? 0) + pictures.length);
   }
 
-  update(_: Engine, { dt, warm }: FrameInfo) {
+  update(_: Engine, { dt, cut, warm }: FrameInfo) {
     this.warm = warm;
+    if (warm) return;
     while (this.waiting.length && this.loaded.length < AHEAD) {
       const p = this.waiting.shift()!;
-      const strips = loadStrips(p.url, p.options.size);
+      const strips = loadStrips(p.url, p.options.size, { low: true });
       strips.catch(() => {}); // handled when it is its turn
       this.loaded.push({ p, strips });
     }
     if (!this.busy && this.loaded.length) void this.compress();
+    for (const [set, n] of this.left) {
+      if (n || !set.onFiner) continue;
+      this.left.delete(set);
+      this.fading.set(set, set.mip);
+    }
     for (const [set, mip] of this.fading) {
-      const now = Math.max(0, mip - dt * FADE);
-      set.onFiner(now);
+      const now = cut ? 0 : Math.max(0, mip - dt * FADE);
+      set.onFiner!(now);
       if (now) this.fading.set(set, now);
       else this.fading.delete(set);
     }
   }
 
-  prepare(_: Engine, f: FrameInfo) { if (!f.warm) this.encoder?.encode(f.encoder, WORK); }
+  /** See GradualEncoder. */
+  encode(encoder: GPUCommandEncoder, ms: number, must: boolean) { return this.encoder?.encode(encoder, ms, must) ?? ms; }
 
   private async compress() {
     this.busy = true;
@@ -90,12 +105,7 @@ export class Finer implements Module {
         this.kind = kind;
       }
       await this.encoder!.add(picture, p.texture, p.to);
-      const n = this.left.get(set);
-      if (n) this.left.set(set, n - 1);
-      if (n === 1) {
-        this.left.delete(set);
-        this.fading.set(set, set.mip);
-      }
+      if (this.left.has(set)) this.left.set(set, this.left.get(set)! - 1);
     } catch (e) {
       console.error('[finer textures]', e);
       this.left.delete(set);

@@ -15,37 +15,35 @@ export { SimWorld, CliffField, createHit };
 const shared = (T, n) => new T(new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT));
 const json = (f) => JSON.parse(readFileSync(join(ROOT, 'public/world', f), 'utf8'));
 
-function decodeHeights(file, n, out, size, tx, ty) {
-  const b = gunzipSync(readFileSync(join(ROOT, 'public/world', file))), N = n * n;
-  for (let j = 0; j < n; j++) {
-    const row = (ty * n + j) * size + tx * n, up = row - size;
-    for (let i = 0; i < n; i++) {
-      const k = j * n + i, z = b[k] | (b[k + N] << 8), r = (z >>> 1) ^ -(z & 1);
-      const l = i ? out[row + i - 1] : 0, u = j ? out[up + i] : 0, d = i && j ? out[up + i - 1] : 0;
-      out[row + i] = (r + l + u - d) & 65535;
+const { decodeHeights, decodeClasses, halveHeights, halveClasses } = await import('../../../src/engine/assets/decode.ts');
+
+/** A whole raster from its tiles. `half` makes the part inside from the finer level, as the loaders of the game do. */
+function raster(T, level, decode, half) {
+  const { size, tile, tiles, inner } = level, out = shared(T, size * size);
+  const put = (v, n, x, y) => { for (let j = 0; j < n; j++) out.set(v.subarray(j * n, j * n + n), (y + j) * size + x); };
+  for (const t of tiles) {
+    const b = readFileSync(join(ROOT, 'public/world', t.file));
+    put(decode(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), tile), tile, t.tx * tile, t.ty * tile);
+  }
+  if (inner) {
+    const n = inner.size, side = n + 2 * inner.margin, v = half(side * 2);
+    for (let j = 0; j < n; j++) {
+      const from = (j + inner.margin) * side + inner.margin;
+      out.set(v.subarray(from, from + n), (inner.y + j) * size + inner.x);
     }
   }
+  return out;
 }
 
 /** Rasters with surface classes and pyramids, in shared memory so that all test workers use one copy. */
 export function loadHeights() {
-  const meta = json('heights.json').levels;
-  const surf = existsSync(join(ROOT, 'public/world/surf_L0_0_0.gz'));
+  const meta = json('heights.json').levels, { levels } = json('imagery.json');
+  let finer;
   return ['L0', 'L1'].map((name) => {
-    const l = meta[name], n = l.tile;
-    const data = shared(Uint16Array, l.size * l.size);
-    for (const t of l.tiles) decodeHeights(t.file, n, data, l.size, t.tx, t.ty);
-    let surface;
-    if (surf) {
-      surface = shared(Uint8Array, l.size * l.size);
-      for (const t of l.tiles) {
-        const f = join(ROOT, `public/world/surf_${name}_${t.tx}_${t.ty}.gz`);
-        if (!existsSync(f)) { surface = undefined; break; }
-        const b = gunzipSync(readFileSync(f));
-        for (let j = 0; j < n; j++) surface.set(b.subarray(j * n, j * n + n), (t.ty * n + j) * l.size + t.tx * n);
-      }
-    }
-    const r = { data, width: l.size, height: l.size, cell: l.cell, x0: l.x0, z0: l.z0, min: l.min, max: l.max, surface };
+    const l = meta[name], f = finer;
+    const data = raster(Uint16Array, l, decodeHeights, (n) => halveHeights(f.data, n, [f.min, f.max], [l.min, l.max]));
+    const surface = raster(Uint8Array, levels[name].surf, decodeClasses, (n) => halveClasses(f.surface, n));
+    const r = finer = { data, width: l.size, height: l.size, cell: l.cell, x0: l.x0, z0: l.z0, min: l.min, max: l.max, surface };
     const p = buildPyramid(r);
     p.mips = p.mips.map((m) => { const s = shared(Uint16Array, m.length); s.set(m); return s; });
     return { ...r, pyramid: p };

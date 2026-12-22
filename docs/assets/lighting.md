@@ -43,7 +43,7 @@ light, so one small map (about 4 mm per texel) holds both. A pixel takes the fir
   stays valid, only its matrix moves with the camera.
 - Filter: 16 comparisons sort out fully lit and fully dark points, then a blocker search sets the penumbra width.
 
-**Openness** (`horizon.wgsl`, once per set of height rasters). 16 directions per texel out to about 15 km. `horizonTex` stores the vector sum of the
+**Openness** (`horizon.wgsl`, once per set of height rasters, for the first time as soon as they are loaded). 16 directions per texel out to about 15 km. `horizonTex` stores the vector sum of the
 visible sky directions divided by pi (rgb) and the height of the surroundings (a), which opens the sky again for points above ground.
 
 **Bounce light** (`bounce.wgsl`, `groundLight.ts`). A round never ends: light leaving the ground at 8 m (sun, clouds, sky, new snow, wetness),

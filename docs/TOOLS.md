@@ -42,8 +42,11 @@ WGSL with source lines, missing files, and which files under `src/` just changed
 - **diff.mjs flicker**: `shimmer` counts steps that go back and forth and stand out from the film grain, so drifting clouds and grain hardly
   count. Below 0.05 is calm, above 0.2 is visible. `--dt 0.00001` stops the world, then only noise and aliasing are left. Regions: A1 is top left.
 - Pictures are the exact canvas pixels, before the browser touches them. HDR canvases are clipped at SDR white, the peak is printed.
-- Every shot waits until the app has nothing left to load, then starts with a cut and a clean camera glass, so the order of shots does not
-  matter. Two runs of the same code differ by a mean of 0.0 to 0.1 steps; above 0.2 in `diff.mjs` is a real change.
+- Every shot waits until the app has nothing left to load, then starts with a cut and a clean camera glass. `! not ready: photo 2` says what
+  was still missing when the wait ran out. Two runs of the same code with the same views in the same order differ by a mean of 0.0 to 0.1
+  steps; above 0.2 in `diff.mjs` is a real change.
+- The tools open the page with `?still`, which skips the warm-up behind the loading screen, and with `?pace=off`, which keeps every frame at
+  full resolution (`src/app/pace.ts`). Both work in the address of the game, too.
 - If your module loads or builds things over several frames, give it `pending` (how many are left): the tools wait for 0. If it keeps
   other state from earlier frames, give it a `reset()`: the tools call it before every view.
 
@@ -63,6 +66,7 @@ await withGpuSlot('my bake', async () => { /* only the GPU work */ });      // {
 ```
 
 - Any command, for example Blender: `node tools/shot/lock.mjs -- <command>`. Who runs, who waits, who uses the GPU: `--status`.
+- `WING_SINCE=1` in front of a tool puts it at the head of the queue, `WING_SINCE=2` right behind that.
 - Close the page (`app.finish()`) as soon as you have your pixels: others are waiting.
 - After changing a tool: `node tools/shot/selftest.mjs`. Cameras are computed by `make-views.py` from the survey data.
 

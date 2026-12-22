@@ -5,7 +5,8 @@ type Resource = GPUTextureView | GPUBuffer | GPUSampler;
 
 /**
  * A compute pipeline whose bind group layouts are read from the `@group(2|3) @binding(n) var` lines of its WGSL, so that
- * resources are bound by name. A texture whose format cannot be filtered carries the comment `textureLoad only`. Group 0 is the frame, group 1 the light group when the shader includes shaders/light.wgsl.
+ * resources are bound by name. Textures whose format cannot be filtered have to be named in `unfiltered`. Group 0 is the frame, group 1 the light group when the
+ * shader includes shaders/light.wgsl.
  */
 export class Kernel {
   pipeline!: GPUComputePipeline;
@@ -13,16 +14,16 @@ export class Kernel {
   private readonly slots: Map<string, number>[] = [];
   readonly layouts: GPUBindGroupLayout[] = [];
 
-  private constructor(private readonly eng: Engine, readonly path: string, defines: Defines) {
+  private constructor(private readonly eng: Engine, readonly path: string, defines: Defines, unfiltered: string[]) {
     const { code } = compose(path, defines);
     this.lit = /@group\(1\)/.test(code);
     const entries: GPUBindGroupLayoutEntry[][] = [[], []];
-    for (const m of code.matchAll(/^\s*@group\((\d)\)\s*@binding\((\d+)\)\s*var(<[^>]*>)?\s*(\w+)\s*:\s*([^;]+);(.*)/gm)) {
+    for (const m of code.matchAll(/^\s*@group\((\d)\)\s*@binding\((\d+)\)\s*var(<[^>]*>)?\s*(\w+)\s*:\s*([^;]+);/gm)) {
       const g = Number(m[1]) - 2;
       if (g < 0) continue;
       const binding = Number(m[2]);
       (this.slots[g] ??= new Map()).set(m[4], binding);
-      entries[g].push({ binding, visibility: GPUShaderStage.COMPUTE, ...describe(m[3] ?? '', m[5].trim(), `${path}: ${m[4]}`, m[6].includes('textureLoad only')) });
+      entries[g].push({ binding, visibility: GPUShaderStage.COMPUTE, ...describe(m[3] ?? '', m[5].trim(), `${path}: ${m[4]}`, unfiltered.includes(m[4])) });
     }
     for (let g = 0; g < 2; g++) {
       if (!entries[g].length && !(g === 0 && entries[1].length)) break;
@@ -30,13 +31,13 @@ export class Kernel {
     }
   }
 
-  static async create(eng: Engine, path: string, defines: Defines = {}, entryPoint = 'main'): Promise<Kernel> {
-    const k = new Kernel(eng, path, defines);
+  static async create(eng: Engine, path: string, defines: Defines = {}, unfiltered: string[] = []): Promise<Kernel> {
+    const k = new Kernel(eng, path, defines, unfiltered);
     const one = k.lit ? eng.layouts.light : eng.device.createBindGroupLayout({ entries: [] });
     k.pipeline = await eng.device.createComputePipelineAsync({
       label: path,
       layout: eng.pipelineLayout(eng.layouts.frame, one, ...k.layouts),
-      compute: { module: eng.shader(path, defines), entryPoint },
+      compute: { module: eng.shader(path, defines), entryPoint: 'main' },
     });
     return k;
   }
@@ -66,7 +67,7 @@ export class Kernel {
   }
 }
 
-function describe(space: string, type: string, where: string, loadOnly: boolean): Partial<GPUBindGroupLayoutEntry> {
+function describe(space: string, type: string, where: string, unfiltered: boolean): Partial<GPUBindGroupLayoutEntry> {
   if (space.includes('uniform')) return { buffer: { type: 'uniform' } };
   if (space.includes('storage')) return { buffer: { type: space.includes('read_write') ? 'storage' : 'read-only-storage' } };
   if (type === 'sampler') return { sampler: {} };
@@ -77,6 +78,6 @@ function describe(space: string, type: string, where: string, loadOnly: boolean)
   }
   if (type === 'texture_depth_2d') return { texture: { sampleType: 'depth' } };
   m = type.match(/^texture_(2d|3d)<\s*(f32|u32)\s*>$/);
-  if (m) return { texture: { sampleType: m[2] === 'u32' ? 'uint' : loadOnly ? 'unfilterable-float' : 'float', viewDimension: m[1] as GPUTextureViewDimension } };
+  if (m) return { texture: { sampleType: m[2] === 'u32' ? 'uint' : unfiltered ? 'unfilterable-float' : 'float', viewDimension: m[1] as GPUTextureViewDimension } };
   throw new Error(`${where}: cannot derive a layout for "${type}"`);
 }

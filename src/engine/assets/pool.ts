@@ -1,6 +1,7 @@
 /** Main thread side of the decoding workers. */
 import { AssetError } from './fetch';
 import { yieldToMain } from './gpu';
+import type { Range } from './decode';
 import type { GLB } from './glb';
 import type { Shape } from './packed';
 
@@ -8,16 +9,29 @@ import type { Shape } from './packed';
 export type Job =
   | { kind: 'bytes'; url: string }
   | { kind: 'gzip'; url: string; size?: number }
-  | { kind: 'height'; url: string; samples: number }
+  | { kind: 'height'; url: string; samples: number; half?: { from: Range; to: Range } }
+  | { kind: 'classes'; url: string; samples: number; half?: true }
   | { kind: 'image'; url: string }
-  | { kind: 'strips'; url: string }
+  | { kind: 'strips'; url: string; low?: boolean }
   | { kind: 'packed'; url: string; shape: Shape; /** What the file builds on, see unpack(). */ base?: unknown }
   | { kind: 'glb'; url: string };
 
 /** A picture cut into horizontal strips that are small enough to upload one per frame, see STRIP in worker.ts. */
 export interface Strips { width: number; height: number; strips: ImageBitmap[] }
 
-interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; strips: Strips; packed: any; glb: GLB }
+/** A decoded raster tile and, when asked for, the same ground at half the resolution. */
+export interface Tile<A> { data: A; half?: A }
+
+interface Results {
+  bytes: ArrayBuffer;
+  gzip: Uint8Array<ArrayBuffer>;
+  height: Tile<Uint16Array<ArrayBuffer>>;
+  classes: Tile<Uint8Array<ArrayBuffer>>;
+  image: ImageBitmap;
+  strips: Strips;
+  packed: any;
+  glb: GLB;
+}
 
 export interface Reply {
   id: number;

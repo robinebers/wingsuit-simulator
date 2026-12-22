@@ -9,6 +9,7 @@
 @group(2) @binding(4) var<storage, read> frames_: array<vec2u>;
 @group(2) @binding(5) var colorTex: texture_2d_array<f32>;
 @group(2) @binding(6) var nraTex: texture_2d_array<f32>;
+@group(2) @binding(7) var images: sampler;
 
 struct V2F {
   @builtin(position) clip: vec4f,
@@ -73,8 +74,8 @@ fn ripstop(uv: vec2f, dx: vec2f, dy: vec2f, squares: f32) -> vec3f {
 
 @fragment fn fs(i: V2F, @builtin(front_facing) front: bool) -> GBuffer {
   let layer = (i.look >> 5u) & 3u;
-  let c = textureSampleBias(colorTex, sAnisoClamp, i.uv, layer, frame.mipBias);
-  let m = textureSampleBias(nraTex, sAnisoClamp, i.uv, layer, frame.mipBias);
+  let c = textureSampleBias(colorTex, images, i.uv, layer, frame.mipBias);
+  let m = textureSampleBias(nraTex, images, i.uv, layer, frame.mipBias);
   let shade = i.look & 15u;
   let w = select(1.0, -1.0, (i.look & 16u) != 0u);
   var t = vec3f(m.rg * 2.0 - 1.0, 0.0);

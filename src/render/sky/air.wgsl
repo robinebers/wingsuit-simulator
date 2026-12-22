@@ -9,8 +9,8 @@
 @group(2) @binding(3) var transTex: texture_2d<f32>;
 @group(2) @binding(4) var multiTex: texture_2d<f32>;
 @group(2) @binding(5) var cloudTex: texture_2d<f32>;
-@group(2) @binding(6) var shadowL1: texture_2d<f32>;  // textureLoad only
-@group(2) @binding(7) var shadowL2: texture_2d<f32>;  // textureLoad only
+@group(2) @binding(6) var shadowL1: texture_2d<f32>;
+@group(2) @binding(7) var shadowL2: texture_2d<f32>;
 @group(2) @binding(8) var featTex: texture_2d<f32>;
 @group(2) @binding(9) var<storage, read> sh: array<vec4f, 9>;
 @group(2) @binding(10) var cloudMeanTex: texture_2d<f32>;

@@ -19,6 +19,8 @@ export interface FetchOptions {
   signal?: AbortSignal;
   /** Further attempts after a failed one. Default 3. */
   retries?: number;
+  /** Downloads that others may overtake. */
+  low?: boolean;
   /** Called with the bytes received so far. Can go back to 0 when an attempt is repeated. */
   onBytes?: (received: number, total: number) => void;
 }
@@ -50,7 +52,7 @@ export async function fetchBytes(url: string, o: FetchOptions = {}): Promise<Arr
 }
 
 async function attempt(url: string, o: FetchOptions): Promise<ArrayBuffer> {
-  const res = await fetch(url, { signal: o.signal });
+  const res = await fetch(url, { signal: o.signal, priority: o.low ? 'low' : 'auto' });
   if (!res.ok) throw new AssetError(url, `HTTP ${res.status} ${res.statusText}`.trim(), res.status);
   // Dev servers and many hosts answer a missing file with their start page and status 200.
   if (res.headers.get('content-type')?.includes('text/html') && !/\.html?$/i.test(new URL(url, 'http://x').pathname)) {

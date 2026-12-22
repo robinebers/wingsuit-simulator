@@ -1,5 +1,6 @@
 /** Layer arrays, single textures, mip filters and the BC4/BC5 encoders. */
 import * as assets from '../../../src/engine/assets';
+import { loadStrips } from '../../../src/engine/assets/finer';
 import { errors, makeDevice, readTexture, StallMeter, type TestResult, trackMemory } from './harness';
 
 const D = '/testdata/';
@@ -86,6 +87,43 @@ export const tests = {
       q.normalMips = mips;
     }
     return { ok: !errors.length && !problems.length, problems, errors, ...head, q };
+  },
+
+  /** Several pictures in one queue, with enough time for all of them in every call, against each of them alone. */
+  async queue(): Promise<TestResult> {
+    const device = await makeDevice();
+    const problems: string[] = [];
+    for (const [format, kind] of [['bc7-normals', 'nra'], ['bc7', 'dh'], ['bc7-opaque', 'dh']] as const) {
+      const o = { format, srgb: false, size: 2048, mips: 12, wrap: true };
+      const make = (layers: number) => assets.createBlockTexture(device, 'queue', assets.blockTextureFormat(format, false), 2048, 2048, layers, 12);
+      const load = (i: number) => loadStrips(`${D}real_${kind}_${i}.png`, [2048, 2048]);
+      const fill = async (texture: GPUTexture, files: number[]) => {
+        const encoder = await assets.GradualEncoder.create(device, o);
+        const strips = await Promise.all(files.map(load));
+        const done = Promise.all(strips.map((s, layer) => encoder.add(s, texture, { layer })));
+        while (encoder.pending) {
+          const e = device.createCommandEncoder();
+          encoder.encode(e, 1000);
+          device.queue.submit([e.finish()]);
+          await device.queue.onSubmittedWorkDone();
+        }
+        await done;
+        encoder.destroy();
+      };
+      const all = make(4);
+      await fill(all, [0, 1, 2, 3]);
+      for (let layer = 0; layer < 4; layer++) {
+        const alone = make(1);
+        await fill(alone, [layer]);
+        for (let mip = 0; mip < 12; mip++) {
+          const [a, b] = await Promise.all([readTexture(device, all, 16, { mip, layer, block: 4 }), readTexture(device, alone, 16, { mip, block: 4 })]);
+          if (a.some((v, i) => v !== b[i])) problems.push(`${format}: layer ${layer} differs in mip ${mip}`);
+        }
+        alone.destroy();
+      }
+      all.destroy();
+    }
+    return { ok: !problems.length && !errors.length, problems, errors };
   },
 
   /** loadTexture in every variant, checked by exact bytes, known answers and PSNR. */
