@@ -20,6 +20,8 @@ const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWi
 export class Compiler {
   /** Pipelines that were asked for and are not there yet, per rank. */
   private open = [0, 0, 0];
+  /** How many of rank 0 and 1 were ever asked for. */
+  private asked = 0;
   private queue: Request[] = [];
   private lanes: Lane[] = [];
   private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
@@ -27,8 +29,11 @@ export class Compiler {
   private compute: GPUDevice['createComputePipelineAsync'];
   private render: GPUDevice['createRenderPipelineAsync'];
 
-  /** `wanted` is what the device was requested with, `safari` whether the browser needs workers and small layouts. */
-  constructor(device: GPUDevice, private wanted: GPUDeviceDescriptor, private safari: boolean, private workers = WORKERS) {
+  /**
+   * `wanted` is what the device was requested with, `safari` whether the browser needs workers and small layouts. `onShare` hears which share
+   * of the pipelines for the first picture is there.
+   */
+  constructor(device: GPUDevice, private wanted: GPUDeviceDescriptor, private safari: boolean, private onShare: (share: number) => void, private workers = WORKERS) {
     this.compute = device.createComputePipelineAsync.bind(device);
     this.render = device.createRenderPipelineAsync.bind(device);
     const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = device.createShaderModule.bind(device);
@@ -53,6 +58,7 @@ export class Compiler {
         cost: (small?.kinds ?? 0) + stages.length,
       };
       this.open[r.rank]++;
+      if (r.rank < 2) this.asked++;
       // The long ones first, so that no worker is left with one at the end.
       const at = this.queue.findIndex((q) => q.rank > r.rank || (q.rank === r.rank && q.cost < r.cost));
       this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
@@ -91,6 +97,7 @@ export class Compiler {
       r.fail(e);
     } finally {
       this.open[r.rank]--;
+      if (r.rank < 2) this.onShare(1 - (this.open[0] + this.open[1]) / this.asked);
       this.next();
     }
   }

@@ -8,7 +8,7 @@
 //
 // A measurement goes when everybody who came earlier is done; whoever comes later waits for it. If a long job keeps it waiting,
 // it lets the others pass from time to time, so nobody starves. Entries of dead processes do not count: the pid must exist and
-// must have started when the entry says it did.
+// must have started when the entry says it did. WING_SINCE=1 goes to the head of the queue.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -104,6 +104,8 @@ function admit(me) {
 // ------------------------------------------------------------------------------------------------- the lock
 
 let seq = 0;
+/** When this process first asked. It keeps its place when it asks again: whoever holds a loaded game should be done with it soon. */
+let arrived = Number(process.env.WING_SINCE ?? 0);
 /** What this process holds. It never needs more than one slot: taking it again inside only counts. */
 const held = { kind: null, depth: 0, free: null };
 
@@ -115,7 +117,8 @@ async function acquire(kind, what, maxWaitS) {
   }
   fs.mkdirSync(QUEUE, { recursive: true });
   const n = seq++, started = startedAt(process.pid);
-  const me = { pid: process.pid, started, what, kind, since: new Date().toISOString(), file: path.join(QUEUE, `${String(Date.now()).padStart(14, '0')}-${process.pid}-${n}.json`), entry: path.join(SHARED, `${process.pid}-${n}.json`) };
+  arrived ||= Date.now();
+  const me = { pid: process.pid, started, what, kind, since: new Date().toISOString(), file: path.join(QUEUE, `${String(arrived).padStart(14, '0')}-${process.pid}-${n}.json`), entry: path.join(SHARED, `${process.pid}-${n}.json`) };
   fs.writeFileSync(me.file, JSON.stringify(me));
   const free = onEnd(() => {
     fs.rmSync(me.file, { force: true });

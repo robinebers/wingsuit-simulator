@@ -39,7 +39,8 @@ const LIMITS = [
 
 export class UnsupportedError extends Error {}
 
-export async function createDevice(): Promise<GPUDevice> {
+/** `onCompiled` hears which share of the pipelines for the first picture is there. */
+export async function createDevice(onCompiled: (share: number) => void = () => {}): Promise<GPUDevice> {
   if (!navigator.gpu) throw new UnsupportedError('This browser has no WebGPU.');
   const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
   if (!adapter) throw new UnsupportedError('No WebGPU adapter was found.');
@@ -54,7 +55,7 @@ export async function createDevice(): Promise<GPUDevice> {
   const device = await adapter.requestDevice({ label: 'main', requiredFeatures, requiredLimits });
   // Safari's engine, which all browsers on iPhones use. ?compile=safari treats any browser like it.
   const safari = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).get('compile') === 'safari';
-  new Compiler(device, { requiredFeatures, requiredLimits }, safari);
+  new Compiler(device, { requiredFeatures, requiredLimits }, safari, onCompiled);
   device.addEventListener('uncapturederror', (e) => console.error(`[webgpu] ${(e as GPUUncapturedErrorEvent).error.message}`));
   void device.lost.then((info) => {
     if (info.reason !== 'destroyed') console.error(`[webgpu] device lost: ${info.message}`);

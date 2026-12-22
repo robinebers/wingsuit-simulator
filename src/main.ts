@@ -18,8 +18,8 @@ const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 /** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. A GPU that cannot keep up gets fewer pixels, see app/pace.ts. */
 const RENDER_PIXELS = 1728 * 1117;
 const LEAST_PIXELS = RENDER_PIXELS / 4;
-/** Parts of the loading bar: files of the world, modules, ground around the first camera. */
-const SHARES = [0.7, 0.2, 0.1];
+/** Parts of the loading bar: files of the world, pipelines, modules, ground around the first camera. */
+const SHARES = [0.55, 0.25, 0.1, 0.1];
 /** Longest time to build the ground around the first camera, ms. Whatever is missing then follows on the title screen. */
 const WARM_UP = 5000;
 /** Frames drawn before the loading screen goes: exposure settles, and the GPU time tells which resolution it can keep up with. */
@@ -65,7 +65,8 @@ async function boot() {
   const files = Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
   const simFile = off.includes('sim') ? null : part<typeof import('./sim')>('./sim/index.ts');
   const audioReady = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts').then((m) => m?.createAudio() ?? null).catch((e) => (console.error('[audio]', e), null));
-  const gpu = createDevice();
+  let compiled = 0;
+  const gpu = createDevice((share) => { compiled = share; });
   gpu.catch(() => {}); // reported below
   warmUpWorkers();
   const uiModule = params.has('nohud') ? null : await part<typeof import('./ui')>('./ui/index.ts');
@@ -92,12 +93,14 @@ async function boot() {
     let modulesReady = 0;
     let groundReady = 0;
     let loading = true;
+    let shown = 0;
     let shownAt = performance.now();
     const showProgress = (now: number) => {
       if (!loading) return;
       const p = progress.tick(Math.min((now - shownAt) / 1000, 0.1));
       shownAt = now;
-      ui?.setLoading(SHARES[0] * p + SHARES[1] * modulesReady + SHARES[2] * groundReady, p < 1 ? 'Terrain' : 'Preparing');
+      shown = Math.max(shown, SHARES[0] * p + SHARES[1] * compiled + SHARES[2] * modulesReady + SHARES[3] * groundReady);
+      ui?.setLoading(shown, p < 1 ? 'Terrain' : 'Preparing');
       requestAnimationFrame(showProgress);
     };
     requestAnimationFrame(showProgress);
