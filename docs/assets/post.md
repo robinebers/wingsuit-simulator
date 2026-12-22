@@ -31,8 +31,6 @@
 - `lensProject(x, y)`: rectilinear NDC to screen NDC, for HUD marks that stick to the world.
 - `postInputs.spray` (0..1, owner water): water in the air that is neither rain nor cloud. `postInputs.blurAmount`: for a settings menu.
 
-`quality.ts`: `QualityController`, see the example at its top. Test: `node tools/tests/post/quality.test.mjs`.
-
 **Motion vectors** decide everything. Moving opaque things need `motionVector(rel, prevRel)`. The sky writes the motion of clouds.
 **Transparent things** need nothing: their contribution is found by comparing the image before and after the transparent pass.
 **Thin geometry** (cables, parachute lines, fence wire) below one render pixel breaks into dashes in fast motion, because most pixels never hit it.

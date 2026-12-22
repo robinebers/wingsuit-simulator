@@ -10,7 +10,7 @@ const ATLAS_MIPS = 8;
 const STAGING: [number, number] = [1024, 128];
 const HORIZON: [number, number] = [2048, 3072];
 
-/** Every round adds one bounce. After six even fresh snow, which returns nine tenths, has little left to add. */
+/** Every round adds one bounce. Most of what leaves the ground meets the sky, so six are plenty even for fresh snow. */
 const ROUNDS = 6;
 
 /** One tile of the bounce atlas (see api.wgsl) and the piece of it that is computed per frame while nothing special happens. */

@@ -84,7 +84,7 @@ interface Sized {
   destroy(): void;
 }
 /** Bind groups that change with even and odd frames, because history, moments and exposure swap roles. */
-type Swapped = Record<'prep' | 'upscale' | 'setup' | 'histogram' | 'sun' | 'glare' | 'quads' | 'final' | 'debug', GPUBindGroup>;
+type Swapped = Record<'prep' | 'upscale' | 'setup' | 'histogram' | 'sun' | 'glare' | 'quads' | 'final', GPUBindGroup> & { debug: GPUBindGroup | null };
 interface Groups {
   perFrame: Swapped[];
   tiles: GPUBindGroup; fine: GPUBindGroup; wide: GPUBindGroup; first: GPUBindGroup;
@@ -239,8 +239,8 @@ export default function createPost(): PostModule {
         sun: sun.bind(uniform, last, next, v(t.depth)),
         glare: group('glare', uniform, next, mip(s.upTex, 0), v(star)),
         quads: group('quads', uniform, next, mip(s.upTex, 0), v(star)),
-        final: group('final sdr', uniform, next, v(image), v(s.wideTex), v(s.glare), v(table), v(s.glass), v(s.downTex)),
-        debug: group('debug', uniform, next, v(image), v(s.motion[i]), v(s.streak), v(s.wideTex), v(s.glare), v(s.glass), s.reach, s.tiles, v(s.moments[i])),
+        final: group('final', uniform, next, v(image), v(s.wideTex), v(s.glare), v(table), v(s.glass), v(s.downTex)),
+        debug: debugMode ? group('debug', uniform, next, v(image), v(s.motion[i]), v(s.streak), v(s.wideTex), v(s.glare), v(s.glass), s.reach, s.tiles, v(s.moments[i])) : null,
       };
     });
     return {
@@ -309,8 +309,12 @@ export default function createPost(): PostModule {
       const d = eng.device;
       empty = d.createBindGroupLayout({ entries: [] });
       configure(eng);
-      const reconfigure = () => {
-        if (pickOutput() !== output) configure(eng);
+      // Only the pipeline for the present kind of display is made; the picture keeps its old one until another is ready.
+      const final = () => rasterPass(eng, 'final', 'render/post/final.wgsl', finalSlots, pickOutput() === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
+      const reconfigure = async () => {
+        if (pickOutput() === output) return;
+        await final();
+        configure(eng);
       };
       matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
       matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
@@ -368,9 +372,8 @@ export default function createPost(): PostModule {
         rasterPass(eng, 'quads', 'render/post/glare.wgsl', quadSlots, 'rgba16float', { vs: 'vsQuad', fs: 'fsQuad', blend: add, strip: true }),
         rasterPass(eng, 'fog', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { fs: 'fog' }),
         rasterPass(eng, 'drops', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { vs: 'vsDrop', fs: 'fsDrop', blend: over, strip: true }),
-        rasterPass(eng, 'final sdr', 'render/post/final.wgsl', finalSlots, navigator.gpu.getPreferredCanvasFormat()),
-        rasterPass(eng, 'final hdr', 'render/post/final.wgsl', finalSlots, 'rgba16float'),
-        rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()),
+        final(),
+        debugMode ? rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()) : null,
       ]).then(([tiles]) => tiles);
       tileSteps = { gather, scatter, reset, classify };
       const objects = query.get('posttest');
@@ -565,8 +568,8 @@ export default function createPost(): PostModule {
         quad(p, 'quads', g.quads, 4, 12);
       });
       draw('final', eng.canvasView(), (p) => {
-        if (debugMode && output !== 'hdr') quad(p, 'debug', g.debug);
-        else quad(p, output === 'hdr' ? 'final hdr' : 'final sdr', g.final);
+        if (g.debug && output !== 'hdr') quad(p, 'debug', g.debug);
+        else quad(p, 'final', g.final);
       });
       tick++;
     },
