@@ -56,8 +56,8 @@ export class Finer implements Module {
 
   constructor(private device: GPUDevice) {}
 
-  /** Sets that are not completely in use yet, except behind the loading screen, which must not wait for them. One with a broken image stays small. */
-  get pending() { return this.warm ? 0 : this.left.size + this.fading.size; }
+  /** Sets that are not complete yet, except behind the loading screen, which must not wait for them. One with a broken image stays small. */
+  get pending() { return this.warm ? 0 : this.left.size; }
 
   add(set: FinerSet, pictures: Picture[]) {
     this.waiting.push(...pictures.map((p) => ({ ...p, set })));
@@ -65,7 +65,7 @@ export class Finer implements Module {
     this.left.set(set, (this.left.get(set) ?? 0) + pictures.length);
   }
 
-  update(_: Engine, { dt, warm }: FrameInfo) {
+  update(_: Engine, { dt, cut, warm }: FrameInfo) {
     this.warm = warm;
     if (warm) return;
     while (this.waiting.length && this.loaded.length < AHEAD) {
@@ -81,7 +81,7 @@ export class Finer implements Module {
       this.fading.set(set, set.mip);
     }
     for (const [set, mip] of this.fading) {
-      const now = Math.max(0, mip - dt * FADE);
+      const now = cut ? 0 : Math.max(0, mip - dt * FADE);
       set.onFiner!(now);
       if (now) this.fading.set(set, now);
       else this.fading.delete(set);
