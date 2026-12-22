@@ -290,9 +290,11 @@ export function inpage(opt) {
   T.applyView = async (v) => {
     if (v.phase) await T.call('setPhase', v.phase);
     // A preset brings its own sun, set at the next frame. Views without weather after one with weather get the default back.
-    if (v.weather !== T.weather && (v.weather || T.weather)) { if (await T.call('setWeather', v.weather ?? 'auto:0', true)) { await T.call('freeze', true); await T.step(1 / 60, 1); } T.weather = v.weather; }
+    if (v.weather !== T.weather && (v.weather || T.weather)) { if (await T.call('setWeather', v.weather ?? 'auto:0', true)) { await T.call('freeze', true); await T.step(1 / 60, 1); } T.weather = v.weather; T.start = null; }
     if (v.sun) await T.setSun(v.sun[0], v.sun[1]);
     const st = window.__wing?.state;
+    // Every view starts at the same moment, with the clouds in the same place: its picture does not depend on the views before it.
+    if (st?.weather?.drift) { T.start ??= { time: st.time, drift: [...st.weather.drift] }; st.time = T.start.time; st.weather.drift = [...T.start.drift]; }
     const az = v.sun?.[0] ?? (st?.sunAzimuth ?? 128 * deg) / deg, el = v.sun?.[1] ?? (st?.sunElevation ?? 36 * deg) / deg;
     const out = { ...v, yaw: v.yaw === 'sun' ? az + (v.yawOffset ?? 0) : v.yaw, pitch: v.pitch === 'sun' ? el + (v.pitchOffset ?? 0) : v.pitch };
     if (v.freeze !== false) await T.call('freeze', true);
