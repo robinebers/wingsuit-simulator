@@ -114,10 +114,9 @@ fn wallTexel(uv: vec2f, f: Footprint, layer: u32, index: f32, seed: f32, scale: 
   let d = vec4f(0.5, 0.5, 0.5, textureSampleLevel(detailTex, sLinearRepeat, st, layer, lod).a);
   let s = textureSampleLevel(surfaceTex, sLinearRepeat, st, layer, lod);
 #else
-  let gx = vec2f(f.dx.x * c.flip, -f.dx.y) / c.size;
-  let gy = vec2f(f.dy.x * c.flip, -f.dy.y) / c.size;
-  let d = textureSampleGrad(detailTex, rockSampler, st, layer, gx, gy);
-  let s = textureSampleGrad(surfaceTex, rockSampler, st, layer, gx, gy);
+  let k = finest(layer, vec2f(f.dx.x * c.flip, -f.dx.y) / c.size, vec2f(f.dy.x * c.flip, -f.dy.y) / c.size);
+  let d = textureSampleGrad(detailTex, rockSampler, st, layer, k[0], k[1]);
+  let s = textureSampleGrad(surfaceTex, rockSampler, st, layer, k[0], k[1]);
 #endif
   return Wall((d.a - materials.shape[layer].z) * c.relief, slopeOf(s.rg, c.flip), d.rgb * 2.0, s.b, s.a);
 }
@@ -292,7 +291,8 @@ fn wallStains(p: vec3f, r: RockPlace, dx: vec3f, dy: vec3f) -> f32 {
   let gx = vec2f(select(dx.x, dx.z, x), dx.y); let gy = vec2f(select(dy.x, dy.z, x), dy.y);
   let c = pickPart(LIMESTONE_B, floor(r.patches.x + 0.5), 6.0, 7.3);
   let k = vec2f(c.flip, -1.0) / c.size;
-  let s = dot(textureSampleGrad(detailTex, rockSampler, wallUv(uv, c), LIMESTONE_B, gx * k, gy * k).rgb, vec3f(0.4252, 1.4304, 0.1444));
+  let g = finest(LIMESTONE_B, gx * k, gy * k);
+  let s = dot(textureSampleGrad(detailTex, rockSampler, wallUv(uv, c), LIMESTONE_B, g[0], g[1]).rgb, vec3f(0.4252, 1.4304, 0.1444));
   return clamp(1.0 + (s - 1.0) * 1.9, 0.2, 1.7);
 }
 #endif

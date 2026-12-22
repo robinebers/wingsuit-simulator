@@ -4,6 +4,7 @@ import { AssetProgress, compileLoaders, finer, warmUpWorkers } from './engine/as
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
+import { streaming } from './engine/streaming';
 import { World } from './engine/world';
 import { createWeather } from './game/weather';
 import { createGameState, type Phase } from './game/state';
@@ -104,6 +105,7 @@ async function boot() {
     await world.load(progress);
     if (world.photo) eng.add(world.photo);
     eng.add(finer(device));
+    eng.add(streaming(world.photo, finer(device)));
     const started = await eng.init(world);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));

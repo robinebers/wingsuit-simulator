@@ -19,12 +19,11 @@
 @group(3) @binding(11) var macroHeightTex: texture_2d<f32>;
 @group(3) @binding(12) var macroSurfaceTex: texture_2d<f32>;
 struct MaterialTable {
-  shape: array<vec4f, 13>,  // metres per tile, relief in metres, middle of the height 0..1, free. The last one is the macro relief
+  shape: array<vec4f, 13>,  // metres per tile, relief in metres, middle of the height 0..1, finest mip that is there. The last one is the macro relief
   mean: array<vec4f, 13>,   // mean albedo
 }
 @group(3) @binding(13) var<uniform> materials: MaterialTable;
-// Repeat, trilinear, 4x anisotropic. Their finest mip falls to 0 when the full images are there, see engine/assets/finer.ts.
-@group(3) @binding(14) var rockSampler: sampler;
+@group(3) @binding(14) var rockSampler: sampler;                 // repeat, trilinear, 4x anisotropic
 // What covers the ground, see cover.wgsl.
 @group(3) @binding(15) var cover0: texture_2d<f32>;
 @group(3) @binding(16) var cover1: texture_2d<f32>;
@@ -34,9 +33,19 @@ struct MaterialTable {
 @group(3) @binding(19) var cliffTable: texture_2d<u32>;          // key, brick
 @group(3) @binding(20) var cliffBricks: texture_3d<f32>;         // 5³ samples per brick, distance / 3 m
 @group(3) @binding(21) var cliffMask: texture_2d<f32>;           // level 0, 2 m
-// Like rockSampler: for the materials with 8x, and for the relief of the wall.
-@group(3) @binding(22) var groundSampler: sampler;
-@group(3) @binding(23) var macroSampler: sampler;
+@group(3) @binding(22) var macroSampler: sampler;                // like rockSampler, without the mips of the relief that are still on their way
+
+/** Gradients for textureSampleGrad on a material layer. While its image is on its way (engine/assets/finer.ts), they reach only the mips that are there. */
+fn finest(layer: u32, dx: vec2f, dy: vec2f) -> mat2x2f {
+  let mip = materials.shape[layer].w;
+  if (mip <= 0.0) { return mat2x2f(dx, dy); }
+  let least = exp2(mip) / 2048.0;
+  let long = select(dy, dx, dot(dx, dx) > dot(dy, dy));
+  let l = max(length(long), 1e-9);
+  if (abs(dx.x * dy.y - dx.y * dy.x) / l >= least) { return mat2x2f(dx, dy); }
+  let u = long / l;
+  return mat2x2f(u * max(l, least), vec2f(-u.y, u.x) * least);
+}
 
 const LIMESTONE_A = 0u;  // blocky, bedded
 const LIMESTONE_B = 1u;  // massive, with water streaks

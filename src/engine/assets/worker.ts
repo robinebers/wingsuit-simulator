@@ -16,7 +16,7 @@ const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const running = new Map<number, AbortController>();
 
 async function run(job: Job, onBytes: (n: number, total: number) => void, signal: AbortSignal): Promise<{ result: unknown; transfer: Transferable[] }> {
-  const data = await fetchBytes(job.url, { signal, onBytes });
+  const data = await fetchBytes(job.url, { signal, onBytes, low: job.kind === 'strips' && job.low });
   switch (job.kind) {
     case 'bytes':
       return { result: data, transfer: [data] };

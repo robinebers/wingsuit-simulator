@@ -37,7 +37,7 @@ export interface BuildingData {
 
 export async function loadBuildings(eng: Engine): Promise<BuildingData> {
   const m = await loadJSON<Manifest>('buildings.json');
-  const finer: FinerSet = { order: 6, mip: 3 };
+  const finer: FinerSet = { order: 30, mip: 3 };
   const [raw, photo] = await Promise.all([loadGzip(m.bin, { size: m.rawBytes }), loadTexture(eng.device, 'buildings_roofs.avif', { srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer })]);
   const part = (name: string) => raw.subarray(m.sections[name].offset, m.sections[name].offset + m.sections[name].bytes);
   const upload = (name: string, usage: number) => eng.buffer(`buildings ${name}`, part(name), usage);

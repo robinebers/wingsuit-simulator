@@ -17,18 +17,20 @@ export interface Materials {
   surface: GPUTexture;
   macroHeight: GPUTexture;
   macroSurface: GPUTexture;
-  /** Images that are still on their way: detail and surface, and macroSurface. */
-  scans: FinerSet;
+  /** The full image of macroSurface, which may still be on its way. */
   relief: FinerSet;
   /** MaterialTable in resources.wgsl. */
   table: GPUBuffer;
 }
 
+/** Layers in the order in which a flight meets them: snow, gneiss and limestone at the exits, then the ledges, scree and ice below, then the valley. */
+const NEAR = [4, 2, 0, 1, 11, 3, 5, 6, 7, 8, 9, 10];
+
 export async function loadMaterials(eng: Engine): Promise<Materials> {
   const base = '/materials/';
   const { layers, macro } = await loadJSON<Manifest>('materials.json', { base });
   // The mesh reads heights of the scans from mip 3 on and normals of the relief from mip 1 on (rock.wgsl), and it is made only once.
-  const scans: FinerSet = { order: 2, mip: 3 };
+  const scans = layers.map((_, i): FinerSet => ({ order: 10 + NEAR.indexOf(i), mip: 3 }));
   const relief: FinerSet = { order: 1, mip: 1 };
   const [detail, surface, macroSurface, macroHeight] = await Promise.all([
     loadLayerArray(eng.device, layers.map((l) => l.detailHeight), { kind: 'detail-height', base, label: 'terrain detail', finer: scans }),
@@ -37,12 +39,15 @@ export async function loadMaterials(eng: Engine): Promise<Materials> {
     loadMacroHeight(eng, macro.height, base),
   ]);
   const table = new Float32Array(13 * 8);
+  const finest = (mip: number) => (mip ? mip + 0.1 : 0); // hardware rounds
   layers.forEach((l, i) => {
-    table.set([l.size_m, l.heightRange_m, l.heightMid, 0], i * 4);
+    table.set([l.size_m, l.heightRange_m, l.heightMid, finest(scans[i].mip)], i * 4);
     table.set(l.meanAlbedo, 52 + i * 4);
   });
   table.set([macro.size_m, macro.heightRange_m / HEIGHT_STEPS, macro.heightMid * HEIGHT_STEPS, 0], 12 * 4);
-  return { detail, surface, macroHeight, macroSurface, scans, relief, table: eng.buffer('terrain materials', table, GPUBufferUsage.UNIFORM) };
+  const buffer = eng.buffer('terrain materials', table, GPUBufferUsage.UNIFORM);
+  scans.forEach((s, i) => { s.onFiner = (mip) => eng.queue.writeBuffer(buffer, i * 16 + 12, new Float32Array([finest(mip)])); });
+  return { detail, surface, macroHeight, macroSurface, relief, table: buffer };
 }
 
 /** Made once per device, however often they are asked for. */

@@ -47,7 +47,7 @@ export const loadManifest = () => (manifest ??= loadJSON<Manifest>('/trees/trees
 export async function loadTrees(eng: Engine): Promise<TreeData> {
   const [m, w] = await Promise.all([loadManifest(), loadJSON<WorldTrees>('/world/trees.json')]);
   const { impostor: im, detail: tiles } = m;
-  const finer: FinerSet = { order: 3, mip: 2 };
+  const finer: FinerSet = { order: 14.5, mip: 2 };
   const stacks = (label: string, list: Stack[], layers: number, size: [number, number], srgb: boolean) =>
     loadStacks(eng.device, list, { base: '/trees/', label, format: 'bc7', srgb, size, layers, finer });
   const [mesh, color, light, detail, raw, cellBytes] = await Promise.all([

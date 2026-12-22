@@ -9,7 +9,7 @@ export type Job =
   | { kind: 'gzip'; url: string; size?: number }
   | { kind: 'height'; url: string; samples: number }
   | { kind: 'image'; url: string }
-  | { kind: 'strips'; url: string }
+  | { kind: 'strips'; url: string; low?: boolean }
   | { kind: 'glb'; url: string };
 
 /** A picture cut into horizontal strips that are small enough to upload one per frame, see STRIP in worker.ts. */

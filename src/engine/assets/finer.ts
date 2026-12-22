@@ -10,8 +10,6 @@ import { AssetError } from './fetch';
 
 /** Decoded images that wait for the GPU. */
 const AHEAD = 2;
-/** GPU time per frame, milliseconds. */
-const WORK = 1.5;
 /** Mips per second. */
 const FADE = 1.5;
 
@@ -36,8 +34,8 @@ export const finerSampler = (device: GPUDevice, mip: number, o: GPUSamplerDescri
 export interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place }
 
 /** Loads a picture for GradualEncoder and checks its size. */
-export async function loadStrips(url: string, [w, h]: [number, number], o: { signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
-  const picture = await pool.run<'strips'>({ kind: 'strips', url }, o);
+export async function loadStrips(url: string, [w, h]: [number, number], o: { low?: boolean; signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
+  const picture = await pool.run<'strips'>({ kind: 'strips', url, low: o.low }, o);
   if (picture.width === w && picture.height === h) return picture;
   for (const s of picture.strips) s.close();
   throw new AssetError(url, `The image has ${picture.width} x ${picture.height} pixels instead of ${w} x ${h}`);
@@ -69,9 +67,10 @@ export class Finer implements Module {
 
   update(_: Engine, { dt, warm }: FrameInfo) {
     this.warm = warm;
+    if (warm) return;
     while (this.waiting.length && this.loaded.length < AHEAD) {
       const p = this.waiting.shift()!;
-      const strips = loadStrips(p.url, p.options.size);
+      const strips = loadStrips(p.url, p.options.size, { low: true });
       strips.catch(() => {}); // handled when it is its turn
       this.loaded.push({ p, strips });
     }
@@ -89,7 +88,8 @@ export class Finer implements Module {
     }
   }
 
-  prepare(_: Engine, f: FrameInfo) { if (!f.warm) this.encoder?.encode(f.encoder, WORK); }
+  /** See GradualEncoder. */
+  encode(encoder: GPUCommandEncoder, ms: number, must: boolean) { return this.encoder?.encode(encoder, ms, must) ?? ms; }
 
   private async compress() {
     this.busy = true;

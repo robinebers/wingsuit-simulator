@@ -83,13 +83,16 @@ export class GradualEncoder {
     return new Promise((done, fail) => this.jobs.push({ picture, texture, to: { layer, layers, x, y, mip }, done, fail }));
   }
 
-  /** Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. */
-  encode(encoder: GPUCommandEncoder, ms: number): number {
+  /**
+   * Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. With `must` it does a
+   * piece even if none is small enough, or a slow GPU would never get anywhere.
+   */
+  encode(encoder: GPUCommandEncoder, ms: number, must = true): number {
     for (const b of this.used.splice(0)) b.destroy(); // of the last call, whose commands are on their way
     this.clock?.read();
     const all = ms;
     while (this.jobs.length) {
-      const cost = this.step(encoder, ms, ms === all);
+      const cost = this.step(encoder, ms, must && ms === all);
       if (!cost) break;
       ms -= cost;
     }

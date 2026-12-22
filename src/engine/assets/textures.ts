@@ -25,8 +25,8 @@ export interface LayerOptions extends LoadOptions {
   wrap?: boolean;
   /** Sizes of the files that the loader waits for, for exact progress. Without them every file counts the same. */
   bytes?: number[];
-  /** Wait only for the small versions of the images, `small/<file>`, and let the images follow while the game runs. See finer.ts. */
-  finer?: FinerSet;
+  /** Wait only for the small versions of the images, `small/<file>`, and let the images follow while the game runs. See finer.ts. One set, or one per layer, all with the same `mip`. */
+  finer?: FinerSet | FinerSet[];
 }
 
 /** The pipelines of loadLayerArray and of loadTexture with a `compress` format. */
@@ -63,7 +63,9 @@ async function fill(device: GPUDevice, pictures: Picture[], o: LoadOptions & { b
 
 /** Loads images of the same size as the layers of one compressed array texture with all mips. */
 async function loadLayers(device: GPUDevice, files: string[], format: BlockFormat, o: Omit<LayerOptions, 'kind' | 'size'> & { size: [number, number]; label: string; srgb: boolean; wrap: boolean }): Promise<GPUTexture> {
-  const { label, srgb, wrap, finer: set } = o;
+  const { label, srgb, wrap } = o;
+  const sets = o.finer && files.map((_, i) => (Array.isArray(o.finer) ? o.finer[i] : o.finer!));
+  const first = sets ? sets[0].mip : 0;
   const [w, h] = o.size;
   if (!files.length) throw new Error(`${label}: no images.`);
   if (w % 4 || h % 4) throw new Error(`${label}: compressed images need a width and height that are multiples of 4, not ${w} x ${h}.`);
@@ -73,12 +75,12 @@ async function loadLayers(device: GPUDevice, files: string[], format: BlockForma
     url: fileUrl(folder + f, o.base), options: { format, srgb, wrap, size: [w >> first, h >> first], mips: last - first }, texture, to: { layer, mip: first },
   }));
   try {
-    await fill(device, pictures(set ? 'small/' : '', set?.mip ?? 0, mips), o);
+    await fill(device, pictures(sets ? 'small/' : '', first, mips), o);
   } catch (e) {
     texture.destroy();
     throw e;
   }
-  if (set) finer(device).add(set, pictures('', 0, set.mip));
+  if (sets) pictures('', 0, first).forEach((p, i) => finer(device).add(sets[i], [p]));
   return texture;
 }
 
