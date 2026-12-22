@@ -1,5 +1,5 @@
 import { type BlockFormat, BlockEncoder } from './bcn';
-import { fillPipeline, mipSize } from './gpu';
+import { fillPipeline, mipSize, uniformBuffer } from './gpu';
 import { reduce, reducer } from './mips';
 import normals from './normals.wgsl?raw';
 import type { Strips } from './pool';
@@ -9,20 +9,31 @@ const CHAIN = 'rgba16float';
 /** Rows per piece of GPU work: one workgroup, which is 8 blocks high. */
 const ROWS = 32;
 /** GPU milliseconds per million texels on an M1. Timestamps say how much faster or slower this device is. */
-const COST = { upload: 2, reduce: 5, compress: { 'bc7-opaque': 9, bc7: 30, 'bc7-normals': 32, bc5: 8, 'bc5-ba': 8, bc4: 4 } };
+const COST = { upload: 2, reduce: 5, compress: { 'bc7-opaque': 0.8, bc7: 4.2, 'bc7-normals': 4.2, bc5: 8, bc4: 4 } };
+/** GPU milliseconds per submit when nobody plays yet. */
+const BURST = 24;
 
 export interface GradualOptions {
   format: BlockFormat;
   /** rgb is sRGB encoded: mips are made in linear light. */
   srgb: boolean;
-  /** Pixels per side of every picture, a multiple of 4. */
-  size: number;
+  /** Pixels per side of every picture, or width and height. Multiples of 4. */
+  size: number | [number, number];
   mips: number;
   /** The pictures repeat, so mips are filtered across the opposite edge. Default false. */
   wrap?: boolean;
 }
 
-interface Job { picture: Strips; texture: GPUTexture; layer: number; first: number; done: () => void }
+/** Where a picture goes: texels of the picture's own mip 0, multiples of 4 in all its mips. `mip` is the one its mip 0 fills. */
+export interface Place { layer?: number; x?: number; y?: number; mip?: number }
+
+interface Job { picture: Strips; texture: GPUTexture; to: Required<Place>; done: () => void; fail: (e: unknown) => void }
+
+/** The pipelines of a GradualEncoder. Made once per device, however often they are asked for. */
+export const gradualPipelines = (device: GPUDevice, format: BlockFormat) => Promise.all([
+  BlockEncoder.create(device, format),
+  format === 'bc7-normals' ? fillPipeline(device, 'normals', normals, 'reduce', ['rgba16float', 'r32float', CHAIN]) : reducer(device, 'sharp', CHAIN),
+]);
 
 /** Compresses pictures while the game runs, a slice per frame. */
 export class GradualEncoder {
@@ -31,6 +42,8 @@ export class GradualEncoder {
   private mip = 0;
   private phase: 'upload' | 'reduce' | 'compress' = 'upload';
   private row = 0;
+  private w: number;
+  private h: number;
   private image: GPUTexture;
   private chain?: GPUTexture;
   /** `bc7-normals` only: mean normal and mean squared alpha of every mip, see normals.wgsl. */
@@ -39,39 +52,32 @@ export class GradualEncoder {
   private blocks: GPUBuffer;
   private used: GPUBuffer[] = [];
   private clock?: Clock;
+  private finishing?: Promise<void>;
 
-  private constructor(private device: GPUDevice, private encoder: BlockEncoder, private pipes: GPURenderPipeline[], private o: GradualOptions) {
+  private constructor(private device: GPUDevice, private encoder: BlockEncoder, private shrink: GPURenderPipeline, private o: GradualOptions) {
     const { size, mips } = o;
+    [this.w, this.h] = typeof size === 'number' ? [size, size] : size;
     const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT;
-    this.image = device.createTexture({ label: 'gradual image', format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], size: [size, size], usage: usage | GPUTextureUsage.COPY_DST });
-    const half = (label: string, format: GPUTextureFormat) => device.createTexture({ label, format, size: [mipSize(size, 1), mipSize(size, 1)], mipLevelCount: mips - 1, usage });
+    this.image = device.createTexture({ label: 'gradual image', format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], size: [this.w, this.h], usage: usage | GPUTextureUsage.COPY_DST });
+    const half = (label: string, format: GPUTextureFormat) => device.createTexture({ label, format, size: [mipSize(this.w, 1), mipSize(this.h, 1)], mipLevelCount: mips - 1, usage });
     if (mips > 1) {
       this.chain = half('gradual mips', CHAIN);
       if (o.format === 'bc7-normals') this.means = [half('gradual mean normals', 'rgba16float'), half('gradual mean alpha', 'r32float')];
     }
-    this.blocks = encoder.createBuffer(size, size);
+    this.blocks = encoder.createBuffer(this.w, this.h);
     if (device.features.has('timestamp-query')) this.clock = new Clock(device);
   }
 
   static async create(device: GPUDevice, o: GradualOptions): Promise<GradualEncoder> {
-    const formats: GPUTextureFormat[] = ['rgba16float', 'r32float', CHAIN];
-    const [encoder, ...pipes] = await Promise.all([
-      BlockEncoder.create(device, o.format),
-      ...(o.format === 'bc7-normals' ? [true, false].map((FIRST) => fillPipeline(device, 'normals', normals, 'reduce', formats, { FIRST }))
-        : [reducer(device, 'sharp', CHAIN, o.srgb ? { ENCODE: true } : {}), reducer(device, 'sharp', CHAIN, o.srgb ? { DECODE: true, ENCODE: true } : {})]),
-    ]);
-    return new GradualEncoder(device, encoder, pipes, o);
+    return new GradualEncoder(device, ...(await gradualPipelines(device, o.format)), o);
   }
 
   /** Pictures that are not done. */
   get pending() { return this.jobs.length; }
 
-  /**
-   * Resolves when every mip of the picture is in `layer` of `texture`, from its mip `first` on. Closes the strips. One picture at a time,
-   * the others queue.
-   */
-  add(picture: Strips, texture: GPUTexture, layer: number, first = 0): Promise<void> {
-    return new Promise((done) => this.jobs.push({ picture, texture, layer, first, done }));
+  /** Resolves when every mip of the picture is in `texture`. Closes the strips. One picture at a time, the others queue. */
+  add(picture: Strips, texture: GPUTexture, { layer = 0, x = 0, y = 0, mip = 0 }: Place = {}): Promise<void> {
+    return new Promise((done, fail) => this.jobs.push({ picture, texture, to: { layer, x, y, mip }, done, fail }));
   }
 
   /** Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. */
@@ -88,41 +94,57 @@ export class GradualEncoder {
     return Math.max(0, ms);
   }
 
+  /** Does everything that is queued as fast as the GPU can, for pictures that somebody waits for. */
+  finish(): Promise<void> {
+    return (this.finishing ??= (async () => {
+      while (this.jobs.length) {
+        const encoder = this.device.createCommandEncoder({ label: 'gradual' });
+        this.encode(encoder, BURST);
+        this.device.queue.submit([encoder.finish()]);
+        await this.device.queue.onSubmittedWorkDone();
+      }
+      this.finishing = undefined;
+    })());
+  }
+
   destroy() {
-    for (const j of this.jobs) for (const s of j.picture.strips) s.close();
-    this.jobs = [];
+    for (const j of this.jobs.splice(0)) {
+      for (const s of j.picture.strips) s.close();
+      j.fail(new Error('The encoder was destroyed.'));
+    }
     for (const r of [this.image, this.chain, ...this.means, this.blocks, ...this.used]) r?.destroy();
     this.clock?.destroy();
   }
 
   /** One piece of work that fits into `ms`, or the smallest one if it `must` do something. Returns its cost, 0 if none fits. */
   private step(encoder: GPUCommandEncoder, ms: number, must: boolean): number {
-    const { device, o: { size }, mip } = this;
+    const { mip, phase } = this;
     const j = this.jobs[0];
-    const n = mipSize(size, mip);
-    const perRow = (cost: number) => (cost * (this.phase === 'upload' ? 1 : (this.clock?.pace ?? 1.5)) * n) / 1e6;
-    const row = perRow(this.phase === 'compress' ? COST.compress[this.o.format] : COST[this.phase]);
-    const unit = this.phase === 'upload' ? j.picture.strips[0].height : ROWS;
+    const [w, h] = [mipSize(this.w, mip), mipSize(this.h, mip)];
+    const cost = ((phase === 'compress' ? COST.compress[this.o.format] : COST[phase]) * w) / 1e6; // per row
+    const row = phase === 'upload' ? cost : cost * pace;
+    const unit = phase === 'upload' ? j.picture.strips[0].height : ROWS;
     const units = Math.max(must ? 1 : 0, Math.floor(ms / (row * unit)));
     if (!units) return 0;
     const y = this.row;
-    const h = Math.min(n - y, units * unit);
-    this.row += h;
-    const last = this.row >= n;
-    if (this.phase === 'upload') {
-      for (let k = y; k < y + h; k += unit) {
+    const rows = Math.min(h - y, units * unit);
+    this.row += rows;
+    const last = this.row >= h;
+    if (phase === 'upload') {
+      for (let k = y; k < y + rows; k += unit) {
         const source = j.picture.strips.shift()!;
-        device.queue.copyExternalImageToTexture({ source }, { texture: this.image, origin: [0, k] }, [n, source.height]);
+        this.device.queue.copyExternalImageToTexture({ source }, { texture: this.image, origin: [0, k] }, [w, source.height]);
         source.close();
       }
       if (last) this.next('compress');
-    } else if (this.phase === 'reduce') {
-      this.reduce(encoder, y, h);
+    } else if (phase === 'reduce') {
+      this.reduce(encoder, y, rows);
       if (last) this.next('compress');
     } else {
-      this.used.push(this.encoder.compress(encoder, this.view(mip), { w: n, h: n, y, rows: h }, this.blocks, this.clock?.pass((n * h * COST.compress[this.o.format]) / 1e6)));
+      this.used.push(this.encoder.compress(encoder, this.view(mip), { w, h, y, rows }, this.blocks, this.clock?.pass(cost * rows)));
       if (last) {
-        this.encoder.copy(encoder, this.blocks, { texture: j.texture, mip: j.first + mip, layer: j.layer }, n, n);
+        const { layer, x, y, mip: first } = j.to;
+        this.encoder.copy(encoder, this.blocks, { texture: j.texture, mip: first + mip, layer, x: x >> mip, y: y >> mip }, w, h);
         this.next('reduce');
         if (++this.mip === this.o.mips) {
           this.mip = 0;
@@ -132,39 +154,43 @@ export class GradualEncoder {
         }
       }
     }
-    return row * h;
+    return row * rows;
   }
 
   private next(phase: GradualEncoder['phase']) { this.phase = phase; this.row = 0; }
 
   private view(mip: number, of = this.chain!) { return mip ? of.createView({ baseMipLevel: mip - 1, mipLevelCount: 1 }) : this.image.createView(); }
 
-  private reduce(encoder: GPUCommandEncoder, y: number, h: number) {
-    const { device, mip, o: { size, srgb, wrap } } = this;
-    const n = mipSize(size, mip);
-    const pipeline = this.pipes[mip === 1 ? 0 : 1];
+  private reduce(encoder: GPUCommandEncoder, y: number, rows: number) {
+    const { device, mip, shrink, o: { srgb, wrap } } = this;
+    const [w, h] = [mipSize(this.w, mip), mipSize(this.h, mip)];
+    const first = mip === 1;
     if (!this.means.length) {
-      const above = mipSize(size, mip - 1);
-      const source = mip === 1 && srgb ? this.image.createView({ format: 'rgba8unorm-srgb' }) : this.view(mip - 1);
-      this.used.push(reduce(device, encoder, pipeline, { source, target: this.view(mip), from: [0, 0, above, above], to: [0, 0, n, n], rows: [y, h], wrap }, y > 0));
+      const source = first && srgb ? this.image.createView({ format: 'rgba8unorm-srgb' }) : this.view(mip - 1);
+      const colour = srgb ? (first ? 'linear' : 'encoded') : undefined;
+      const from: [number, number, number, number] = [0, 0, mipSize(this.w, mip - 1), mipSize(this.h, mip - 1)];
+      this.used.push(reduce(device, encoder, shrink, { source, target: this.view(mip), from, to: [0, 0, w, h], rows: [y, rows], wrap, colour }, y > 0));
       return;
     }
+    const uniform = uniformBuffer(device, 'normals', [first ? 1 : 0]);
+    this.used.push(uniform);
     const pass = encoder.beginRenderPass({ colorAttachments: [...this.means, this.chain!].map((t) => ({ view: this.view(mip, t), loadOp: y ? 'load' : 'clear', storeOp: 'store' })) });
-    pass.setPipeline(pipeline);
+    pass.setPipeline(shrink);
     pass.setBindGroup(0, device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: (mip === 1 ? [this.view(0)] : this.means.map((t) => this.view(mip - 1, t))).map((resource, binding) => ({ binding, resource })),
+      layout: shrink.getBindGroupLayout(0),
+      entries: [...(first ? [this.view(0), this.view(0)] : this.means.map((t) => this.view(mip - 1, t))), { buffer: uniform }].map((resource, binding) => ({ binding, resource })),
     }));
-    pass.setScissorRect(0, y, n, h);
+    pass.setScissorRect(0, y, w, rows);
     pass.draw(3);
     pass.end();
   }
 }
 
-/** Finds out with timestamps how long the work takes on this device. */
+/** Time that work takes here in proportion to an M1. All encoders learn it together. */
+let pace = 1;
+
+/** Finds it out with timestamps. */
 class Clock {
-  /** Time in proportion to an M1. */
-  pace = 1;
   private set: GPUQuerySet;
   private resolved: GPUBuffer;
   private result: GPUBuffer;
@@ -178,9 +204,9 @@ class Clock {
     this.result = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   }
 
-  /** Measures the first pass of a frame that is long enough for the coarse clock of a browser. */
+  /** Measures the first pass that is long enough for the coarse clock of a browser. */
   pass(expected: number): GPUComputePassTimestampWrites | undefined {
-    if (this.state !== 'free' || this.expected || expected < 0.3) return undefined;
+    if (this.expected || expected < 0.3) return undefined;
     this.expected = expected;
     return { querySet: this.set, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 };
   }
@@ -192,15 +218,15 @@ class Clock {
     this.state = 'recorded';
   }
 
-  /** In the frame after the measured one, when its commands have been submitted. */
+  /** In a frame after the measured one, when its commands have been submitted. */
   read() {
     if (this.state !== 'recorded') return;
     this.state = 'reading';
     this.result.mapAsync(GPUMapMode.READ).then(() => {
       const [begin, end] = new BigUint64Array(this.result.getMappedRange());
       this.result.unmap();
-      const pace = Number(end - begin) / 1e6 / this.expected;
-      if (pace > 0) this.pace += (Math.min(pace, 4) - this.pace) * 0.2;
+      const now = Number(end - begin) / 1e6 / this.expected;
+      if (now > 0) pace += (Math.min(now, 4) - pace) * 0.2;
       this.expected = 0;
       this.state = 'free';
     }).catch(() => {});

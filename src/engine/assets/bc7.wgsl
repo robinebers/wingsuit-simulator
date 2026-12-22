@@ -14,9 +14,9 @@
 // The 16 texels of a channel live in one mat4x4 (column = row of the block). That keeps everything in whole vectors
 // without dynamic indexing. Texels are stored as f16 to save registers and widened to f32 for the arithmetic.
 //
-// Channels can count differently: WEIGHTS (only with ALPHA) are factors for the squared error of r, g, b and a.
+// With ALPHA the channels can count differently: U.weight are factors for the squared error of r, g, b and a, in tenths.
 //
-// Preprocessor names: ALPHA, WEIGHTS, SPLITS (only with ALPHA), FREE_P (without ALPHA: alpha may decode to 254, which gives colour more
+// Preprocessor names: ALPHA, SPLITS (only with ALPHA), FREE_P (without ALPHA: alpha may decode to 254, which gives colour more
 // freedom), CHECK (tests: also writes the error the encoder believes it made).
 enable f16;
 
@@ -35,6 +35,7 @@ struct Params {
   last: vec2u,    // last valid texel, edge texels repeat beyond it
   dst: u32,       // first block in the output buffer
   stride: u32,    // blocks per output row
+  weight: vec4u,  // see above
 }
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<storage, read_write> dst: array<vec4u>;
@@ -380,7 +381,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   // Mode 6 stores alpha with the p-bit as its lowest bit, so only p = 1 decodes to exactly 255.
 #if ALPHA
-  let weights = WEIGHTS;
+  let weights = vec4f(U.weight) / 10.0;
   let p6 = select(2u, 3u, X.sum.w > 4079.5);
 #else
   let weights = V(1);

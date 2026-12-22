@@ -135,7 +135,7 @@ export const tests = {
       // L1 is not there yet, a second 8192² level stands in for it.
       ...['L2', 'L2', 'L3'].map((l, i) => go(`color ${['L1', 'L2', 'L3'][i]}`, L[l].color.bytes, (onProgress) => assets.loadColorLevel(device, L[l].color, { onProgress }))),
       go('surface L0', bytes(m.surf.L0), (r) => assets.loadSurfaceLevel(device, m.surf.L0, r, { base: D })),
-      go('normals', 6e7, (onProgress) => assets.loadNormalLayers(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_nra_${i}.png`), { base: D, onProgress })),
+      go('normals', 6e7, (onProgress) => assets.loadLayerArray(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_nra_${i}.png`), { kind: 'normal-rough-ao', base: D, onProgress })),
       go('detail', 6e7, (onProgress) => assets.loadLayerArray(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_dh_${i}.png`), { kind: 'detail-height', base: D, onProgress })),
     ]);
     await device.queue.onSubmittedWorkDone();

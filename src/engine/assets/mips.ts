@@ -1,4 +1,4 @@
-import { type Defines, fillPipeline, mipSize, uniformBuffer } from './gpu';
+import { fillPipeline, mipSize, uniformBuffer } from './gpu';
 import code from './mips.wgsl?raw';
 
 /** `sharp` is a Lanczos kernel over 8 x 8 texels, `average` the plain mean (heights, data that must not overshoot). */
@@ -16,19 +16,24 @@ export interface Reduction {
   /** Source texels per output texel. Default is the ratio of the two regions. */
   scale?: [number, number];
   wrap?: boolean;
+  /**
+   * For colour that is stored sRGB encoded in a format without hardware conversion, so that it is averaged in linear light: what the
+   * source view gives, linear light or the encoded values.
+   */
+  colour?: 'linear' | 'encoded';
   /** Only this part of the output region: first row and number of rows. */
   rows?: [number, number];
 }
 
-/** Shader variant for a target format. The flags are for sRGB encoded colour in formats without hardware conversion. */
-export const reducer = (device: GPUDevice, filter: MipFilter, format: GPUTextureFormat, defines: Defines = {}) =>
-  fillPipeline(device, 'mips', code, filter, [format], { DECODE: false, ENCODE: false, ...defines });
+/** Made once per target format. */
+export const reducer = (device: GPUDevice, filter: MipFilter, format: GPUTextureFormat) =>
+  fillPipeline(device, 'mips', code, filter, [format]);
 
 /** Records one reduction. Returned buffers can be destroyed after the submit. */
 export function reduce(device: GPUDevice, encoder: GPUCommandEncoder, pipeline: GPURenderPipeline, r: Reduction, keep = false): GPUBuffer {
   const f32 = new Float32Array([
     ...(r.offset ?? [r.from[0], r.from[1]]), ...(r.scale ?? [r.from[2] / r.to[2], r.from[3] / r.to[3]]),
-    r.to[0], r.to[1], r.wrap ? 1 : 0, 0,
+    r.to[0], r.to[1], r.wrap ? 1 : 0, r.colour ? (r.colour === 'linear' ? 1 : 2) : 0,
     r.from[0], r.from[1], r.from[0] + r.from[2] - 1, r.from[1] + r.from[3] - 1,
   ]);
   const uniform = uniformBuffer(device, 'mips', new Int32Array(f32.buffer));

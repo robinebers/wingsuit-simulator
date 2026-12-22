@@ -44,14 +44,15 @@ export const tests = {
     const dec = device.createTexture({ format: 'rgba8unorm', size: [N, N], usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC });
     const mk = (extra = 0) => device.createBuffer({ size: B * B * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | extra });
     const blocks = mk(), check = mk(), read = device.createBuffer({ size: B * B * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-    const u = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(u, 0, new Uint32Array([0, 0, B, B, N - 1, N - 1, 0, B]));
+    const u = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     const decode = device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: `
       @group(0) @binding(0) var s: texture_2d<f32>; @group(0) @binding(1) var d: texture_storage_2d<rgba8unorm, write>;
       @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) i: vec3u) { textureStore(d, i.xy, textureLoad(s, i.xy, 0)); }` }) } });
     const dump = q.get('dump');
     const images: { name: string; data: string }[] = [];
-    for (const [variant, defs] of Object.entries<Defines>({ opaque: { FREE_P: true, CHECK: true }, exactAlpha: { CHECK: true }, alpha: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 12, CHECK: true }, weighted: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', SPLITS: 3, CHECK: true } })) {
+    for (const [variant, defs] of Object.entries<Defines>({ opaque: { FREE_P: true, CHECK: true }, exactAlpha: { CHECK: true }, alpha: { ALPHA: true, SPLITS: 12, CHECK: true }, weighted: { ALPHA: true, SPLITS: 3, CHECK: true } })) {
+      const w = variant === 'weighted' ? 4 : 10;
+      device.queue.writeBuffer(u, 0, new Uint32Array([0, 0, B, B, N - 1, N - 1, 0, B, 10, 10, w, w]));
       const module = device.createShaderModule({ code: preprocess(shader, defs) });
       const pipe = await device.createComputePipelineAsync({ layout: 'auto', compute: { module } });
       for (const [name, make] of Object.entries(inputs)) {
@@ -80,7 +81,7 @@ export const tests = {
           let err = 0;
           for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
             const o = ((((b / B) | 0) * 4 + y) * N + (b % B) * 4 + x) * 4;
-            for (let k = 0; k < (/alpha|weighted/.test(variant) ? 4 : 3); k++) { const d = got[o + k] - px[o + k]; err += d * d * (variant === 'weighted' && k > 1 ? 0.25 : 1); }
+            for (let k = 0; k < (/alpha|weighted/.test(variant) ? 4 : 3); k++) { const d = got[o + k] - px[o + k]; err += d * d * (variant === 'weighted' && k > 1 ? 0.4 : 1); }
             if (variant === 'exactAlpha' && got[o + 3] !== 255) badAlpha++;
             if (variant === 'opaque' && got[o + 3] < 254) badAlpha++;
             if (variant === 'alpha' && name === 'opaqueNoise' && got[o + 3] !== 255) badAlpha++;

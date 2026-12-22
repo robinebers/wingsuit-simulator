@@ -7,25 +7,23 @@ import { computePipeline, mipCount, requireFeatures, uniformBuffer } from './gpu
  * - `bc7`: four channels, for colour with alpha and for packed data. Blocks with alpha 255 stay exactly opaque.
  * - `bc7-normals`: the same for a normal in red and green with other data in blue and alpha. Errors of the normal count
  *   2.5 times as much, because shading shows them more.
- * - `bc5`: red and green at the size of bc7. `bc5-ba`: the same with blue and alpha of the source. `bc4`: red alone at half
- *   the size.
+ * - `bc5`: red and green at the size of bc7. `bc4`: red alone at half the size.
  */
-export type BlockFormat = 'bc7-opaque' | 'bc7' | 'bc7-normals' | 'bc5' | 'bc5-ba' | 'bc4';
+export type BlockFormat = 'bc7-opaque' | 'bc7' | 'bc7-normals' | 'bc5' | 'bc4';
 
 const VARIANTS = {
-  'bc7-opaque': { label: 'bc7', code: bc7, defines: { ALPHA: false, FREE_P: true, CHECK: false } },
-  bc7: { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 3, CHECK: false } },
-  'bc7-normals': { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.4, 0.4)', SPLITS: 3, CHECK: false } },
-  bc5: { label: 'bc45', code: bc45, defines: { TWO: true, BLUE_ALPHA: false } },
-  'bc5-ba': { label: 'bc45', code: bc45, defines: { TWO: true, BLUE_ALPHA: true } },
-  bc4: { label: 'bc45', code: bc45, defines: { TWO: false, BLUE_ALPHA: false } },
+  'bc7-opaque': { label: 'bc7', code: bc7, defines: { ALPHA: false, FREE_P: true, CHECK: false }, weight: [10, 10, 10, 10] },
+  bc7: { label: 'bc7', code: bc7, defines: { ALPHA: true, SPLITS: 3, CHECK: false }, weight: [10, 10, 10, 10] },
+  'bc7-normals': { label: 'bc7', code: bc7, defines: { ALPHA: true, SPLITS: 3, CHECK: false }, weight: [10, 10, 4, 4] },
+  bc5: { label: 'bc45', code: bc45, defines: { TWO: true }, weight: [] },
+  bc4: { label: 'bc45', code: bc45, defines: { TWO: false }, weight: [] },
 } as const;
 
 const blockBytes = (f: BlockFormat) => (f === 'bc4' ? 8 : 16);
 
 export function blockTextureFormat(f: BlockFormat, srgb: boolean): GPUTextureFormat {
   if (f === 'bc4') return 'bc4-r-unorm';
-  if (f === 'bc5' || f === 'bc5-ba') return 'bc5-rg-unorm';
+  if (f === 'bc5') return 'bc5-rg-unorm';
   return srgb ? 'bc7-rgba-unorm-srgb' : 'bc7-rgba-unorm';
 }
 
@@ -87,9 +85,9 @@ export class BlockEncoder {
     );
   }
 
-  /** `params` is the struct Params of the shaders. */
+  /** `params` is the struct Params of the shaders without the weights. */
   private dispatch(encoder: GPUCommandEncoder, source: GPUTextureView, blocks: GPUBuffer, params: number[], timestampWrites?: GPUComputePassTimestampWrites): GPUBuffer {
-    const uniform = uniformBuffer(this.device, 'encode', params);
+    const uniform = uniformBuffer(this.device, 'encode', [...params, ...VARIANTS[this.format].weight]);
     const pass = encoder.beginComputePass({ label: `encode ${this.format}`, timestampWrites });
     pass.setPipeline(this.pipeline);
     pass.setBindGroup(0, this.device.createBindGroup({
