@@ -9,7 +9,7 @@
 // The field must be ONE function of position, the same for every level of detail. If neighbouring levels disagreed about the
 // sign at a shared lattice point, the seam between them would open. Only slopes may be filtered (they just steer vertices).
 
-struct Column {   // 40 bytes, see mesher.ts. render/pilot/probe.wgsl reads h, k and rock
+struct Column {   // 40 bytes, see mesher.ts
   slope: vec2f,
   facing: vec2f,
   h: f32,
@@ -52,10 +52,15 @@ struct Face { facing: vec2f, rock: f32 }
 fn faceAt(p: vec3f, c: Column) -> Face {
   if (c.cliff <= 0.0) { return Face(c.facing, c.rock); }
   let e = 1.6;
-  let x1 = cliffDistance(p + vec3f(e, 0.0, 0.0)); let x0 = cliffDistance(p - vec3f(e, 0.0, 0.0));
-  let z1 = cliffDistance(p + vec3f(0.0, 0.0, e)); let z0 = cliffDistance(p - vec3f(0.0, 0.0, e));
-  let known = c.cliff * min(min(x1.y, x0.y), min(z1.y, z0.y));
-  var g = vec2f(x1.x - x0.x, z1.x - z0.x) / (2.0 * e);
+  var known = c.cliff;
+  var g = vec2f(0.0);
+  for (var i = 0; i < 4; i++) {
+    let way = vec2f(select(1.0, -1.0, (i & 1) == 1), 0.0);
+    let d = select(way.yx, way, i < 2);
+    let f = cliffDistance(p + vec3f(d.x, 0.0, d.y) * e);
+    known = min(known, c.cliff * f.y);
+    g += d * f.x / (2.0 * e);
+  }
   g /= max(length(g), 1.0);
   return Face(mix(c.facing, g, known), mix(c.rock, steepShare(length(g)), known));
 }
@@ -85,10 +90,15 @@ fn baseNormal(p: vec3f, s: f32, c: Column) -> vec3f {
   var n = normalize(vec3f(-slope.x, 1.0, -slope.y));
   if (c.cliff > 0.0) {
     let e = clamp(s, 0.7, 1.6);
-    let a = cliffDistance(p + vec3f(e, -e, -e)); let b = cliffDistance(p + vec3f(-e, -e, e));
-    let d = cliffDistance(p + vec3f(-e, e, -e)); let f = cliffDistance(p + vec3f(e, e, e));
-    let g = vec3f(1.0, -1.0, -1.0) * a.x + vec3f(-1.0, -1.0, 1.0) * b.x + vec3f(-1.0, 1.0, -1.0) * d.x + vec3f(1.0) * f.x;
-    if (a.y * b.y * d.y * f.y > 0.5 && dot(g, g) > 1e-4) { n = normalize(mix(n, normalize(g), c.cliff)); }
+    var g = vec3f(0.0);
+    var known = true;
+    for (var i = 0; i < 4; i++) {
+      let d = select(vec3f(-1.0), vec3f(1.0), vec3<bool>(i == 0 || i == 3, i > 1, (i & 1) == 1));   // corners of a tetrahedron
+      let f = cliffDistance(p + d * e);
+      g += d * f.x;
+      known = known && f.y > 0.5;
+    }
+    if (known && dot(g, g) > 1e-4) { n = normalize(mix(n, normalize(g), c.cliff)); }
   }
   return n;
 }
