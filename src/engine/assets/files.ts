@@ -4,7 +4,7 @@ import type { Shape, Shapes } from './packed';
 import { pool } from './pool';
 import { fileUrl, type LoadOptions } from './tiles';
 
-const report = (o: LoadOptions) => ({ signal: o.signal, onBytes: (n: number, total: number) => { if (total) o.onProgress?.(n, total); } });
+const report = (o: LoadOptions) => ({ signal: o.signal, rank: o.rank, onBytes: (n: number, total: number) => { if (total) o.onProgress?.(n, total); } });
 const done = <T>(o: LoadOptions, r: T): T => { o.onProgress?.(1, 1); return r; };
 
 /** Downloads a file as it is. */

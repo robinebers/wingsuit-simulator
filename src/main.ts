@@ -1,6 +1,6 @@
 import { installDebug, type DebugCamera } from './app/debug';
 import { Pace, type PaceOptions } from './app/pace';
-import { AssetProgress, compileLoaders, finer, forgetFiles, startLater, warmUpWorkers } from './engine/assets';
+import { AssetProgress, compileLoaders, finer, firstAsked, forgetFiles, holdFiles, startLater, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -80,6 +80,7 @@ async function boot() {
   const gpu = createDevice((share) => { if ((compiled = share) === 1) performance.mark('pipelines'); });
   gpu.catch(() => {}); // reported below
   warmUpWorkers();
+  holdFiles();
   const uiModule = params.has('nohud') ? null : await part<typeof import('./ui')>('./ui/index.ts');
   const ui = uiModule?.createUI(document.getElementById('ui')!) ?? null;
   ui?.setLoading(0, 'Starting');
@@ -123,6 +124,7 @@ async function boot() {
     const loaded = world.load(progress).then(() => {
       performance.mark('world');
       if (world.photo) eng.add(world.photo);
+      firstAsked(); // the simulation asks for its own right behind this
     });
     // The files of the world are asked for first, those of the modules follow.
     await world.asked;
@@ -237,8 +239,8 @@ async function boot() {
     return {
       engine: eng,
       state,
-      /** Resolves when the modules that are not in FIRST have joined, too. */
-      complete: all.then(() => {}),
+      /** Resolves when the modules that are not in FIRST have joined, too, and the simulation has its trees and houses. */
+      complete: Promise.all([all, sim?.obstacles]).then(() => {}),
       setCamera: (c: DebugCamera | null) => debug.setCamera(c),
       setTime(t: { sunAzimuth?: number; sunElevation?: number }) {
         if (t.sunAzimuth !== undefined) state.sunAzimuth = (t.sunAzimuth * Math.PI) / 180;

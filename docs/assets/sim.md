@@ -4,7 +4,7 @@ How the game plays: physics, controls, cameras, game flow, scripted flights. Eve
 `public/world/exits.json`, types in `src/game/exits.ts`. The sim writes `GameState`, everybody else reads it.
 
 ```ts
-const sim = await createSimFromEngine(engineWorld, canvas); // loads exits, trees, buildings, ropes; missing files are skipped
+const sim = await createSimFromEngine(engineWorld, canvas); // loads exits, ropes, cliffs, trees, buildings; missing files are skipped
 sim.update(realDt);                 // once per frame, after weather.update()
 sim.reset('silberhorn');            // stand on an exit (title)
 sim.playAutopilot('expert');        // scripted flight, '' gives the controls back
@@ -14,6 +14,10 @@ sim.onMute = () => {};              // M. Without it the sim flips state.muted
 
 `createSim(new SimWorld({ heights, trees, buildings, cables }), input)` runs without a browser. `events` and `camera.cut` are only
 raised here; the caller clears them after each frame.
+
+The title does not wait for the trees and the houses: none is near the two high exits. `sim.obstacles` resolves when they are there. Whoever
+presses Space, picks Mürren or asks for a scripted flight before that gets it in the first frame after it, and a file that fails is skipped. With
+`?still` the simulation has them from the start.
 
 For the console and tools: `__sim.skip(40)` jumps 40 seconds ahead, `__sim.spawn({ x, y, z, heading, speed, dive })` starts in mid-air,
 `__sim.rig.mode = 'helmet'`.

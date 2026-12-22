@@ -5,7 +5,7 @@
  */
 import type { Engine, FrameInfo, Module } from '../engine';
 import { GradualEncoder, type GradualOptions, type Place } from './gradual';
-import { pool, type Strips } from './pool';
+import { pool, type RunOptions, type Strips } from './pool';
 import { AssetError } from './fetch';
 
 /** Decoded images that wait for the GPU. */
@@ -34,7 +34,7 @@ export const finerSampler = (device: GPUDevice, mip: number, o: GPUSamplerDescri
 export interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place }
 
 /** Loads a picture for GradualEncoder and checks its size. */
-export async function loadStrips(url: string, [w, h]: [number, number], o: { low?: boolean; signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
+export async function loadStrips(url: string, [w, h]: [number, number], o: RunOptions & { low?: boolean } = {}): Promise<Strips> {
   const picture = await pool.run<'strips'>({ kind: 'strips', url, low: o.low }, o);
   if (picture.width === w && picture.height === h) return picture;
   for (const s of picture.strips) s.close();
@@ -68,6 +68,7 @@ export class Finer implements Module {
   update(_: Engine, { dt, cut, warm }: FrameInfo) {
     this.warm = warm;
     if (warm) return;
+    pool.open(); // at the latest: from now on photos may never pause
     while (this.waiting.length && this.loaded.length < AHEAD) {
       const p = this.waiting.shift()!;
       const strips = loadStrips(p.url, p.options.size, { low: true });

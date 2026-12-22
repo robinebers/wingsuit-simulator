@@ -53,22 +53,32 @@ const remember = {
 /** The camera distance stays for the session, also after a reload. Read early: the first look into this storage can take a while. */
 const zoom = Number(remember.get('zoom'));
 
-/** Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. */
+/**
+ * Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. The title is ready before
+ * the trees and the houses are there, except for the tools (?still).
+ */
 export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement): Promise<Sim> {
-  const [exits, trees, buildings, cables, cliffs] = await Promise.all([
+  const trees = optional('trees', loadTrees), houses = optional('buildings', loadBuildings);
+  const [exits, cables, cliffs] = await Promise.all([
     optional('exits.json', () => loadJSON<ExitFile>('exits.json')),
-    optional('trees', loadTrees),
-    optional('buildings', loadBuildings),
     optional('cables', loadCables),
     optional('cliffs', loadCliffs),
   ]);
   // Three short tasks instead of a long one.
   await yieldToMain();
-  const world = SimWorld.fromRasters(engine.rasters, { trees, buildings, cables, cliffs, surfaces: engine.classes });
-  await yieldToMain();
+  const world = SimWorld.fromRasters(engine.rasters, { cables, cliffs, surfaces: engine.classes });
+  const obstacles = optional('trees and buildings', async () => {
+    const t = await trees;
+    await yieldToMain();
+    world.addTrees(t);
+    const h = await houses;
+    await yieldToMain();
+    world.addHouses(h);
+  });
+  await (new URLSearchParams(location.search).has('still') ? obstacles : yieldToMain());
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);
-  const sim = createSim(world, createInput(canvas), { exits, wind });
+  const sim = createSim(world, createInput(canvas), { exits, wind, obstacles });
   if (zoom) sim.rig.zoomBy(Math.log(zoom));
   window.addEventListener('pagehide', () => remember.set('zoom', String(sim.rig.zoom)));
   // For the console and for tools: __sim.skip(40), __sim.spawn({ x, y, z, heading }), __sim.rig.mode = 'helmet'.
@@ -77,9 +87,9 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
 }
 
 // Modules that draw these things have asked for the same files already.
-const shared = { shared: true };
-const loadTrees = async (): Promise<TreeData> => { const { solid } = await loadPacked('trees', 'trees.bin.gz', shared); return solid; };
-const loadBuildings = async (): Promise<BuildingData> => (await loadPacked('houses', 'buildings.bin.gz', shared)).solid;
+const shared = { shared: true }, late = { shared: true, rank: 1 };
+const loadTrees = async (): Promise<TreeData> => { const { solid } = await loadPacked('trees', 'trees.bin.gz', late); return solid; };
+const loadBuildings = async (): Promise<BuildingData> => (await loadPacked('houses', 'buildings.bin.gz', late)).solid;
 async function loadCliffs(): Promise<CliffField> {
   const { sdf } = await loadJSON<{ sdf: CliffInfo & { file: string } }>('cliffs.json');
   return new CliffField(await loadPacked('bricks', sdf.file, shared), sdf);

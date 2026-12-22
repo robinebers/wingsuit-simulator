@@ -48,7 +48,7 @@ export default function createWater(): WaterModule {
       await Promise.all([falls.pipelines(), streams.pipelines(), lakes.pipelines(), air.pipelines()]);
     },
     async init(_eng, compiled) {
-      const hydro = readHydro(await loadPacked('records', 'hydro.bin.gz', { shared: true }));
+      const hydro = readHydro(await loadPacked('records', 'hydro.bin.gz', { shared: true, rank: 2 }));
       streams.init(hydro.segments);
       lakes.init(hydro.lakes);
       await Promise.all([falls.init(hydro, compiled), air.init()]);

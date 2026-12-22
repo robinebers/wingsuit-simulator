@@ -54,13 +54,3 @@ export function readHydro({ data, about }: Records): Hydro {
   const part = (k: number) => new Float32Array(data.buffer, at[k], (at[k + 1] - at[k]) / 4);
   return { falls, fallTable: part(0), segments: { points: part(1), chunks }, lakes: { sheets, vertices: part(2) } };
 }
-
-export async function loadBytes(url: string): Promise<ArrayBuffer> {
-  const r = await fetch(url);
-  if (!r.ok || r.headers.get('content-type')?.includes('text/html')) throw new Error(`${url} is missing (HTTP ${r.status})`);
-  const b = await r.arrayBuffer();
-  const h = new Uint8Array(b, 0, 2);
-  // Some servers unpack .gz on the way, some do not.
-  if (h[0] !== 0x1f || h[1] !== 0x8b) return b;
-  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-}

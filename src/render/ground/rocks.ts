@@ -34,7 +34,7 @@ export class Rocks {
   constructor(private eng: Engine, private fields: Fields) {}
 
   private load() {
-    return (this.loading ??= loadPacked('records', '/ground/rocks.bin.gz'));
+    return (this.loading ??= loadPacked('records', '/ground/rocks.bin.gz', { rank: 1 }));
   }
 
   async pipelines() {
@@ -87,8 +87,8 @@ export class Rocks {
     const names = (k: string) => file.shapes.map((_, i) => `rock_${k}_${i}.avif`);
     const finer: FinerSet = { order: 15.5, mip: 3 };
     const [normals, colors] = await Promise.all([
-      loadLayerArray(d, names('n'), { kind: 'detail-height', size: 1024, wrap: false, base: '/ground/', label: 'rock normals', finer }),
-      loadLayerArray(d, names('c'), { kind: 'detail-height', size: 512, wrap: false, base: '/ground/', label: 'rock colours', finer }),
+      loadLayerArray(d, names('n'), { kind: 'detail-height', size: 1024, wrap: false, base: '/ground/', rank: 1, label: 'rock normals', finer }),
+      loadLayerArray(d, names('c'), { kind: 'detail-height', size: 512, wrap: false, base: '/ground/', rank: 1, label: 'rock colours', finer }),
     ]);
     const S = GPUBufferUsage.STORAGE, I = GPUBufferUsage.INDIRECT;
     this.vertices = eng.buffer('rock vertices', data.subarray(0, file.indexOffset), GPUBufferUsage.VERTEX);

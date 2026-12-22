@@ -1,9 +1,9 @@
 /** Waterfalls: a table of where the water is right now (compute), then body, clumps and mist in the transparent pass. */
-import { later } from '../../engine/assets';
+import { later, loadBytes, loadGzip } from '../../engine/assets';
 import { GBUFFER_FORMATS, HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
 import { growerPipelines, growTexture, type Grower } from '../../engine/grown';
 import { smoothstep } from '../../engine/math';
-import { FALL_ROWS, FALL_VECS, loadBytes, type Fall, type Hydro } from './hydro';
+import { FALL_ROWS, FALL_VECS, type Fall, type Hydro } from './hydro';
 import { off, type WaterClock } from './index';
 
 /** Keep in sync with common.wgsl. */
@@ -314,12 +314,12 @@ export class Falls {
 
   private async loadTextures() {
     const { eng } = this;
-    const phase = await loadBytes(new URL('./data/phase.bin', import.meta.url).href);
+    const phase = await loadBytes(new URL('./data/phase.bin', import.meta.url).href, { rank: 2 });
     const use = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
     this.comets = eng.texture('comets', [128, 512, COMET_LAYERS], 'r8unorm', use, { mipLevelCount: 8 });
     // Nobody starts close enough to a fall to see its clumps.
     later('falling water', async () => {
-      const comets = await loadBytes(new URL('./data/comets.bin.gz', import.meta.url).href);
+      const comets = await loadGzip(new URL('./data/comets.bin.gz', import.meta.url).href);
       let at = 0;
       for (let m = 0; m < 8; m++) {
         const w = 128 >> m, h = 512 >> m, size = w * h * COMET_LAYERS;

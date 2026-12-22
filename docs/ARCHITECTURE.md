@@ -26,6 +26,7 @@ The first picture comes as early as it can look finished, and everything else fo
 3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
    `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `main.ts`: terrain,
    pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
+   Its files carry a `rank` and wait until those of the first picture are there (`docs/assets/assets.md`).
 4. Warm frames: only `update` and `prepare` run (`f.warm`), one after the other, until `eng.pending` is 0. A module that builds its surroundings
    over several frames says in `pending` how much is left, and does as much as the GPU takes while `f.warm` is set.
 5. A few hidden frames let the exposure settle, then the loading screen goes.
