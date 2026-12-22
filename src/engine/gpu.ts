@@ -52,9 +52,9 @@ export async function createDevice(): Promise<GPUDevice> {
     if (v !== undefined) requiredLimits[k] = v;
   }
   const device = await adapter.requestDevice({ label: 'main', requiredFeatures, requiredLimits });
-  // Only Safari's engine, on iPhones also in every other browser, needs small layouts. ?compile=slim tries them elsewhere.
-  const slim = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).get('compile') === 'slim';
-  new Compiler(device, { requiredFeatures, requiredLimits }, slim);
+  // Safari's engine, which all browsers on iPhones use. ?compile=safari treats any browser like it.
+  const safari = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).get('compile') === 'safari';
+  new Compiler(device, { requiredFeatures, requiredLimits }, safari);
   device.addEventListener('uncapturederror', (e) => console.error(`[webgpu] ${(e as GPUUncapturedErrorEvent).error.message}`));
   void device.lost.then((info) => {
     if (info.reason !== 'destroyed') console.error(`[webgpu] device lost: ${info.message}`);

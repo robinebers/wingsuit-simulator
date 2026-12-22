@@ -2,7 +2,7 @@
  * Creates pipelines in the order in which they are needed. Safari's engine compiles the pipelines of one device strictly one after
  * another, but those of the devices of different workers side by side, and what a worker has compiled is in the system's shader cache
  * for everybody. So there every pipeline is first built in a worker, from a plain description, and then takes this device a moment.
- * Browsers that compile in parallel by themselves never start a worker: the first pipelines show which kind it is.
+ * The others compile in parallel by themselves and never start a worker.
  */
 import type { Job, Recipe, Reply } from './compile.worker';
 import { Slim, stagesOf, type Sources } from './slim';
@@ -10,8 +10,6 @@ import { Slim, stagesOf, type Sources } from './slim';
 type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
 interface Request { desc: Descriptor; full: Descriptor; needs?: (GPUBindGroupLayout | undefined)[]; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
-/** Longer than this for one pipeline means that it was not in the cache, milliseconds. */
-const SLOW = 40;
 const WORKERS = 6;
 /** The first picture needs these and the loaders in engine/, everything else can come later. */
 const FIRST = /^(?!render\/)|^render\/(terrain|pilot|lighting|sky|post)\//;
@@ -21,17 +19,14 @@ export class Compiler {
   /** Pipelines that were asked for and are not there yet, first those for the first picture, then the others. */
   readonly open = [0, 0];
   private queue: Request[] = [];
-  private probing = false;
-  /** Unknown until the first slow pipeline. */
-  private parallel: boolean | undefined;
   private lanes: Lane[] = [];
   private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
   private slim?: Slim;
   private compute: GPUDevice['createComputePipelineAsync'];
   private render: GPUDevice['createRenderPipelineAsync'];
 
-  /** `wanted` is what the device was requested with, `slim` whether the browser needs small layouts. */
-  constructor(private device: GPUDevice, private wanted: GPUDeviceDescriptor, slim: boolean, private workers = WORKERS) {
+  /** `wanted` is what the device was requested with, `safari` whether the browser needs workers and small layouts. */
+  constructor(device: GPUDevice, private wanted: GPUDeviceDescriptor, private safari: boolean, private workers = WORKERS) {
     this.compute = device.createComputePipelineAsync.bind(device);
     this.render = device.createRenderPipelineAsync.bind(device);
     const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = device.createShaderModule.bind(device);
@@ -43,7 +38,7 @@ export class Compiler {
       createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
       createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),
     });
-    if (slim) this.slim = new Slim(device, this.sources);
+    if (safari) this.slim = new Slim(device, this.sources);
   }
 
   private ask(full: Descriptor) {
@@ -64,9 +59,7 @@ export class Compiler {
   }
 
   private next() {
-    if (this.parallel === undefined) {
-      if (!this.probing && this.queue.length) void this.probe(this.queue.shift()!);
-    } else if (this.parallel) {
+    if (!this.safari) {
       // The browser takes them in order. What is needed later must not compete with what is needed now.
       while (this.queue.length && !(this.queue[0].rank && this.open[0])) void this.create(this.queue.shift()!);
     } else {
@@ -79,18 +72,6 @@ export class Compiler {
       }
       if (!this.queue.length && this.lanes.every((l) => !l.busy)) for (const l of this.lanes.splice(0)) l.end();
     }
-  }
-
-  /** One pipeline alone, and a question that a browser answers at once unless the pipeline holds up everything else. */
-  private async probe(r: Request) {
-    this.probing = true;
-    const done = this.create(r).then(() => 'pipeline');
-    this.device.pushErrorScope('internal');
-    const answer = this.device.popErrorScope().then(() => 'answer', () => 'answer');
-    const first = await Promise.race([done, answer, new Promise<string>((go) => setTimeout(go, SLOW, 'nothing'))]);
-    this.probing = false;
-    if (first !== 'pipeline') this.parallel = first === 'answer';
-    this.next();
   }
 
   private async create(r: Request) {
