@@ -16,10 +16,14 @@ export interface PaceOptions {
 
 /** A frame may take this share of its time, the rest is for whatever else the machine does. */
 const FILL = 0.86;
-/** Drawing every beat of a fast display is worth this much of the resolution, but not more. */
-const SHARP = 0.75;
+/** More frames are worth this much of the resolution, but not more: [frames up to this many ms, share that has to stay]. */
+const SHARP = [[12, 0.75], [20, 0.6]];
 /** Share of the GPU time that does not depend on the number of pixels. */
 const FIXED = 0.3;
+/** Share of a beat by which a callback may come before we expect the beat. */
+const EARLY = 0.35;
+/** Milliseconds by which time stamps are wrong where they are rounded. */
+const ROUNDED = 1.1;
 /** GPU times are known a few frames late: this many still belong to the scale before. */
 const LATE = 5;
 
@@ -30,11 +34,18 @@ export class Pace {
   /** Beats per frame. */
   every = 1;
 
+  /** Time stamp of the last callback, and of the last beat as far as we know. */
   private last = 0;
+  private at = 0;
+  /** The same two for the last frame, and the beats since then. */
   private drawn = 0;
-  private behind = 0;
+  private drawnAt = 0;
+  private passed = 0;
+  /** Steps between the last callbacks, and how many beats they were. */
   private beats: number[] = [];
-  private slower = 0;
+  private counted = 0;
+  /** How often in a row the beats seemed to be slower than `beat`, negative for faster. */
+  private other = 0;
   private times: number[] = [];
   private skip = 0;
   private missed = 0;
@@ -56,25 +67,26 @@ export class Pace {
     this.o = o;
   }
 
-  /** Seconds since the last frame in whole beats, or 0 when nothing is to be drawn on this one. */
+  /** Seconds since the last frame, from beat to beat, or 0 when nothing is to be drawn on this one. */
   next(now: number): number {
     const step = now - this.last;
     this.last = now;
-    if (step > 0 && step < 100) this.listen(step);
+    // Callbacks are late, never early. So the beats are steadier than the time stamps, which in Safari are rounded, too.
+    const n = Math.max(0, Math.floor((now - this.at) / this.beat + EARLY));
+    const late = now - this.at - n * this.beat;
+    this.at += n * this.beat + late * (late < 0 ? 0.5 : 0.05);
+    this.passed += n;
+    if (step > 0 && step < 100) this.listen(step, n);
+    if (this.passed < this.every) return 0;
     const since = now - this.drawn;
-    if (since < (this.every - 0.5) * this.beat) return 0;
-    this.drawn = now;
-    const beats = Math.max(1, Math.round(since / this.beat));
-    if (since < 250 && beats > this.every) this.missed++;
+    if (since < 250 && this.passed > this.every) this.missed++;
     this.judge(since);
-    if (since > 100) return 0.1;
-    const even = beats * this.beat;
-    const time = Math.abs(since - even) < 0.3 * this.beat ? even : since;
-    // Time stamps are rounded, in Safari to whole milliseconds. What the game's clock is behind by then flows back unnoticed.
-    this.behind += since - time;
-    const back = this.behind * 0.05;
-    this.behind -= back;
-    return Math.max(0.001, (time + back) / 1000);
+    if (since > 100) this.at = now;
+    const time = since > 100 ? 100 : this.at - this.drawnAt;
+    this.drawn = now;
+    this.drawnAt = this.at;
+    this.passed = 0;
+    return Math.max(0.001, time / 1000);
   }
 
   /** GPU milliseconds of a frame. */
@@ -83,22 +95,33 @@ export class Pace {
     else if (ms > 0) this.times.push(ms);
   }
 
-  /** How far apart the beats are. Late callbacks only make them look slower, so the quick ones count. */
-  private listen(step: number) {
+  /**
+   * How far apart the beats are. In Chrome a time stamp says when the beat was: every step is one beat or several, and the short ones count.
+   * In Safari it says when the callback came, up to half a beat late. No single step tells anything then, but all together are never shorter
+   * than the beat.
+   */
+  private listen(step: number, n: number) {
     this.beats.push(step);
+    this.counted += n;
     if (this.beats.length < 24) return;
-    const quick = 1.3 * quantile(this.beats, 0.25);
-    const near = this.beats.filter((b) => b < quick);
-    const m = near.reduce((a, b) => a + b, 0) / near.length;
-    this.beats.length = 0;
-    // A slower beat is only believed after a while: the page may just have been busy.
-    this.slower = m > this.beat * 1.15 ? this.slower + 1 : 0;
-    if (Math.abs(m / this.beat - 1) < 0.05) this.beat += (m - this.beat) * 0.1;
-    else if (m < this.beat || this.slower > 8) {
-      this.beat = m;
-      this.slower = 0;
-      this.times.length = 0;
+    const low = quantile(this.beats, 0.25), one = mean(this.beats.filter((b) => Math.abs(b - low) < ROUNDED));
+    const exact = this.beats.filter((b) => Math.abs(b - Math.round(b / one) * one) < ROUNDED).length > 0.8 * this.beats.length;
+    const all = mean(this.beats), m = exact ? one : Math.min(this.beat, all);
+    if (Math.abs(m / this.beat - 1) < 0.05) {
+      // The same beat, a little more exactly.
+      const better = (all * this.beats.length) / this.counted;
+      if (Math.abs(better / this.beat - 1) < 0.05) this.beat += (better - this.beat) * 0.1;
+      this.other = 0;
+    } else {
+      // Another one is only believed after a while, a slower one after a long while: the page may just have been busy.
+      this.other = m > this.beat ? Math.max(0, this.other) + 1 : Math.min(0, this.other) - 1;
+      if (this.other < -1 || this.other > 8) {
+        this.beat = m;
+        this.other = 0;
+        this.times.length = 0;
+      }
     }
+    this.beats.length = this.counted = 0;
   }
 
   private judge(since: number) {
@@ -112,13 +135,14 @@ export class Pace {
 
     // Resolution at which a frame every `n` beats fits.
     const fits = (n: number) => this.scale * Math.sqrt(Math.max(0, (FILL * n * this.beat) / ms - FIXED) / (1 - FIXED));
-    const floor = (n: number) => (n === 1 && this.beat < 12 ? Math.max(least, full * SHARP) : least);
+    const floor = (n: number) => Math.max(least, full * (SHARP.find(([ms]) => n * this.beat < ms)?.[1] ?? 0));
     const over = ms > 0.95 * this.every * this.beat || (missed > 0.04 && ms > 0.6 * this.every * this.beat);
     if (over) {
       if (this.scale > this.tried) this.patience = Math.min(60, this.patience * 2);
       this.tried = Infinity;
-      if (fits(this.every) >= floor(this.every) * 0.97) return this.change(Math.min(this.scale * 0.95, fits(this.every)));
-      if (this.scale > floor(this.every)) return this.change(floor(this.every));
+      const fit = fits(this.every), low = floor(this.every);
+      if (fit >= low * 0.97) return this.change(Math.min(this.scale * 0.95, fit));
+      if (fit > low * 0.9 && this.scale > low) return this.change(low);
       if (this.every < 4) {
         this.every++;
         return this.change(fits(this.every));
@@ -148,6 +172,7 @@ export class Pace {
   }
 }
 
+const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
 function quantile(list: number[], p: number): number {
   const s = [...list].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor(p * s.length))];
