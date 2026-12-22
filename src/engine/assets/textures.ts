@@ -70,7 +70,7 @@ async function loadLayers(device: GPUDevice, urls: string[], format: BlockFormat
   }
   if (small) {
     const rest = { ...options, size: [w, h] as [number, number], mips: mip };
-    urls.forEach((f, layer) => finer(device).add({ url: fileUrl(f, o.base), options: rest, texture, layer, set: small.set }));
+    urls.forEach((f, layer) => finer(device).add({ url: fileUrl(f, o.base), options: rest, texture, to: { layer }, set: small.set }));
   }
   return texture;
 }

@@ -24,8 +24,11 @@ export interface GradualOptions {
   wrap?: boolean;
 }
 
-/** Where a picture goes: texels of the picture's own mip 0, multiples of 4 in all its mips. `mip` is the one its mip 0 fills. */
-export interface Place { layer?: number; x?: number; y?: number; mip?: number }
+/**
+ * Where a picture goes. `x` and `y` are texels of the picture's own mip 0, multiples of 4 in all its mips. `mip` is the one its mip 0 fills. A picture
+ * without mips may hold several `layers`, one below the other.
+ */
+export interface Place { layer?: number; layers?: number; x?: number; y?: number; mip?: number }
 
 interface Job { picture: Strips; texture: GPUTexture; to: Required<Place>; done: () => void; fail: (e: unknown) => void }
 
@@ -76,8 +79,8 @@ export class GradualEncoder {
   get pending() { return this.jobs.length; }
 
   /** Resolves when every mip of the picture is in `texture`. Closes the strips. One picture at a time, the others queue. */
-  add(picture: Strips, texture: GPUTexture, { layer = 0, x = 0, y = 0, mip = 0 }: Place = {}): Promise<void> {
-    return new Promise((done, fail) => this.jobs.push({ picture, texture, to: { layer, x, y, mip }, done, fail }));
+  add(picture: Strips, texture: GPUTexture, { layer = 0, layers = 1, x = 0, y = 0, mip = 0 }: Place = {}): Promise<void> {
+    return new Promise((done, fail) => this.jobs.push({ picture, texture, to: { layer, layers, x, y, mip }, done, fail }));
   }
 
   /** Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. */
@@ -143,8 +146,8 @@ export class GradualEncoder {
     } else {
       this.used.push(this.encoder.compress(encoder, this.view(mip), { w, h, y, rows }, this.blocks, this.clock?.pass(cost * rows)));
       if (last) {
-        const { layer, x, y, mip: first } = j.to;
-        this.encoder.copy(encoder, this.blocks, { texture: j.texture, mip: first + mip, layer, x: x >> mip, y: y >> mip }, w, h);
+        const { layer, layers, x, y, mip: first } = j.to;
+        this.encoder.copy(encoder, this.blocks, { texture: j.texture, mip: first + mip, layer, layers, x: x >> mip, y: y >> mip }, w, h);
         this.next('reduce');
         if (++this.mip === this.o.mips) {
           this.mip = 0;

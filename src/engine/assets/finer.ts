@@ -4,7 +4,7 @@
  * owner looks it up with a sampler whose `lodMinClamp` falls to 0, so no shader has to know.
  */
 import type { Engine, FrameInfo, Module } from '../engine';
-import { GradualEncoder, type GradualOptions } from './gradual';
+import { GradualEncoder, type GradualOptions, type Place } from './gradual';
 import { pool, type Strips } from './pool';
 import { AssetError } from './fetch';
 
@@ -25,7 +25,7 @@ export interface FinerSet {
   onFiner: (mip: number) => void;
 }
 
-interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; layer: number; set: FinerSet }
+interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place; set: FinerSet }
 
 /** Loads a picture for GradualEncoder and checks its size. */
 export async function loadStrips(url: string, [w, h]: [number, number], o: { signal?: AbortSignal; onBytes?: (n: number, total: number) => void } = {}): Promise<Strips> {
@@ -87,7 +87,7 @@ export class Finer implements Module {
         this.encoder = await GradualEncoder.create(this.device, p.options);
         this.kind = kind;
       }
-      await this.encoder!.add(picture, p.texture, { layer: p.layer });
+      await this.encoder!.add(picture, p.texture, p.to);
       const n = this.left.get(set);
       if (n) this.left.set(set, n - 1);
       if (n === 1) {

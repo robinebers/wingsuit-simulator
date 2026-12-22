@@ -76,12 +76,13 @@ export class BlockEncoder {
     return this.dispatch(encoder, source, blocks, [0, y, Math.ceil(w / 4), Math.ceil(rows / 4), w - 1, h - 1, (y / 4) * stride, stride], timestampWrites);
   }
 
-  /** ... and all of `blocks` into the texture. */
-  copy(encoder: GPUCommandEncoder, blocks: GPUBuffer, target: { texture: GPUTexture; mip?: number; layer?: number; x?: number; y?: number }, w: number, h: number) {
+  /** ... and all of `blocks` into the texture. With `layers` the picture holds that many layers one below the other. */
+  copy(encoder: GPUCommandEncoder, blocks: GPUBuffer, target: { texture: GPUTexture; mip?: number; layer?: number; layers?: number; x?: number; y?: number }, w: number, h: number) {
+    const { layers = 1 } = target;
     encoder.copyBufferToTexture(
-      { buffer: blocks, bytesPerRow: this.rowBytes(w), rowsPerImage: Math.ceil(h / 4) },
+      { buffer: blocks, bytesPerRow: this.rowBytes(w), rowsPerImage: Math.ceil(h / layers / 4) },
       { texture: target.texture, mipLevel: target.mip ?? 0, origin: [target.x ?? 0, target.y ?? 0, target.layer ?? 0] },
-      [Math.ceil(w / 4) * 4, Math.ceil(h / 4) * 4],
+      [Math.ceil(w / 4) * 4, Math.ceil(h / layers / 4) * 4, layers],
     );
   }
 
