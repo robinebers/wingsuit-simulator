@@ -1,5 +1,6 @@
 import type { GameState, Quat, Vec3 } from '../game/state';
 import { sunDirection } from '../game/state';
+import { inTurn } from './assets/gpu';
 import { halton, m4, quat, v3, type Mat4 } from './math';
 import { Profiler } from './profiler';
 import { createShader, type Defines } from './wgsl';
@@ -635,7 +636,7 @@ export class Engine {
       const r = await fetch('/noise/blue128.png');
       if (!r.ok || !r.headers.get('content-type')?.startsWith('image')) throw new Error('missing');
       const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      this.queue.copyExternalImageToTexture({ source: bmp }, { texture: this.blueNoise }, [128, 128]);
+      await inTurn(this.device, () => this.queue.copyExternalImageToTexture({ source: bmp }, { texture: this.blueNoise }, [128, 128]));
     } catch {
       const d = new Uint8Array(128 * 128 * 4);
       let s = 12345;

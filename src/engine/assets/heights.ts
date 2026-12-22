@@ -1,4 +1,4 @@
-import { fillPipeline, forEachLimit, mipCount, mipSize, requireFeatures, yieldToMain } from './gpu';
+import { fillPipeline, forEachLimit, inTurn, mipCount, mipSize, requireFeatures } from './gpu';
 import code from './heights.wgsl?raw';
 import type { ProgressFn } from './fetch';
 import { generateMips, reducer } from './mips';
@@ -58,10 +58,10 @@ const PARALLEL = 12;
 type Put<A> = (data: A, offset: number, stride: number, x: number, y: number, w: number, h: number) => void;
 
 /**
- * Hands all tiles to `put` one by one, each in its own task. The first failure stops the other downloads. What the finer level says
+ * Hands all tiles to `put` one by one. The first failure stops the other downloads. What the finer level says
  * about the ground inside comes last.
  */
-async function eachTile<A extends Samples>(level: TileLevel, o: LoadOptions & Nested<A>, load: (url: string, run: RunOptions) => Promise<Tile<A>>, put: Put<A>): Promise<Halves<A>> {
+async function eachTile<A extends Samples>(device: GPUDevice, level: TileLevel, o: LoadOptions & Nested<A>, load: (url: string, run: RunOptions) => Promise<Tile<A>>, put: Put<A>): Promise<Halves<A>> {
   const { tile, tiles, inner } = level;
   const abort = linkedAbort(o.signal);
   const progress = new FileProgress(tiles.map((t) => t.bytes), o.onProgress);
@@ -69,8 +69,7 @@ async function eachTile<A extends Samples>(level: TileLevel, o: LoadOptions & Ne
   await forEachLimit(tiles, PARALLEL, async ({ tx, ty, file }, i) => {
     const { data, half } = await load(fileUrl(file, o.base), { signal: abort.signal, onBytes: (b) => progress.received(i, b) });
     if (half) halves.push({ data: half, side: tile / 2, tx, ty });
-    await yieldToMain();
-    put(data, 0, tile, tx * tile, ty * tile, tile, tile);
+    await inTurn(device, () => put(data, 0, tile, tx * tile, ty * tile, tile, tile));
     progress.finished(i);
   }, abort.stop);
   if (!inner) return halves;
@@ -80,8 +79,7 @@ async function eachTile<A extends Samples>(level: TileLevel, o: LoadOptions & Ne
     const at = [inner.x - inner.margin + tx * side, inner.y - inner.margin + ty * side];
     const x = Math.max(at[0], inner.x), y = Math.max(at[1], inner.y);
     const w = Math.min(at[0] + side, inner.x + inner.size) - x, h = Math.min(at[1] + side, inner.y + inner.size) - y;
-    await yieldToMain();
-    if (w > 0 && h > 0) put(data, (y - at[1]) * side + x - at[0], side, x, y, w, h);
+    if (w > 0 && h > 0) await inTurn(device, () => put(data, (y - at[1]) * side + x - at[0], side, x, y, w, h));
   }
   return halves;
 }
@@ -162,7 +160,7 @@ export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo,
   const n = Math.ceil(size / MINMAX_BLOCK);
   const minmax = device.createTexture({ label: `${label} bounds`, format: 'rg16unorm', size: [n, n], mipLevelCount: mipCount(n, n), usage });
   try {
-    const half = await eachTile<Uint16Array<ArrayBuffer>>(level, { onProgress, ...o, label },
+    const half = await eachTile<Uint16Array<ArrayBuffer>>(device, level, { onProgress, ...o, label },
       (url, run) => pool.run<'height'>({ kind: 'height', url, samples: tile, half: o.half && { from: [min, max], to: [o.half.min, o.half.max] } }, run),
       into(device, texture, cpu));
 
@@ -197,7 +195,7 @@ export async function loadSurfaceLevel(device: GPUDevice, level: TileLevel, onPr
   // RENDER_ATTACHMENT only because Dawn can then clear the texture without a staging buffer of its full size.
   const texture = device.createTexture({ label, format: 'r8uint', size: [size, size], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
   try {
-    const half = await eachTile<Uint8Array<ArrayBuffer>>(level, { onProgress, ...o, label },
+    const half = await eachTile<Uint8Array<ArrayBuffer>>(device, level, { onProgress, ...o, label },
       (url, run) => pool.run<'classes'>({ kind: 'classes', url, samples: tile, half: o.half || undefined }, run),
       into(device, texture, cpu));
     return { texture, cpu, half, size };
