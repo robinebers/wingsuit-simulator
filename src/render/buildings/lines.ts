@@ -1,13 +1,14 @@
-/** Ropes, wires and moving cabins from public/world/lines.json. */
-import { loadJSON } from '../../engine/assets';
+/** Ropes, wires and moving cabins from public/world/lines.bin.gz. */
+import { loadPacked } from '../../engine/assets';
 import { GBUFFER_FORMATS, HDR_FORMAT, OPAQUE_DEPTH, SHADOW_FORMAT, TRANSPARENT_DEPTH, boxVisible, type Engine, type FrameInfo } from '../../engine/engine';
 import type { Vec3 } from '../../game/state';
 import { CABINS, CABIN_TYPES, cabinMesh, type CabinType } from './cabins';
 
 interface Cars { mode: 'shuttle' | 'loop'; type: string; capacity: number; count: number; speed: number; dwell?: number; spacing?: number }
-interface Line { id: number; kind: string; name: string | null; ropes: number[]; lanes: { length: number; p: number[] }[]; cars?: Cars }
-interface Rope { line: number; role: string; r: number; p: number[] }
-interface LinesFile { lines: Line[]; ropes: Rope[] }
+/** A part of the list of points. */
+interface Path { first: number; count: number }
+interface Line { id: number; kind: string; name: string | null; ropes: number[]; lanes: (Path & { length: number })[]; cars?: Cars }
+interface LinesFile { lines: Line[]; ropes: (Path & { role: string; r: number })[] }
 
 const ROLES = ['track', 'haul', 'carry', 'phase', 'earth'];
 const SEGMENT = 32;
@@ -130,24 +131,25 @@ export class Lines {
 
   async init(eng: Engine, houses: GPUBindGroup) {
     const { device } = eng;
-    const file = await loadJSON<LinesFile>('lines.json');
-    const total = file.ropes.reduce((n, r) => n + r.p.length / 3 - 1, 0);
+    const { data, about } = await loadPacked('records', 'lines.bin.gz', { shared: true }), file: LinesFile = about, points = new Float32Array(data.buffer, 0, about.at[1] / 4);
+    const path = (p: Path) => points.subarray(p.first * 3, (p.first + p.count) * 3);
+    const total = file.ropes.reduce((n, r) => n + r.count - 1, 0);
     const buf = new ArrayBuffer(total * SEGMENT);
     const f = new Float32Array(buf), u = new Uint32Array(buf);
     let n = 0;
     for (const l of file.lines) {
       const first = n;
-      const o = file.ropes[l.ropes[0]].p.slice(0, 3).map(Math.round) as Vec3;
+      const o = Array.from(path(file.ropes[l.ropes[0]]).subarray(0, 3), Math.round) as Vec3;
       const min: Vec3 = [1e9, 1e9, 1e9], max: Vec3 = [-1e9, -1e9, -1e9];
       for (const ri of l.ropes) {
-        const r = file.ropes[ri];
-        for (let i = 0; i + 5 < r.p.length; i += 3, n++) {
+        const r = file.ropes[ri], p = path(r);
+        for (let i = 0; i + 5 < p.length; i += 3, n++) {
           const k = (n * SEGMENT) / 4;
           for (let c = 0; c < 3; c++) {
-            f[k + c] = r.p[i + c] - o[c];
-            f[k + 4 + c] = r.p[i + 3 + c] - o[c];
-            min[c] = Math.min(min[c], r.p[i + c], r.p[i + 3 + c]);
-            max[c] = Math.max(max[c], r.p[i + c], r.p[i + 3 + c]);
+            f[k + c] = p[i + c] - o[c];
+            f[k + 4 + c] = p[i + 3 + c] - o[c];
+            min[c] = Math.min(min[c], p[i + c], p[i + 3 + c]);
+            max[c] = Math.max(max[c], p[i + c], p[i + 3 + c]);
           }
           f[k + 3] = r.r;
           u[k + 7] = this.anchors.length | (Math.max(ROLES.indexOf(r.role), 0) << 16);
@@ -155,7 +157,7 @@ export class Lines {
       }
       this.anchors.push(o);
       this.boxes.push({ min, max, first, count: n - first });
-      if (l.cars) this.addCars(l, l.cars);
+      if (l.cars) this.addCars(l, l.cars, path);
     }
     this.cars.sort((a, b) => a.type - b.type);
     this.segments = eng.buffer('ropes', new Uint8Array(buf), GPUBufferUsage.VERTEX);
@@ -174,13 +176,13 @@ export class Lines {
     this.houses = houses;
   }
 
-  private addCars(l: Line, c: Cars) {
+  private addCars(l: Line, c: Cars, path: (p: Path) => Float32Array) {
     const type = CABIN_TYPES.indexOf((c.type === 'tram' || c.type === 'cabin8' || c.type === '3s' || c.type === 'gondola' ? c.type : '') as CabinType);
     if (type < 0) return; // chairlifts and T-bars stand still in summer, their chairs are parked
-    const lanes = l.lanes.map(({ p }): Lane => {
-      const s = new Float64Array(p.length / 3);
+    const lanes = l.lanes.map((q): Lane => {
+      const p = Float64Array.from(path(q)), s = new Float64Array(p.length / 3);
       for (let i = 1; i < s.length; i++) s[i] = s[i - 1] + Math.hypot(p[i * 3] - p[i * 3 - 3], p[i * 3 + 1] - p[i * 3 - 2], p[i * 3 + 2] - p[i * 3 - 1]);
-      return { p: Float64Array.from(p), s, length: s[s.length - 1] };
+      return { p, s, length: s[s.length - 1] };
     });
     const paint = LIVERY.find(([re]) => re.test(l.name ?? ''));
     const look: [number, number] = [rgb(paint?.[1] ?? 0x8c2f28), rgb(paint?.[2] ?? 0xd8d4c8)];

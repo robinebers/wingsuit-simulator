@@ -13,8 +13,38 @@ Code in `src/engine/assets/`, usage example at the top of its `index.ts`. It dep
 | material normal, roughness, occlusion | `loadNormalLayers(device, urls)` | two bc5-rg-unorm arrays: `normal` (x, y) and `roughAo` (roughness, occlusion) |
 | the same at half the memory | `loadLayerArray(device, urls, { kind: 'normal-rough-ao' })` | one bc7-rgba-unorm array |
 | any single image | `loadTexture(device, url, { srgb, compress, wrap })` | rgba8unorm(-srgb) or compressed, with mips |
+| packed meshes, lists and fields, see below | `loadPacked(shape, url)` | typed arrays, ready for the GPU |
 | `.glb` | `loadGLB(url)` | typed arrays: meshes, morph targets, skins, nodes, animations, materials, embedded images |
 | anything else | `loadBytes`, `loadGzip`, `loadJSON` | |
+
+`{ shared: true }` downloads and unpacks a file once for everybody who asks, until `forgetFiles()`. `later(name, job)` puts loading off until the
+first picture is on screen and every module has joined (`startLater()` in `main.ts`), one job after the other. `__pending()` lists what is still
+to come, the tools wait for it.
+
+## Packed files
+
+The builders under `tools/geo` and `tools/blender` write plain files, laid out like `public/`. `tools/pack` turns them into what the game downloads,
+at about half the size, and checks with the game's own code that everything comes back:
+
+```sh
+node tools/pack/pack.mjs <folder with the plain files> [trees crowns life buildings pilot water lines ground cliffs]   # 2 minutes for all
+python -I tools/pack/squeeze.py <file.gz> ...          # last of all, saves up to 6 percent more
+```
+
+The other pages describe the plain files. Those of the last build are in the git history: `git show 253efbe:public/world/hydro.json`. Never pack a packed file.
+
+| Shape | File | Plain files | Difference |
+|---|---|---|---|
+| `trees` | `world/trees.bin.gz` | `world/trees.bin.gz`, `trees_cells.bin.gz` | survey corrections and wall trees are worked out (`trees.md`) |
+| `crowns` | `trees/mesh_<level>.bin.gz` | `trees/mesh.bin.gz` | order of the triangles inside a shape |
+| `houses`, `boxes` | `world/buildings.bin.gz`, `buildings_detail.bin.gz` | `world/buildings.bin.gz` + `.json` | corners within 1.5 mm, ends of beams within 4 mm |
+| `figure` | `pilot/pilot.bin.gz`, `canopy.bin.gz` | the `.glb` files | under 0.02 mm |
+| `bricks` | `world/cliffs_*.bin.gz` | the same names | none |
+| `records` | `life/life`, `world/hydro`, `world/lines`, `ground/plants`, `ground/rocks` | `.bin` or `.bin.gz` + `.json` | water within 4 mm up and down, 8 mm sideways |
+
+A packed file is one gzip stream (`packed/columns.ts`): a JSON head, then one column per value. A column holds differences to the value before, to
+the one above it or to a guess that the shape makes from its neighbours, with the low and high bytes apart, so that gzip finds what repeats. The
+tree list also has columns with an arithmetic coder, which gzip could not make smaller. `VERBOSE=1` prints what each column takes.
 
 ## Packing of material images
 

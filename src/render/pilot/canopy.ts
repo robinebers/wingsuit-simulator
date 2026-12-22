@@ -1,11 +1,10 @@
 /**
  * The parachute: canopy, slider, lines, risers, pilot chute and bridle.
  *
- * public/pilot/canopy.glb holds the open shape and twelve more shapes of a solved opening. The GPU blends two of them; the
+ * public/pilot/canopy.bin.gz holds the open shape and twelve more shapes of a solved opening. The GPU blends two of them; the
  * CPU repeats the same maths for the few points where lines attach and writes all lines as segments in root space.
  */
-import type { GLB } from '../../engine/assets';
-import type { Engine } from '../../engine/engine';
+import { type Figure, VERTEX_WORDS } from '../../engine/assets/packed/figure';
 import { clamp, lerp, quat, saturate, smoothstep, v3 } from '../../engine/math';
 import type { GameState, Vec3 } from '../../game/state';
 
@@ -51,7 +50,8 @@ export class CanopyState {
   private u = new Uint32Array(this.params);
   private x: Extras;
   private base: Float32Array;
-  private shapes: Float32Array[];
+  /** snorm16 with a range of 8 m, four per vertex and shape. */
+  private shapes: Int16Array;
   private clock = 0;
   private a = 0;
   private b = 0;
@@ -64,11 +64,13 @@ export class CanopyState {
   private down: Vec3 = [0, 0.3, 1];
   private hand: Vec3 = [0.5, 0, 0.3];
 
-  constructor(glb: GLB, readonly total: number) {
-    const m = glb.meshes.find((q) => q.name === 'canopy')!;
-    this.x = m.extras as Extras;
-    this.base = m.primitives[0].positions;
-    this.shapes = m.primitives[0].morphs.map((q) => q.positions!);
+  readonly total: number;
+
+  constructor(wing: Figure) {
+    this.total = wing.vertices;
+    this.x = wing.about;
+    this.base = new Float32Array(wing.verts.buffer);
+    this.shapes = new Int16Array(wing.morphs.buffer);
   }
 
   update(s: GameState, dt: number, hands: { left: Vec3; right: Vec3 }, riserBase: [Vec3, Vec3], brake: [number, number], fresh: boolean) {
@@ -202,13 +204,13 @@ export class CanopyState {
   }
   /** A canopy vertex in root space, the same steps as `shape` in canopy.wgsl without the ripples. */
   private point(v: number): Vec3 {
-    const o = (k: number, c: number) => (k ? this.shapes[k - 1][v * 3 + c] : 0), B = this.base;
-    const p: Vec3 = [0, 1, 2].map((c) => B[v * 3 + c] + lerp(o(this.a, c), o(this.b, c), this.t)) as Vec3;
-    const x = B[v * 3], z = B[v * 3 + 2], torn = this.torn * smoothstep(0.9, 2.6, x), nose = smoothstep(0.6, -1.3, z);
-    if (torn > 0.001) { const e = [x - 0.35 + o(8, 0), B[v * 3 + 1] - 0.25 + o(8, 1), z + 0.25 + o(8, 2)]; for (const c of [0, 1, 2]) p[c] = lerp(p[c], e[c], 0.62 * torn); }
+    const o = (k: number, c: number) => (k ? this.shapes[((k - 1) * this.total + v) * 4 + c] * (8 / 32767) : 0), B = this.base, at = v * VERTEX_WORDS;
+    const p: Vec3 = [0, 1, 2].map((c) => B[at + c] + lerp(o(this.a, c), o(this.b, c), this.t)) as Vec3;
+    const x = B[at], z = B[at + 2], torn = this.torn * smoothstep(0.9, 2.6, x), nose = smoothstep(0.6, -1.3, z);
+    if (torn > 0.001) { const e = [x - 0.35 + o(8, 0), B[at + 1] - 0.25 + o(8, 1), z + 0.25 + o(8, 2)]; for (const c of [0, 1, 2]) p[c] = lerp(p[c], e[c], 0.62 * torn); }
     p[1] -= this.limp * (0.55 * (1 - smoothstep(0, 3.2, Math.abs(x))) + 0.35 * nose);
     p[2] += this.limp * 0.45 * nose;
-    const b = lerp(this.brake[0], this.brake[1], smoothstep(-0.9, 0.9, B[v * 3])) * smoothstep(0.25, 1.9, B[v * 3 + 2]);
+    const b = lerp(this.brake[0], this.brake[1], smoothstep(-0.9, 0.9, B[at])) * smoothstep(0.25, 1.9, B[at + 2]);
     p[1] -= 0.62 * b * b;
     p[2] -= 0.16 * b * b;
     return this.place(p);
@@ -226,18 +228,4 @@ export class CanopyState {
 
   /** Where each three-ring sits in the bind pose, left then right. */
   get riserBase(): Vec3[] { return this.x.riserBase; }
-}
-
-/** Offsets of all shapes as snorm16 triplets with a range of 8 m, for the GPU. */
-export function packShapes(eng: Engine, glb: GLB): GPUBuffer {
-  const p = glb.meshes.find((m) => m.name === 'canopy')!.primitives[0], n = p.positions.length / 3, out = new Uint32Array(p.morphs.length * n * 2);
-  const q = (v: number) => Math.round(clamp(v / 8, -1, 1) * 32767) & 0xffff;
-  p.morphs.forEach((m, k) => {
-    const d = m.positions!;
-    for (let i = 0; i < n; i++) {
-      out[(k * n + i) * 2] = (q(d[i * 3]) | (q(d[i * 3 + 1]) << 16)) >>> 0;
-      out[(k * n + i) * 2 + 1] = q(d[i * 3 + 2]);
-    }
-  });
-  return eng.buffer('canopy shapes', out, GPUBufferUsage.STORAGE);
 }

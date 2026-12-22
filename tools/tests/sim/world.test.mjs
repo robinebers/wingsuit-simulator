@@ -1,6 +1,5 @@
 // World queries against brute force on the real terrain, plus synthetic trees, houses and cables. Also timing.
-import { loadWorld, SimWorld } from './load.mjs';
-import { createHit } from '../../../src/sim/world.ts';
+import { createHit, loadWorld, SimWorld } from './load.mjs';
 import { rng } from '../../../src/sim/math.ts';
 
 const r = rng(7);

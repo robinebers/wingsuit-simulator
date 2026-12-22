@@ -1,10 +1,11 @@
 /** Water and everything that floats in the air. See docs/assets/water.md. */
+import { loadPacked } from '../../engine/assets';
 import type { Engine, Module } from '../../engine/engine';
 import { saturate, smoothstep } from '../../engine/math';
 import { exposureTime, postInputs } from '../post/inputs';
 import { Air } from './air';
 import { Falls } from './falls';
-import { loadHydro } from './hydro';
+import { readHydro } from './hydro';
 import { Lakes } from './lakes';
 import { Streams } from './streams';
 
@@ -47,7 +48,7 @@ export default function createWater(): WaterModule {
       await Promise.all([falls.pipelines(), streams.pipelines(), lakes.pipelines(), air.pipelines()]);
     },
     async init(_eng, compiled) {
-      const hydro = await loadHydro();
+      const hydro = readHydro(await loadPacked('records', 'hydro.bin.gz', { shared: true }));
       streams.init(hydro.segments);
       lakes.init(hydro.lakes);
       await Promise.all([falls.init(hydro, compiled), air.init()]);

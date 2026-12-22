@@ -1,6 +1,6 @@
 import { installDebug, type DebugCamera } from './app/debug';
 import { Pace, type PaceOptions } from './app/pace';
-import { AssetProgress, compileLoaders, finer, warmUpWorkers } from './engine/assets';
+import { AssetProgress, compileLoaders, finer, forgetFiles, startLater, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -191,6 +191,7 @@ async function boot() {
       }
     }
     loading = false;
+    void all.then(() => { forgetFiles(); startLater(); });
     if (!still) void audio?.prepare();
 
     let frozen = false;

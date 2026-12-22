@@ -1,8 +1,13 @@
 {
  "about": "Trees. Format and shading model: docs/assets/trees.md. Made by tools/blender/trees.",
  "vertex": {
-  "file": "mesh.bin.gz",
-  "bytes": 39028224,
+  "files": [
+   "mesh_0.bin.gz",
+   "mesh_1.bin.gz",
+   "mesh_2.bin.gz",
+   "mesh_3.bin.gz",
+   "mesh_4.bin.gz"
+  ],
   "stride": 16,
   "trianglesPerLevel": [
    32768,

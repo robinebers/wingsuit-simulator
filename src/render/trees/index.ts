@@ -1,9 +1,7 @@
 /** Trees: real positions from laser data, culled and sorted into levels of detail on the GPU. See docs/assets/trees.md. */
 import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, type Engine, type FrameInfo, type Module } from '../../engine/engine';
-import { loadCliffField, standOnCliffs, TERRAIN_DRAWS_CLIFFS, type CliffField } from './cliffs';
+import type { Trees } from '../../engine/assets/packed/trees';
 import { loadManifest, loadTrees, type TreeData } from './data';
-import { yieldToMain } from '../../engine/assets/gpu';
-import { cleanSurvey } from './survey';
 
 /** Switch distances for a 25 m tree with the game's lens, metres; the last one is where trees end. */
 const LOD = [28, 66, 155, 11500];
@@ -22,8 +20,6 @@ const INSTANCE = 32;
 const OWN_SHADOW_TEXEL = 0.065;
 const SHADOW_LEVELS: [number, number][] = [[0.06, 2], [0.45, 3]];
 
-interface Prepared { survey: Uint8Array<ArrayBuffer>; feet: Float32Array<ArrayBuffer>; on: GPUTexture[] }
-
 export default function createTrees(): Module {
   let data: TreeData;
   let view: GPUBuffer, chunks: GPUBuffer, dispatch: GPUBuffer, dispatchArgs: GPUBuffer, args: GPUBuffer, instances: GPUBuffer;
@@ -34,10 +30,6 @@ export default function createTrees(): Module {
   let mesh: GPURenderPipeline[] = [];
   let impostor: GPURenderPipeline;
   let casters: GPURenderPipeline[] = [];
-  let placedOn: GPUTexture[] = [];
-  let walls: CliffField | null = null;
-  let prepared: Prepared | null = null;
-  let preparing: Promise<void> | null = null;
   /** Changed by tools/tests/trees/bench.mjs only. */
   const tune = { lod: [...LOD], thin: [...THIN], skip: [] as number[] };
   const firsts = CAPS.map((_, i) => CAPS.slice(0, i).reduce((a, b) => a + b, 0));
@@ -49,31 +41,12 @@ export default function createTrees(): Module {
   const vu = new Uint32Array(vb);
   const template = new Uint32Array(LISTS * 4);
 
-  const rasters = (eng: Engine) => [...eng.world.height, eng.world.color[0], eng.world.color[1]];
-  const same = (a: GPUTexture[], b: GPUTexture[]) => a.length === b.length && a.every((t, i) => t === b[i]);
-
-  /** CPU part of placing the trees: corrects the survey and finds ledges on the walls. In slices, so that the page stays alive. */
-  async function prepareSurvey(eng: Engine): Promise<Prepared> {
-    const on = rasters(eng);
-    const survey = data.raw.slice();
-    const feet = new Float32Array(data.count).fill(NaN);
-    const ground = (x: number, z: number) => eng.world.heightAt(x, z);
-    for (let i = 0; i < data.count; i += 60000) {
-      const n = Math.min(60000, data.count - i);
-      const part = survey.subarray(i * 12, (i + n) * 12);
-      cleanSurvey(part, n, ground);
-      if (walls) feet.set(standOnCliffs(part, n, walls, ground).feet, i);
-      await yieldToMain();
-    }
-    return { survey, feet, on };
-  }
-
-  /** GPU part, in several submits so that no single one blocks the GPU for long. */
-  function placeAll(eng: Engine, p: Prepared) {
+  /** Puts all trees on the ground, in several submits so that no single one blocks the GPU for long. */
+  function placeAll(eng: Engine, survey: Trees) {
     const S = GPUBufferUsage.STORAGE;
-    const raw = eng.buffer('tree survey', p.survey, S);
-    const lift = eng.buffer('tree feet on walls', p.feet, S);
-    const starts = eng.buffer('tree cell starts', data.starts, S);
+    const raw = eng.buffer('tree survey', survey.records, S);
+    const lift = eng.buffer('tree feet on walls', survey.feet, S);
+    const starts = eng.buffer('tree cell starts', survey.starts, S);
     const jobs: GPUBuffer[] = [];
     const slice = 4096;
     for (let first = 0; first < data.cellCount; first += slice) {
@@ -93,7 +66,6 @@ export default function createTrees(): Module {
       eng.queue.submit([enc.finish()]);
     }
     void eng.queue.onSubmittedWorkDone().then(() => [raw, lift, starts, ...jobs].forEach((b) => b.destroy()));
-    placedOn = p.on;
   }
 
   return {
@@ -155,9 +127,7 @@ export default function createTrees(): Module {
 
     async init(eng) {
       const { device } = eng;
-      const cliffs = new URLSearchParams(location.search).get('treecliffs');   // 1 or 0 overrides, for tests
-      [data, walls] = await Promise.all([loadTrees(eng), (cliffs ? cliffs === '1' : TERRAIN_DRAWS_CLIFFS) ? loadCliffField() : null]);
-      prepared = await prepareSurvey(eng);
+      data = await loadTrees(eng);
       const { trianglesPerLevel: tris } = data.manifest.vertex;
       const S = GPUBufferUsage.STORAGE;
       view = eng.buffer('trees view', 768, GPUBufferUsage.UNIFORM);
@@ -182,12 +152,9 @@ export default function createTrees(): Module {
     },
 
     prepare(eng, f: FrameInfo) {
-      if (prepared) {
-        placeAll(eng, prepared);
-        prepared = null;
-      } else if (!preparing && !same(rasters(eng), placedOn)) {
-        // Finer heights have arrived. The trees stay where they are until the new positions are ready.
-        preparing = prepareSurvey(eng).then((p) => { prepared = p; }, (e) => console.error('[trees] placing failed:', e)).finally(() => { preparing = null; });
+      if (data.survey) {
+        placeAll(eng, data.survey);
+        data.survey = null;
       }
       const { view: cam } = f;
       const cx = Math.floor(cam.pos[0] / 64);
@@ -196,8 +163,10 @@ export default function createTrees(): Module {
       vi.set([cx, cz], 464 / 4);
       vu.set([data.cellCount, CHUNKS], 472 / 4);
       vf.set([cam.pos[0] - cx * 64, cam.pos[1], cam.pos[2] - cz * 64, (2 * Math.tan(cam.fovY / 2)) / eng.renderSize[1] / 0.0011], 480 / 4);
-      vf.set(tune.lod, 496 / 4);
+      // A level that is still on its way is left out: the next coarser one is drawn up to the camera.
+      tune.lod.forEach((d, i) => { vf[496 / 4 + i] = data.levels[i] || i > 2 ? d : 1e-3; });
       vf.set(tune.thin, 512 / 4);
+      if (!data.levels[4]) vf[512 / 4 + 3] = -1e6;
       const tris = data.manifest.vertex.trianglesPerLevel;
       eng.cascades.forEach((c, i) => {
         vf.set(c.planes, (80 + i * 96) / 4);

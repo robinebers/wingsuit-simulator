@@ -1,3 +1,4 @@
+import { loadJSON, loadPacked } from '../../engine/assets';
 import type { Engine } from '../../engine/engine';
 import { LEVELS } from '../../engine/world';
 
@@ -39,8 +40,7 @@ export class CliffFloor {
   /** Where the floor lies on the L1 raster, a constant of the shaders. */
   static place(): Promise<Place | null> {
     return (this.manifest ??= (async () => {
-      const res = await fetch('/world/cliffs.json');
-      const sdf = res.ok && res.headers.get('content-type')?.includes('json') ? ((await res.json()) as Manifest).sdf : undefined;
+      const { sdf } = await loadJSON<Manifest>('cliffs.json');
       if (!sdf) return null;
       const l = LEVELS[1];
       const brick = sdf.stride * sdf.cell;
@@ -64,9 +64,7 @@ export class CliffFloor {
     try {
       if (!place) return none();
       const { x, y, w, h, sdf: m } = place;
-      const packed = await fetch(`/world/${m.file}`);
-      if (!packed.ok || !packed.body) return none();
-      const raw = await gunzip(await packed.arrayBuffer());
+      const raw = (await loadPacked('bricks', m.file, { shared: true })).buffer;
       const l = LEVELS[1];
       const cell = l.size / l.samples;
       const data = new Float32Array(w * h);
@@ -89,13 +87,6 @@ export class CliffFloor {
     const v = this.data[j * this.width + i];
     return v > NO_FLOOR ? v : null;
   }
-}
-
-/** The server may already have unpacked the file (Content-Encoding), so look at the bytes instead of trusting the name. */
-async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
-  const head = new Uint8Array(data, 0, 2);
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return data;
-  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 /** Climbs a column of the coarse distance field from below until rock ends and at least GAP metres of air follow. */

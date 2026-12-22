@@ -39,7 +39,7 @@ export class Air {
   async init() {
     const { eng } = this;
     this.ground = windGround(eng.world);
-    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin', import.meta.url).href)), GPUBufferUsage.STORAGE);
+    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin.gz', import.meta.url).href)), GPUBufferUsage.STORAGE);
     this.group = eng.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }, { binding: 1, resource: { buffer: ridges } }] });
   }
 

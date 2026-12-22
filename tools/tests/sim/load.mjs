@@ -6,10 +6,11 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../../..');
-const { SimWorld, buildPyramid } = await import('../../../src/sim/world.ts');
-const { parseTrees, parseBuildings } = await import('../../../src/sim/files.ts');
+const { SimWorld, buildPyramid, createHit } = await import('../../../src/sim/world.ts');
+const { parseBuildings } = await import('../../../src/sim/files.ts');
+const { unpack } = await import('../../../src/engine/assets/packed/index.ts');
 const { CliffField } = await import('../../../src/sim/cliffs.ts');
-export { SimWorld };
+export { SimWorld, CliffField, createHit };
 
 const shared = (T, n) => new T(new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT));
 const json = (f) => JSON.parse(readFileSync(join(ROOT, 'public/world', f), 'utf8'));
@@ -52,13 +53,18 @@ export function loadHeights() {
 }
 /** The obstacles exactly as the game reads them: 770,000 trees, 7,800 buildings, 9,400 capsules of rope and pylon. */
 export function loadObstacles(only) {
-  const out = {}, gz = (f) => new Uint8Array(gunzipSync(readFileSync(join(ROOT, 'public/world', f))));
+  const out = {}, file = (shape, f) => { const b = gunzipSync(readFileSync(join(ROOT, 'public/world', f))); return unpack(shape, new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).result; };
   const has = (f) => (!only || f.startsWith(only)) && existsSync(join(ROOT, 'public/world', f));
-  if (has('trees.json')) { const m = json('trees.json'); out.trees = parseTrees(gz(m.file), m); }
-  if (has('buildings.json')) { const m = json('buildings.json'); out.buildings = parseBuildings(gz(m.bin), m.sections.buildings); }
-  if (has('cliffs.json')) { const { sdf } = json('cliffs.json'); if (sdf) out.cliffs = new CliffField(gz(sdf.file), sdf); }
-  if (has('lines.json')) out.cables = Float32Array.from(json('lines.json').collision.data);
+  if (has('trees.bin.gz')) out.trees = file('trees', 'trees.bin.gz').solid;
+  if (has('buildings.bin.gz')) out.buildings = parseBuildings(file('houses', 'buildings.bin.gz').houses);
+  if (has('cliffs.json')) { const { sdf } = json('cliffs.json'); if (sdf) out.cliffs = new CliffField(file('bricks', sdf.file), sdf); }
+  if (has('lines.bin.gz')) { const { data, about } = file('records', 'lines.bin.gz'); out.cables = new Float32Array(data.buffer, about.at[1], (about.at[2] - about.at[1]) / 4); }
   return out;
 }
 /** Bare terrain, or the whole world with `true`. */
-export const loadWorld = (extra = {}) => new SimWorld({ heights: loadHeights(), ...(extra === true ? loadObstacles() : extra) });
+export function loadWorld(extra = {}) {
+  const w = new SimWorld({ heights: loadHeights(), ...(extra === true ? loadObstacles() : extra) }), t = w.trees;
+  // In the game the trees are measured when somebody comes near.
+  if (t) for (let i = 0; i < t.y.length; i++) if (Number.isNaN(t.y[i])) t.y[i] = w.ground(t.x[i], t.z[i]);
+  return w;
+}

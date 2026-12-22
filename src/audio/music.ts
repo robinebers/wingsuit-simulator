@@ -73,7 +73,12 @@ class Library {
     readonly manifest: Manifest,
   ) {}
 
-  fetch(file: string): Promise<ArrayBuffer> {
+  /** Downloads a chunk that is not needed yet. */
+  soon(k: number): void {
+    for (const f of this.manifest.chunks[k].files) this.fetch(f).catch(() => undefined);
+  }
+
+  private fetch(file: string): Promise<ArrayBuffer> {
     let p = this.packed.get(file);
     if (!p) {
       p = fetch(this.base + file).then((r) => {
@@ -389,7 +394,9 @@ class Player implements Music {
   /** Puts the next chunk in line some seconds before the current one ends. */
   private feedDeck(): void {
     const { next, lib, ctx } = this;
-    if (!next || next.at - ctx.currentTime > AHEAD) return;
+    if (!next) return;
+    lib.soon(next.chunk);
+    if (next.at - ctx.currentTime > AHEAD) return;
     const { chunks, loop, pad } = lib.manifest;
     const buffer = lib.ready(next.chunk);
     if (!buffer) {
@@ -627,18 +634,13 @@ class Player implements Music {
   }
 }
 
-/** Resolves when title, countdown and drop are ready to play. The rest loads behind it, in the order it is needed. */
+/** Resolves when the title is ready to play. Everything else loads shortly before its turn. */
 export async function createMusic(ctx: BaseAudioContext, out: AudioNode): Promise<Music> {
   const base = `${import.meta.env.BASE_URL}music/`;
   const response = await fetch(`${base}music.json`);
   if (!response.ok) throw new Error(`music.json: ${response.status}`);
   const lib = new Library(ctx, base, (await response.json()) as Manifest);
-  const { chunks, cues } = lib.manifest;
   const player = new Player(ctx, out, lib);
-  await Promise.all([lib.cue('title'), lib.cue('countdown'), lib.chunk(0)]);
-  void (async () => {
-    for (const c of ['crash', 'bloom', 'canopy', 'landed'] as const) await lib.fetch(cues[c].file);
-    for (const c of chunks) await Promise.all(c.files.map((f) => lib.fetch(f)));
-  })().catch((e) => console.warn('[music]', e));
+  await lib.cue('title');
   return player;
 }
