@@ -1,4 +1,5 @@
 import { installDebug, type DebugCamera } from './app/debug';
+import { Pace, type PaceOptions } from './app/pace';
 import { AssetProgress, compileLoaders, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
@@ -14,12 +15,15 @@ const moduleFiles = import.meta.glob('./render/*/index.ts') as Record<string, ()
 /** The first picture waits for these. The others join it when they are ready, which takes longer only when the browser compiles them for the first time. */
 const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 
-/** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. */
+/** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. A GPU that cannot keep up gets fewer pixels, see app/pace.ts. */
 const RENDER_PIXELS = 1728 * 1117;
+const LEAST_PIXELS = RENDER_PIXELS / 4;
 /** Parts of the loading bar: files of the world, modules, ground around the first camera. */
 const SHARES = [0.7, 0.2, 0.1];
 /** Longest time to build the ground around the first camera, ms. Whatever is missing then follows on the title screen. */
 const WARM_UP = 5000;
+/** Frames drawn before the loading screen goes: exposure settles, and the GPU time tells which resolution it can keep up with. */
+const HIDDEN = 16;
 
 /** Parts that may fail on their own without taking the game down. */
 const parts = {
@@ -94,11 +98,16 @@ async function boot() {
       ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
     ]);
 
+    let pace: Pace | undefined;
     const fit = () => {
       const dpr = Number(params.get('dpr') ?? devicePixelRatio);
       const [w, h] = [canvas.clientWidth * dpr, canvas.clientHeight * dpr];
       // Render about two megapixels whatever the display has. Temporal upscaling brings it to the full display resolution.
-      eng.resize(w, h, Number(params.get('scale') ?? clamp(Math.sqrt(RENDER_PIXELS / (w * h)), 0.4, 1)));
+      const full = Number(params.get('scale') ?? clamp(Math.sqrt(RENDER_PIXELS / (w * h)), 0.4, 1));
+      const range: PaceOptions = { full, least: params.has('scale') || params.get('pace') === 'off' ? full : Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
+      if (pace) pace.resize(range);
+      else pace = new Pace(range);
+      eng.resize(w, h, pace.scale);
     };
     fit();
     window.addEventListener('resize', fit);
@@ -128,7 +137,7 @@ async function boot() {
     }
     const debug = installDebug(state, canvas, sim ? null : { pos: [-2300, 1700, 3600], yaw: -8, pitch: -12 });
 
-    const tick = (dt: number, warm = false) => {
+    const tick = (dt: number, hidden = false, warm = false) => {
       weather.update(state, dt);
       if (sim) sim.update(dt);
       else {
@@ -139,8 +148,10 @@ async function boot() {
       debug.update(dt);
       eng.render(state, warm);
       if (warm) return;
-      ui?.update(state);
-      audio?.update(state);
+      if (!hidden) {
+        ui?.update(state);
+        audio?.update(state);
+      }
       state.camera.cut = false;
       state.events.length = 0;
     };
@@ -149,22 +160,28 @@ async function boot() {
     const warmUp = performance.now();
     let most = 1;
     do {
-      tick(1e-4, true);
+      tick(1e-4, true, true);
       await device.queue.onSubmittedWorkDone();
       most = Math.max(most, eng.pending);
       groundReady = 1 - eng.pending / most;
     } while (eng.pending && performance.now() - warmUp < WARM_UP);
+    for (let i = 0; i < HIDDEN; i++) {
+      tick(1 / 60, true);
+      if (i & 1) await device.queue.onSubmittedWorkDone();
+    }
     loading = false;
 
     let frozen = false;
-    let last = performance.now();
     let fps = 0;
     const loop = (now: number) => {
-      const dt = clamp((now - last) / 1000, 0.001, 0.1);
-      last = now;
-      fps = fps ? fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
-      if (!frozen) tick(dt);
       requestAnimationFrame(loop);
+      for (const ms of eng.profiler.frames.splice(0)) pace!.gpu(ms);
+      const dt = pace!.next(now);
+      if (!dt) return;
+      fps = fps ? fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
+      if (frozen) return;
+      if (pace!.scale !== eng.renderScale) eng.resize(...eng.displaySize, pace!.scale);
+      tick(dt);
     };
     requestAnimationFrame(loop);
     if (params.has('auto')) sim?.playAutopilot(params.get('auto')!);
