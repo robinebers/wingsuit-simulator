@@ -1,10 +1,12 @@
 import './ui.css';
 import type { ExitPoint } from '../game/exits';
 import type { GameState } from '../game/state';
-import { CONTROLS, CREDITS, HEAD, LABEL, NO_WEBGPU, PROMPT, SOUND, WEATHER } from './copy';
+import type { Device } from '../sim/input';
+import { CONTROLS, CREDITS, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WEATHER } from './copy';
 import { el, Figure, keyed, Line } from './dom';
 import { Section } from './section';
 import { speedUnit } from './speed-unit';
+import { button, command, screenGuard } from './touch';
 
 export { NO_WEBGPU };
 
@@ -28,6 +30,7 @@ export interface UI {
   setWeathers(list: readonly Weather[], index: number): void;
   /** Full screen message that stays. */
   showError(title: string, detail: string): void;
+  showUnsupported(reason: string): void;
   dispose(): void;
 }
 
@@ -66,6 +69,9 @@ function pilotOnTheRight(s: GameState): boolean {
 }
 
 export function createUI(root: HTMLElement): UI {
+  const mobile = matchMedia('(pointer: coarse)').matches;
+  let device: Device = mobile ? 'touch' : 'keyboard';
+  const guard = screenGuard();
   // ---------- elements ----------
   const name = el('name');
   const headPrompt = el('prompt');
@@ -94,16 +100,20 @@ export function createUI(root: HTMLElement): UI {
   const diedClosestStat = stat('closest', LABEL.closest, diedClosest, 'm');
   const diedStats = el('died', stat('fast', LABEL.speed, diedSpeed, speedLabel), stat('high', LABEL.flown, diedHeight, 'm'), diedClosestStat);
 
-  const previous = el('small');
-  const next = el('small');
+  const previous = button(() => command({ exit: -1 }));
+  const next = button(() => command({ exit: 1 }));
+  previous.className = next.className = 'small';
   const exitsEl = el('exits', previous, next);
 
   const weatherText = new Line();
   const weatherWord = document.createElement('b');
   weatherWord.append(weatherText.node);
-  const weatherEl = el('weather', el('small', el('', WEATHER), weatherWord, el('', '↑↓')));
+  const weatherArrow = el('');
+  const weatherButton = button(() => command({ weather: 1 }), el('', WEATHER), weatherWord, weatherArrow);
+  weatherButton.className = 'small';
+  const weatherEl = el('weather', weatherButton);
 
-  const controls = el('controls', ...CONTROLS.map((text) => el('small', ...keyed(text))));
+  const controls = el('controls');
   const credits = el('credits', el('small', CREDITS));
 
   const counts = [3, 2, 1].map((n) => {
@@ -114,7 +124,8 @@ export function createUI(root: HTMLElement): UI {
   });
   const count = el('count', ...counts);
 
-  const hint = el('hint', el('prompt', ...keyed(PROMPT.parachute)));
+  const hintText = el('prompt');
+  const hint = el('hint', hintText);
   const noteText = new Line();
   const note = el('note', el('prompt', noteText.node));
 
@@ -123,7 +134,23 @@ export function createUI(root: HTMLElement): UI {
   const loadingEl = el('loading', el('small', loadLabel.node));
   const veil = el('veil');
 
-  const stage = el('stage', veil, section.el, loadingEl, head, exitsEl, weatherEl, controls, credits, speed, height, landedStats, diedStats, count, hint, note);
+  const pause = el('pause', button(() => command({ pause: true }), TOUCH.pause));
+  let tucked = false;
+  const tuck = button(() => setTuck(!tucked), TOUCH.tuck);
+  function setTuck(on: boolean) {
+    if (tucked === on) return;
+    tucked = on;
+    tuck.textContent = tucked ? TOUCH.spread : TOUCH.tuck;
+    command({ tuck: tucked ? 1 : 0 });
+  }
+  const deploy = new Line();
+  const parachute = button(() => command({ start: true }), deploy.node);
+  const actions = el('actions', tuck, parachute);
+  const flare = el('flare', el('small', TOUCH.flare));
+  const camera = new Line();
+  const sound = new Line();
+  const options = el('options', button(() => command({ camera: true }), TOUCH.camera, camera.node), button(() => command({ mute: true }), sound.node), el('small', TOUCH.distance));
+  const stage = el('stage', veil, section.el, loadingEl, head, exitsEl, weatherEl, controls, credits, speed, height, landedStats, diedStats, count, hint, note, pause, actions, flare, options);
   const host = el('wsui', stage);
   for (const e of [speed, height]) e.setAttribute('aria-hidden', 'true');
   head.setAttribute('role', 'status');
@@ -134,6 +161,7 @@ export function createUI(root: HTMLElement): UI {
   let unit = 14;
   /** Pixels the height number can rise from the ground line to the top line. */
   let travel = 0;
+  let clearance = 0;
   let heightLeft = 0;
   let heightRight = 0;
   let cellWidth = 0;
@@ -143,9 +171,12 @@ export function createUI(root: HTMLElement): UI {
   const exitElevation = () => exits[exitIndex].y;
 
   function layout() {
+    const oldTravel = travel - clearance;
     width = stage.clientWidth;
-    unit = parseFloat(getComputedStyle(stage).getPropertyValue('--m')) || 14;
-    travel = height.offsetTop - head.offsetTop;
+    const style = getComputedStyle(stage);
+    unit = parseFloat(style.getPropertyValue('--m')) || 14;
+    clearance = parseFloat(style.getPropertyValue('--clearance')) || 0;
+    travel = height.offsetTop - count.offsetTop;
     heightLeft = height.offsetLeft;
     heightRight = heightLeft + height.offsetWidth;
     cellWidth = heightFig.el.offsetWidth / 4;
@@ -164,6 +195,13 @@ export function createUI(root: HTMLElement): UI {
     if (mode === 'loading') drawLoading();
     if (mode === 'error') section.draw(0);
     if (mode === 'title') placeHeight(0, travel);
+    if (oldTravel > 0 && (mode === 'flight' || mode === 'canopy')) {
+      const scale = (travel - clearance) / oldTravel;
+      lift *= scale;
+      liftVel *= scale;
+      liftEl.classList.remove('glide');
+      placeHeight(0, lift);
+    }
   }
 
   let hx = 0;
@@ -182,9 +220,17 @@ export function createUI(root: HTMLElement): UI {
   const ink = document.createElement('canvas').getContext('2d')!;
   /** The headline: text, weight and its measure in --m, 0 for the whole width. */
   let headline: [string, number, number] = ['', 700, 0];
-  function setHead(text: string, prompt: string, weight = 700, measure = 45.4) {
+  type Prompt = 'title' | 'paused' | 'landed' | 'died';
+  function promptFor(key: Prompt) {
+    if (device !== 'touch') return keyed((device === 'gamepad' ? PAD_PROMPT : PROMPT)[key]);
+    if (key === 'title') return [button(() => command({ start: true }), TOUCH.title)];
+    const again = button(() => command({ restart: true }), key === 'paused' ? TOUCH.restart : TOUCH[key]);
+    const change = button(() => command({ title: true }), TOUCH.change);
+    return key === 'paused' ? [button(() => command({ resume: true }), TOUCH.paused), again, change] : [again, change];
+  }
+  function setHead(text: string, prompt: Prompt, weight = 700, measure = 45.4) {
     headline = [text, weight, measure];
-    headPrompt.replaceChildren(...keyed(prompt));
+    headPrompt.replaceChildren(...promptFor(prompt));
     fitHead();
   }
   /** Fits the headline to its measure by choosing the width of the letters, not their size. */
@@ -233,8 +279,14 @@ export function createUI(root: HTMLElement): UI {
   function show() {
     stage.dataset.mode = mode;
     stage.toggleAttribute('data-paused', paused);
-    // While paused there is the headline and nothing else.
     for (const [e, modes] of parts) e.classList.toggle('on', paused ? e === head : modes.includes(mode));
+    const flying = !paused && (mode === 'countdown' || mode === 'flight' || mode === 'canopy');
+    const touch = device === 'touch';
+    pause.classList.toggle('on', touch && flying);
+    options.classList.toggle('on', touch && paused);
+    if (!touch || !flying || mode !== 'flight') setActions(false);
+    flare.classList.toggle('on', touch && flying && mode === 'canopy');
+    guard.set((mobile || touch) && flying);
     const dark = mode === 'loading' || mode === 'error' || mode === 'black' ? 1 : mode === 'died' ? 0.55 : paused ? 0.5 : 0;
     if (dark) veil.style.setProperty('--dark', String(dark));
     veil.classList.toggle('on', dark > 0);
@@ -245,7 +297,7 @@ export function createUI(root: HTMLElement): UI {
     const from = mode;
     mode = next;
     if (next === 'title') {
-      setHead(exits[exitIndex].name, PROMPT.title);
+      setHead(exits[exitIndex].name, 'title');
       heightShown = exitElevation();
       heightFig.set(Math.round(heightShown));
       placeHeight(0, travel);
@@ -325,7 +377,7 @@ export function createUI(root: HTMLElement): UI {
   function flight(s: GameState, dt: number): boolean {
     const h = Math.max(0, s.agl);
     // The number floats at the pilot's height: a critically damped spring, more sensitive close to the ground.
-    const goal = still.matches ? 0 : travel * Math.sqrt(clamp01(h / HEIGHT_FULL));
+    const goal = still.matches ? 0 : (travel - clearance) * Math.sqrt(clamp01(h / HEIGHT_FULL));
     const w = 5;
     liftVel += ((goal - lift) * w * w - 2 * w * liftVel) * dt;
     lift = Math.max(0, lift + liftVel * dt);
@@ -360,6 +412,12 @@ export function createUI(root: HTMLElement): UI {
   // ---------- parachute hint ----------
   let hintOn = false;
   let hintUntil = 0;
+  let actionsOn = false;
+  function setActions(on: boolean) {
+    if (actionsOn === on) return;
+    actions.classList.toggle('on', (actionsOn = on));
+    if (!on) setTuck(false);
+  }
   /** Who has opened the parachute once needs no hint any more. */
   let learned = false;
   function setHint(on: boolean) {
@@ -367,6 +425,11 @@ export function createUI(root: HTMLElement): UI {
   }
   function parachuteHint(s: GameState) {
     if (s.phase === 'deploy') learned = true;
+    if (device === 'touch') {
+      setActions(!s.paused && (s.phase === 'flight' || (s.phase === 'exit' && s.phaseTime > 1.5)));
+      deploy.set(s.hint === 'deploy' ? TOUCH.deploy : TOUCH.parachute);
+      return;
+    }
     const want = s.hint === 'deploy' && !learned;
     if (want && !hintOn) hintUntil = s.time + HINT_MIN;
     setHint(want || (s.time < hintUntil && !learned));
@@ -389,7 +452,7 @@ export function createUI(root: HTMLElement): UI {
     closest.set(c >= 250 ? '–' : metres(c));
     closestUnit.set(c >= 250 ? '' : 'm');
     distance.set((t.distance / 1000).toFixed(1));
-    setHead(HEAD.landed, PROMPT.landed);
+    setHead(HEAD.landed, 'landed');
   }
 
   function fillDied({ stats: t }: GameState) {
@@ -398,7 +461,7 @@ export function createUI(root: HTMLElement): UI {
     // The impact drives the raw minimum to zero; what counts is the closest pass before it, if there was one.
     diedClosestStat.hidden = closestPass === Infinity;
     if (closestPass < Infinity) diedClosest.set(metres(closestPass));
-    setHead(HEAD.died, PROMPT.died, 430, 0);
+    setHead(HEAD.died, 'died', 430, 0);
   }
   let breathed = false;
   function afterABreath(on: boolean) {
@@ -413,6 +476,7 @@ export function createUI(root: HTMLElement): UI {
   let noteTimer = 0;
   function setMuted(next: boolean) {
     muted = next;
+    if (device === 'touch' && paused) return;
     noteText.set(muted ? SOUND.off : SOUND.on);
     note.classList.add('on');
     clearTimeout(noteTimer);
@@ -428,7 +492,7 @@ export function createUI(root: HTMLElement): UI {
     previous.replaceChildren(...(list.length > 1 ? [el('', '←'), neighbour(-1).name] : []));
     next.replaceChildren(...(list.length > 1 ? [neighbour(1).name, el('', '→')] : []));
     if (mode === 'title' && name.textContent !== list[exitIndex].name) {
-      setHead(list[exitIndex].name, PROMPT.title);
+      setHead(list[exitIndex].name, 'title');
       swap(name);
       swap(exitsEl);
     }
@@ -448,7 +512,15 @@ export function createUI(root: HTMLElement): UI {
     note.classList.remove('on');
     show();
     layout();
-    setHead(title, detail, 700, 0);
+    headline = [title, 700, 0];
+    headPrompt.replaceChildren(...keyed(detail));
+    fitHead();
+  }
+
+  function showUnsupported(reason: string) {
+    if (!mobile) return showError(NO_WEBGPU.title, NO_WEBGPU.detail);
+    const missing = reason.split('lacks: ')[1];
+    showError(NO_MOBILE_GPU.title, missing ? `${NO_MOBILE_GPU.features} ${missing}` : NO_MOBILE_GPU.browser);
   }
 
   function update(s: GameState) {
@@ -479,7 +551,7 @@ export function createUI(root: HTMLElement): UI {
         speedAt = heightAt = 0;
         speedShown = heightShown = -100;
         digits = 0;
-        lift = still.matches ? 0 : travel * Math.sqrt(clamp01(Math.max(0, s.agl) / HEIGHT_FULL));
+        lift = still.matches ? 0 : (travel - clearance) * Math.sqrt(clamp01(Math.max(0, s.agl) / HEIGHT_FULL));
         liftVel = 0;
         // Everything is in place on the very first frame; gliding starts with the next one.
         liftAt = s.time + LIFT_EVERY;
@@ -522,8 +594,12 @@ export function createUI(root: HTMLElement): UI {
     const pause = s.paused && (mode === 'flight' || mode === 'canopy' || mode === 'countdown');
     if (pause !== paused) {
       paused = pause;
-      if (paused) setHead(HEAD.paused, PROMPT.paused);
+      if (paused) setHead(HEAD.paused, 'paused');
       show();
+    }
+    if (paused && device === 'touch') {
+      camera.set(TOUCH.cameras[s.camera.mode]);
+      sound.set(muted ? SOUND.off : SOUND.on);
     }
   }
 
@@ -531,13 +607,35 @@ export function createUI(root: HTMLElement): UI {
     layout();
     fitHead();
   };
+  const setDevice = () => {
+    host.classList.toggle('glass', mobile || device === 'touch');
+    stage.dataset.device = device;
+    const help = device === 'touch' ? TOUCH_CONTROLS : device === 'gamepad' ? PAD_CONTROLS : CONTROLS;
+    weatherArrow.textContent = device === 'touch' ? '→' : '↑↓';
+    controls.replaceChildren(...help.map((text) => el('small', ...keyed(text))));
+    hintText.replaceChildren(...keyed((device === 'gamepad' ? PAD_PROMPT : PROMPT).parachute));
+    setHint(false);
+    if (paused) headPrompt.replaceChildren(...promptFor('paused'));
+    else if (mode === 'title' || mode === 'died' || mode === 'landed') headPrompt.replaceChildren(...promptFor(mode));
+    for (const b of [previous, next, weatherButton]) b.disabled = device !== 'touch';
+    show();
+  };
+  const deviceChanged = (e: Event) => {
+    const next = (e as CustomEvent<Device>).detail;
+    if (device === next) return;
+    device = next;
+    setDevice();
+    refit();
+  };
+  window.addEventListener('wing-device', deviceChanged);
   const observer = new ResizeObserver(refit);
   observer.observe(host);
+  if (mobile) observer.observe(count);
   setWeathers([], 0);
+  setDevice();
   layout();
-  show();
   startLoading();
-  if (!('gpu' in navigator)) showError(NO_WEBGPU.title, NO_WEBGPU.detail);
+  if (!('gpu' in navigator)) showUnsupported('');
   void document.fonts.load('700 40px "Special Gothic UI"').then(refit);
 
   return {
@@ -549,10 +647,13 @@ export function createUI(root: HTMLElement): UI {
     setExits,
     setWeathers,
     showError,
+    showUnsupported,
     dispose() {
       cancelAnimationFrame(raf);
       clearTimeout(noteTimer);
       observer.disconnect();
+      guard.dispose();
+      window.removeEventListener('wing-device', deviceChanged);
       host.remove();
     },
   };
