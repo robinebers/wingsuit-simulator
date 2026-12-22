@@ -24,7 +24,7 @@ export interface Tune {
   debug?: string;
 }
 
-export default function createLighting(): Module & { readonly pending: number } {
+export default function createLighting(): Module {
   const params = new URLSearchParams(location.search);
   let shadows: TerrainShadows;
   let ground: GroundLight;
@@ -62,9 +62,9 @@ export default function createLighting(): Module & { readonly pending: number } 
   return {
     name: 'lighting',
     get pending() {
-      return shadows && ground ? shadows.pending + ground.pending : 1;
+      return shadows.pending + ground.pending;
     },
-    async init(eng) {
+    async pipelines(eng) {
       const d = eng.device;
       const { frame, light } = eng.layouts;
       const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
@@ -77,19 +77,24 @@ export default function createLighting(): Module & { readonly pending: number } 
 
       shadows = new TerrainShadows(eng);
       ground = new GroundLight(eng);
-      fit = new CascadeFit(eng, tune);
-      const floor = (fit.floor = await CliffFloor.load(eng));
-      tune.debug = params.get('debug') ?? '';
       [prep, gtao, resolve] = await Promise.all([
         pipe('ao prep', 'ao', { PREP: true }, frame, prepLayout),
         pipe('gtao', 'ao', { GTAO: true }, frame, gtaoLayout),
         pipe('resolve', 'resolve', { DEBUG: params.has('debug') }, frame, light, resolveLayout),
-        shadows.init(floor),
-        ground.init(floor),
+        shadows.pipelines(),
+        ground.pipelines(),
       ]);
+    },
+
+    async init(eng, compiled) {
+      fit = new CascadeFit(eng, tune);
+      const floor = (fit.floor = await CliffFloor.load(eng));
+      tune.debug = params.get('debug') ?? '';
+      shadows.init(floor);
+      ground.init(floor);
       if (params.has('lighttest')) {
         testObjects = (await import('./testObjects')).default();
-        await testObjects.init?.(eng);
+        await testObjects.init?.(eng, compiled);
       }
     },
 
@@ -121,7 +126,7 @@ export default function createLighting(): Module & { readonly pending: number } 
       const before = shadows.sun;
       shadows.encode(f, sunDirection(f.state.sunAzimuth, f.state.sunElevation));
       if (before !== shadows.sun && (!before || Math.hypot(...before.map((v, i) => v - shadows.sun![i])) > 0.02)) ground.refresh();
-      ground.encode(f, tune.bounce, (f as FrameInfo & { warm?: boolean }).warm);
+      ground.encode(f, tune.bounce, f.warm);
     },
 
     shadow: (eng, f, pass, cascade) => testObjects?.shadow?.(eng, f, pass, cascade),

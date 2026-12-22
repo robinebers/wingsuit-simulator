@@ -87,6 +87,11 @@ async function pipelines(device: GPUDevice, mode: Mode) {
   return { first, next };
 }
 
+/** The pipelines of loadLayerArray and of loadTexture with a `compress` format. */
+export const texturePipelines = (device: GPUDevice) => Promise.all([
+  pipelines(device, 'plain'), pipelines(device, 'srgb'), pipelines(device, 'normals'), BlockEncoder.create(device, 'bc7'), BlockEncoder.create(device, 'bc7-normals'),
+]);
+
 /**
  * - `detail-height`: colour detail in rgb and height in alpha.
  * - `normal-rough-ao`: tangent space normal x and y in red and green (0.5 is zero, z is positive and not stored),

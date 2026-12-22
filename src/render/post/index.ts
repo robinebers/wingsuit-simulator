@@ -171,6 +171,9 @@ export default function createPost(): PostModule {
     if (want === '1' || (want !== '0' && matchMedia('(dynamic-range: high)').matches)) return 'hdr';
     return matchMedia('(color-gamut: p3)').matches ? 'p3' : 'sdr';
   }
+  /** Only for the present kind of display. */
+  const finalPass = (eng: Engine) =>
+    rasterPass(eng, 'final', 'render/post/final.wgsl', ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'], pickOutput() === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
   function configure(eng: Engine) {
     output = pickOutput();
     if (output === 'hdr') {
@@ -315,36 +318,8 @@ export default function createPost(): PostModule {
       };
     },
 
-    async init(eng) {
-      const d = eng.device;
-      empty = d.createBindGroupLayout({ entries: [] });
-      configure(eng);
-      // Only the pipeline for the present kind of display is made; the picture keeps its old one until another is ready.
-      const final = () => rasterPass(eng, 'final', 'render/post/final.wgsl', finalSlots, pickOutput() === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
-      const reconfigure = async () => {
-        if (pickOutput() === output) return;
-        await final();
-        configure(eng);
-      };
-      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
-      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
-
-      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
-      const start = new Float32Array(EXPOSURE_BYTES / 4);
-      start[0] = start[1] = 0.05;
-      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
-      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
-      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
-      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
-      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
-
-      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
-      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
-        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
-        worker.terminate();
-      };
-
+    async pipelines(eng) {
+      empty = eng.device.createBindGroupLayout({ entries: [] });
       const out: Slot = 'out:rgba16float';
       const defs = { FINE, WIDE, PASSING };
       const add: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
@@ -353,7 +328,6 @@ export default function createPost(): PostModule {
       const tileSlots: Slot[] = ['uniform', 'raw', 'write', 'write', 'write', 'write'];
       const blurSlots: Slot[] = ['uniform', 'tex', 'raw', 'read', 'read', out];
       const quadSlots: Slot[] = ['uniform', 'read', 'tex', 'tex'];
-      const finalSlots: Slot[] = ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'];
       const tile = (entry: string) => Compute.create(eng, 'blur tiles', 'render/post/blur_tiles.wgsl', tileSlots, { entry });
       const blur = (label: string, entry: string) => Compute.create(eng, label, 'render/post/blur.wgsl', blurSlots, { entry, defines: defs });
       const bloom = (entry: string) => Compute.create(eng, 'bloom', 'render/post/bloom.wgsl', ['uniform', 'tex', 'tex', out], { entry });
@@ -385,10 +359,38 @@ export default function createPost(): PostModule {
         rasterPass(eng, 'quads', 'render/post/glare.wgsl', quadSlots, 'rgba16float', { vs: 'vsQuad', fs: 'fsQuad', blend: add, strip: true }),
         rasterPass(eng, 'fog', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { fs: 'fog' }),
         rasterPass(eng, 'drops', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { vs: 'vsDrop', fs: 'fsDrop', blend: over, strip: true }),
-        final(),
+        finalPass(eng),
         debugMode ? rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()) : null,
       ]).then(([tiles]) => tiles);
       tileSteps = { gather, scatter, reset, classify };
+    },
+
+    async init(eng) {
+      configure(eng);
+      // The picture keeps its old format until the pipeline for another is ready.
+      const reconfigure = async () => {
+        if (pickOutput() === output) return;
+        await finalPass(eng);
+        configure(eng);
+      };
+      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
+      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
+
+      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
+      const start = new Float32Array(EXPOSURE_BYTES / 4);
+      start[0] = start[1] = 0.05;
+      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
+      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
+      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
+      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
+      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
+
+      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
+      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
+        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
+        worker.terminate();
+      };
       const objects = query.get('posttest');
       if (objects) test = await createTestScene(eng, objects.split(','));
     },

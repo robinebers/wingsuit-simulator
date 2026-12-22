@@ -23,9 +23,9 @@ const U_BYTES = 16 * 9;
 /** Lowest value (1st percentile) and width (to the 99th) of the raw noise channels, measured with tools/tests/sky/noise.mjs. */
 const NOISE_RANGE = { SG: 0.443, WG: 0.502, SB: 0.439, WB: 0.506, SA: 0.318, WA: 0.666, DR: 0.443, VR: 0.475, DG: 0.408, VG: 0.517, DB: 0.463, VB: 0.462 };
 
-export default function createSky(): Module & { readonly pending: number; readonly debug: Record<string, unknown>; readonly skip: Set<string> } {
+export default function createSky(): Module & { readonly debug: Record<string, unknown>; readonly skip: Set<string> } {
   const skip = new Set<string>();
-  let k: Record<'trans' | 'multi' | 'skyview' | 'feat' | 'env' | 'shape' | 'mips' | 'occupy' | 'gap' | 'light' | 'shadow' | 'air' | 'dirs' | 'sum' | 'trace' | 'composite' | 'camera' | 'tiles' | 'shadowMean', Kernel>;
+  let k: Record<'trans' | 'multi' | 'skyview' | 'feat' | 'env' | 'shape' | 'mips' | 'occupy' | 'gap' | 'light' | 'shadow' | 'air' | 'dirs' | 'sum' | 'trace' | 'composite' | 'camera' | 'tiles' | 'shadowMean' | 'shapeNoise' | 'detailNoise' | 'noiseMip' | 'cirrus' | 'cirrusMip', Kernel>;
   let uniform: GPUBuffer;
   const u = new Float32Array(U_BYTES / 4);
   const ui = new Uint32Array(u.buffer);
@@ -113,12 +113,9 @@ export default function createSky(): Module & { readonly pending: number; readon
   };
 
   /** Tiling noise and its mips, once. */
-  const bakeNoise = async (eng: Engine) => {
+  const bakeNoise = (eng: Engine) => {
     const enc = eng.device.createCommandEncoder({ label: 'sky noise' });
-    const [ks, kd, km, kc, kcm] = await Promise.all([
-      Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }),
-      Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }), Kernel.create(eng, 'render/sky/cirrus.wgsl'), Kernel.create(eng, 'render/sky/cirrus.wgsl', { MIP: true }),
-    ]);
+    const { shapeNoise: ks, detailNoise: kd, noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
     const pass = enc.beginComputePass({ label: 'sky noise' });
     ks.run(pass, [128, 128, 128], ks.group({ dst: view(shapeNoise, 0) }), undefined, [4, 4, 4]);
     kd.run(pass, [128, 128, 128], kd.group({ dst: view(detailNoise, 0) }), undefined, [4, 4, 4]);
@@ -193,23 +190,27 @@ export default function createSky(): Module & { readonly pending: number; readon
     /** For the test bench. */
     get debug() { return { shapeNoise, detailNoise, env, feat, volA, volB, meanVol, gap, shadow, trans, multi, skyview, air, skyFix, traceColor, traceDist, hist, sh, cirrus, camBuf, front, inCloud, block, uniform, cloudGroup: cloudGroup[front], cloudLayout: k.trace.layouts[1] }; },
 
-    async init(eng) {
+    async pipelines(eng) {
       const NV = { NX, NZ, NO_LIGHT_VOLUME: true };
       const vol = 'render/sky/volume.wgsl', luts = 'render/sky/luts.wgsl';
       const make = async <T extends Record<string, Promise<Kernel>>>(o: T) =>
         Object.fromEntries(await Promise.all(Object.entries(o).map(async ([n, p]) => [n, await p]))) as { [K in keyof T]: Kernel };
-      [k] = await Promise.all([
-        make({
-          trans: Kernel.create(eng, luts, { TRANSMITTANCE: true }), multi: Kernel.create(eng, luts, { MULTI: true }), skyview: Kernel.create(eng, luts, { SKYVIEW: true }),
-          feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
-          shape: Kernel.create(eng, vol, { ...NV, SHAPE: true }), mips: Kernel.create(eng, vol, { ...NV, MIPS: true }), occupy: Kernel.create(eng, vol, { ...NV, OCCUPY: true }),
-          gap: Kernel.create(eng, vol, { ...NV, GAP: true }),
-          light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl'),
-          dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
-          trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
-        }),
-        makeStatic(eng).then(() => bakeNoise(eng)),
-      ]);
+      k = await make({
+        trans: Kernel.create(eng, luts, { TRANSMITTANCE: true }), multi: Kernel.create(eng, luts, { MULTI: true }), skyview: Kernel.create(eng, luts, { SKYVIEW: true }),
+        feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
+        shape: Kernel.create(eng, vol, { ...NV, SHAPE: true }), mips: Kernel.create(eng, vol, { ...NV, MIPS: true }), occupy: Kernel.create(eng, vol, { ...NV, OCCUPY: true }),
+        gap: Kernel.create(eng, vol, { ...NV, GAP: true }),
+        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl'),
+        dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
+        trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
+        shapeNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), detailNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }), noiseMip: Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }),
+        cirrus: Kernel.create(eng, 'render/sky/cirrus.wgsl'), cirrusMip: Kernel.create(eng, 'render/sky/cirrus.wgsl', { MIP: true }),
+      });
+    },
+
+    async init(eng, compiled) {
+      await Promise.all([makeStatic(eng), compiled]);
+      bakeNoise(eng);
       makeGroups();
 
       eng.setShared('transmittanceLut', view(trans));

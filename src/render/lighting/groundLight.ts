@@ -1,5 +1,5 @@
 import type { Engine, FrameInfo } from '../../engine/engine';
-import type { CliffFloor } from './cliffFloor';
+import { cliffDefines, type CliffFloor } from './cliffFloor';
 import { Slots, store, tex } from './slots';
 
 /** Heights for the horizon map: L1 at 4 m and L2 at 32 m. Only their coarser half stays, at 16 and 64 m, for the bounce light. */
@@ -56,10 +56,9 @@ export class GroundLight {
     this.pyr = PYR.map((n, i) => pyramid(eng, `height pyramid L${i + 1}`, n));
   }
 
-  async init(floor: CliffFloor) {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    this.floor = floor;
     const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
     this.layouts = {
       base: L(Slots.layout, store(1, 'r32float'), tex(2, 'unfilterable-float')),
@@ -69,8 +68,9 @@ export class GroundLight {
       atlasMip: L(store(0, 'rgba16float'), tex(1)),
     };
     const { frame, light } = eng.layouts;
+    const defines = await cliffDefines();
     const pipe = (label: string, file: string, define: string, ...groups: GPUBindGroupLayout[]) =>
-      d.createComputePipelineAsync({ label, layout: eng.pipelineLayout(...groups), compute: { module: eng.shader(`render/lighting/${file}.wgsl`, { [define]: true, CLIFF_X: floor.x, CLIFF_Y: floor.y }) } });
+      d.createComputePipelineAsync({ label, layout: eng.pipelineLayout(...groups), compute: { module: eng.shader(`render/lighting/${file}.wgsl`, { [define]: true, ...defines }) } });
     const [base, mip, horizon, outgoing, gather, atlasMip] = await Promise.all([
       pipe('height pyramid base', 'horizon', 'BASE', frame, this.layouts.base),
       pipe('height pyramid mip', 'horizon', 'MIP', frame, this.layouts.mip),
@@ -80,6 +80,12 @@ export class GroundLight {
       pipe('bounce mip', 'bounce', 'MIP', this.layouts.atlasMip),
     ]);
     this.pipes = { base, mip, horizon, outgoing, gather, atlasMip };
+  }
+
+  init(floor: CliffFloor) {
+    const { eng } = this;
+    const d = eng.device;
+    this.floor = floor;
     this.work = d.createBindGroup({
       layout: this.layouts.work,
       entries: [

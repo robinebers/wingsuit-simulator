@@ -25,15 +25,20 @@ export class Contrails {
   private visible = false;
   private readonly inView = [false, false];
 
-  async init(eng: Engine): Promise<void> {
-    const d = eng.device;
+  private layout!: GPUBindGroupLayout;
+
+  init(eng: Engine): void {
     this.buf = eng.buffer('life contrails', this.data.byteLength, GPUBufferUsage.UNIFORM);
-    const layout = d.createBindGroupLayout({ label: 'life contrails', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] });
-    this.bind = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.buf } }] });
+    this.bind = eng.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.buf } }] });
+  }
+
+  async pipelines(eng: Engine): Promise<void> {
+    const d = eng.device;
+    this.layout = d.createBindGroupLayout({ label: 'life contrails', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] });
     const module = eng.shader('render/life/contrail.wgsl');
     const add: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one' };
     this.pipeline = await d.createRenderPipelineAsync({
-      label: 'life contrails', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, layout), vertex: { module, entryPoint: 'vs' },
+      label: 'life contrails', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.layout), vertex: { module, entryPoint: 'vs' },
       fragment: { module, entryPoint: 'fs', targets: [{ format: HDR_FORMAT, blend: { color: add, alpha: add } }] }, primitive: { topology: 'triangle-list' }, depthStencil: TRANSPARENT_DEPTH,
     });
   }
