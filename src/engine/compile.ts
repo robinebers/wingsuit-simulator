@@ -26,12 +26,13 @@ export class Compiler {
   private slim?: Slim;
   private compute: GPUDevice['createComputePipelineAsync'];
   private render: GPUDevice['createRenderPipelineAsync'];
+  private module: GPUDevice['createShaderModule'];
 
   /** `wanted` is what the device was requested with, `safari` whether the browser needs workers and small layouts. */
   constructor(device: GPUDevice, private wanted: GPUDeviceDescriptor, private safari: boolean, private workers = WORKERS) {
     this.compute = device.createComputePipelineAsync.bind(device);
     this.render = device.createRenderPipelineAsync.bind(device);
-    const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = device.createShaderModule.bind(device);
+    const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = (this.module = device.createShaderModule.bind(device));
     const keep = <K extends object, V>(map: WeakMap<K, V>, key: K, value: V) => (map.set(key, value), key);
     Object.assign(device, {
       createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => keep(this.sources.entries, layout(d), [...d.entries]),
@@ -98,8 +99,23 @@ export class Compiler {
   /** Builds it in a worker, then here. If the worker cannot, it is simply built here. */
   private async ahead(lane: Lane, r: Request) {
     await lane.build(this.recipe(r.desc));
+    r.desc = this.anew(r.desc);
     void this.create(r);
     this.next();
+  }
+
+  /**
+   * The same pipeline from modules of its own, as the worker had them. The engine writes the second entry point that it takes from a module
+   * a little differently from the first, and the shader cache would not know it.
+   */
+  private anew(desc: Descriptor): Descriptor {
+    const modules = new Map<GPUShaderModule, GPUShaderModule>();
+    const pipeline: Record<string, unknown> = { ...desc };
+    for (const [name, s] of stagesOf(desc)) {
+      if (!modules.has(s.module)) modules.set(s.module, this.module({ label: s.module.label, code: this.sources.code.get(s.module)! }));
+      pipeline[name] = { ...s, module: modules.get(s.module) };
+    }
+    return pipeline as unknown as Descriptor;
   }
 
   private recipe(desc: Descriptor): Recipe {
