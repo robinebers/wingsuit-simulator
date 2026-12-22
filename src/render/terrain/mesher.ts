@@ -33,7 +33,10 @@ const LISTS = 8;
 /** ?readback=<ms> delays every readback, to see what a busy GPU does. */
 const QUERY = new URLSearchParams(location.search);
 const DELAY = Number(QUERY.get('readback') ?? 0);
-/** ?pool=<factor> shrinks the memory, to see what happens when it runs out. The most detailed places need 5 million vertices. */
+/**
+ * ?pool=<factor> shrinks the memory, to see what happens when it runs out. The most detailed places need 5 million vertices. Small
+ * pictures need far less, so the pools start at half the size and grow once if that gets full.
+ */
 const CAPACITY = 6e6 * Number(QUERY.get('pool') ?? 1);
 /** Bind group 1: which of the two dispatch buffers a pass may append to, and whether it works on the parents. */
 const enum Lists { First, Second, FirstParents }
@@ -54,7 +57,7 @@ const PASSES: [string, Lists, number | ((n: number) => [number, number])][] = [
 class Pool {
   private free: { at: number; size: number }[];
   used = 0;
-  constructor(readonly size: number) {
+  constructor(public size: number) {
     this.free = [{ at: 0, size }];
   }
   alloc(size: number): number {
@@ -90,6 +93,12 @@ class Pool {
     } else this.free.splice(lo, 0, { at, size });
     this.used -= size;
   }
+  /** Doubles the size. */
+  grow() {
+    this.used += this.size;
+    this.release(this.size, this.size);
+    this.size *= 2;
+  }
 }
 
 export interface MesherPipelines { layout: GPUBindGroupLayout; listLayout: GPUBindGroupLayout; pipelines: Map<string, GPUComputePipeline> }
@@ -106,14 +115,14 @@ export async function mesherPipelines(eng: Engine, ground: GPUBindGroupLayout, f
 }
 
 export class Mesher {
-  readonly vertexBuffer: GPUBuffer;
-  readonly indexBuffer: GPUBuffer;
+  vertexBuffer!: GPUBuffer;
+  indexBuffer!: GPUBuffer;
   readonly slotVertices: GPUBuffer;
   readonly slotIndices: GPUBuffer;
   /** Draw arguments and counters of every slot. */
   readonly slotArguments: GPUBuffer;
-  readonly vertices = new Pool(Math.round(CAPACITY));
-  readonly quads = new Pool(Math.round(CAPACITY * 0.93));
+  readonly vertices = new Pool(Math.round(CAPACITY / 2));
+  readonly quads = new Pool(Math.round(CAPACITY * 0.93 / 2));
   /** Largest mesh so far, to see how close the slot limits are. */
   largest = [0, 0];
 
@@ -133,6 +142,9 @@ export class Mesher {
   /** Sizes known, waiting for room in the pools. */
   private sized: Chunk[] = [];
   private copies: { chunk: Chunk; slot: number }[] = [];
+  private grown = false;
+  /** The small pools, until the frame that copies out of them has been submitted. */
+  private outgrown: GPUBuffer[] = [];
   /** GPU milliseconds and chunks of the last passes, older ones count less. Starts with a slow GPU. */
   private spent = 4;
   private made = 10;
@@ -145,8 +157,7 @@ export class Mesher {
     const { device } = eng;
     const { STORAGE, COPY_SRC, COPY_DST, VERTEX, INDEX, INDIRECT } = GPUBufferUsage;
     const make = (label: string, size: number, usage: GPUBufferUsageFlags = STORAGE) => device.createBuffer({ label: `terrain ${label}`, size, usage });
-    this.vertexBuffer = make('vertices', this.vertices.size * VERTEX_BYTES, VERTEX | COPY_DST | COPY_SRC);
-    this.indexBuffer = make('indices', this.quads.size * QUAD_BYTES, INDEX | COPY_DST | COPY_SRC);
+    this.allocate();
     this.slotVertices = make('slot vertices', SLOTS * MAX_VERTICES * VERTEX_BYTES, STORAGE | VERTEX | COPY_SRC);
     this.slotIndices = make('slot indices', SLOTS * MAX_QUADS * QUAD_BYTES, STORAGE | INDEX | COPY_SRC);
     this.slotArguments = make('slot arguments', SLOTS * MESH_BYTES, STORAGE | INDIRECT | COPY_SRC);
@@ -169,6 +180,13 @@ export class Mesher {
       label: 'terrain lists', layout: listLayout,
       entries: [{ binding: 0, resource: { buffer: this.dispatches[second] } }, { binding: 1, resource: { buffer: eng.buffer('terrain parents', new Uint32Array([parents, 0, 0, 0]), GPUBufferUsage.UNIFORM) } }],
     }));
+  }
+
+  private allocate() {
+    const { device } = this.eng;
+    const { VERTEX, INDEX, COPY_DST, COPY_SRC } = GPUBufferUsage;
+    this.vertexBuffer = device.createBuffer({ label: 'terrain vertices', size: this.vertices.size * VERTEX_BYTES, usage: VERTEX | COPY_DST | COPY_SRC });
+    this.indexBuffer = device.createBuffer({ label: 'terrain indices', size: this.quads.size * QUAD_BYTES, usage: INDEX | COPY_DST | COPY_SRC });
   }
 
   /** Slots that are still occupied. */
@@ -203,6 +221,17 @@ export class Mesher {
   }
 
   encode(encoder: GPUCommandEncoder) {
+    for (const b of this.outgrown.splice(0)) b.destroy();
+    if (!this.grown && this.pressure > 0.8) {
+      this.grown = true;
+      this.outgrown = [this.vertexBuffer, this.indexBuffer];
+      this.vertices.grow();
+      this.quads.grow();
+      this.allocate();
+      const [vertices, indices] = this.outgrown;
+      encoder.copyBufferToBuffer(vertices, 0, this.vertexBuffer, 0, vertices.size);
+      encoder.copyBufferToBuffer(indices, 0, this.indexBuffer, 0, indices.size);
+    }
     for (const { chunk: c, slot } of this.copies) {
       encoder.copyBufferToBuffer(this.slotVertices, slot * MAX_VERTICES * VERTEX_BYTES, this.vertexBuffer, c.vertex * VERTEX_BYTES, c.vertices * VERTEX_BYTES);
       encoder.copyBufferToBuffer(this.slotIndices, slot * MAX_QUADS * QUAD_BYTES, this.indexBuffer, c.quad * QUAD_BYTES, c.quads * QUAD_BYTES);

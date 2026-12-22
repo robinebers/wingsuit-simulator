@@ -27,6 +27,9 @@ const STILL = params.has('still');
 const CALM = { share: 0.15, least: 1.5 };
 const HURRY = { share: 0.3, least: 8 };
 
+/** The levels reach as far as they should in a picture of this many pixels. In a smaller one the same triangles would only be smaller. */
+const FULL_PIXELS = 1728 * 1117;
+
 export interface TerrainModule extends Module {
   /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
   heights(points: readonly Vec3[]): number[] | null;
@@ -63,6 +66,8 @@ export default function createTerrain(): TerrainModule {
   let anchor: Vec3 = [0, 0, 0];
   let last: Vec3 = [0, 0, 0];
   let velocity: Vec3 = [0, 0, 0];
+  /** Share of the full detail that the picture can show. */
+  let sharp = 1;
   /** Share of the full detail that fits into memory. */
   let thrift = 1;
   /** How many times in a row the memory was full of chunks that are all in use. */
@@ -214,7 +219,11 @@ export default function createTerrain(): TerrainModule {
       }
       // What speeds past is blurred anyway: no 6 cm triangles in fast flight.
       const speed = Math.hypot(...velocity);
-      for (let k = 0; k < LEVEL_COUNT; k++) tree.detail[k] = thrift * (k === 0 ? clamp(1.5 - speed / 40, 0, 1) : k === 1 ? clamp(2 - speed / 60, 0, 1) : 1);
+      // The render scale may change at any time, the ground follows slowly.
+      const [w, h] = eng.renderSize;
+      const wish = params.has('detail') ? 1 : Math.min(1, Math.sqrt((w * h) / FULL_PIXELS));
+      sharp = jump ? wish : sharp + clamp(wish - sharp, -0.1 * f.dt, 0.1 * f.dt);
+      for (let k = 0; k < LEVEL_COUNT; k++) tree.detail[k] = sharp * thrift * (k === 0 ? clamp(1.5 - speed / 40, 0, 1) : k === 1 ? clamp(2 - speed / 60, 0, 1) : 1);
 
       mesher.adopt(tree.search);
       tree.update(focus, f.view.planes, jump);
