@@ -1,4 +1,5 @@
 import { loadJSON, loadPacked } from '../engine/assets';
+import { yieldToMain } from '../engine/assets/gpu';
 import type { World as EngineWorld } from '../engine/world';
 import type { ExitFile } from '../game/exits';
 import { windAt, windGround } from '../game/wind';
@@ -7,7 +8,6 @@ import { createInput } from './input';
 import { LINES } from './lines';
 import { idleInput } from './pilot';
 import { Sim, type InputSource, type SimOptions } from './sim';
-import { parseBuildings } from './files';
 import { SimWorld, type BuildingData, type CableData, type TreeData } from './world';
 
 export { Sim, STEP, type InputSource, type SimOptions } from './sim';
@@ -50,6 +50,9 @@ const remember = {
   },
 };
 
+/** The camera distance stays for the session, also after a reload. Read early: the first look into this storage can take a while. */
+const zoom = Number(remember.get('zoom'));
+
 /** Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. */
 export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement): Promise<Sim> {
   const [exits, trees, buildings, cables, cliffs] = await Promise.all([
@@ -59,13 +62,14 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
     optional('cables', loadCables),
     optional('cliffs', loadCliffs),
   ]);
+  // Three short tasks instead of a long one.
+  await yieldToMain();
   const world = SimWorld.fromRasters(engine.rasters, { trees, buildings, cables, cliffs, surfaces: engine.classes });
+  await yieldToMain();
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);
   const sim = createSim(world, createInput(canvas), { exits, wind });
-  // The camera distance stays for the session, also after a reload.
-  const kept = Number(remember.get('zoom'));
-  if (kept) sim.rig.zoomBy(Math.log(kept));
+  if (zoom) sim.rig.zoomBy(Math.log(zoom));
   window.addEventListener('pagehide', () => remember.set('zoom', String(sim.rig.zoom)));
   // For the console and for tools: __sim.skip(40), __sim.spawn({ x, y, z, heading }), __sim.rig.mode = 'helmet'.
   (window as unknown as { __sim: Sim }).__sim = sim;
@@ -75,7 +79,7 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
 // Modules that draw these things have asked for the same files already.
 const shared = { shared: true };
 const loadTrees = async (): Promise<TreeData> => { const { solid } = await loadPacked('trees', 'trees.bin.gz', shared); return solid; };
-const loadBuildings = async (): Promise<BuildingData> => parseBuildings((await loadPacked('houses', 'buildings.bin.gz', shared)).houses);
+const loadBuildings = async (): Promise<BuildingData> => (await loadPacked('houses', 'buildings.bin.gz', shared)).solid;
 async function loadCliffs(): Promise<CliffField> {
   const { sdf } = await loadJSON<{ sdf: CliffInfo & { file: string } }>('cliffs.json');
   return new CliffField(await loadPacked('bricks', sdf.file, shared), sdf);

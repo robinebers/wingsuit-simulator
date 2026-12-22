@@ -7,6 +7,7 @@ Frame, extents and grids are those of `docs/BRIEF.md`.
 |---|---|
 | `public/world/photo_L0_<tx>_<ty>.avif` | 8 x 8 tiles of 2048², 0.5 m, sRGB encoded albedo, 45.1 MB. With 8 pixels of each neighbour, so 2064² |
 | `public/world/photo_L1_<tx>_<ty>.avif` | 4 x 4 tiles of 2048², 2 m, 9.9 MB |
+| `public/world/photo_L1s_<tx>_<ty>.avif` | 8 of these tiles once more with 1024², 4 m, 2.2 MB, see "Photo files" |
 | `public/world/classes_L0_<tx>_<ty>.bin` | 4 x 4 tiles of 2048² u8, 1 m, on the L0 height grid, 0.65 MB |
 | `public/world/classes_L1_<tx>_<ty>.bin` | 4 x 4 tiles of 2048² u8, 2 m, on the L1 height grid, 0.72 MB |
 | `public/world/imagery.json` | manifest, always written last |
@@ -41,6 +42,11 @@ AVIF with 8 bits and full colour resolution (4:4:4: with 4:2:0 small green patch
 quality 70 for L0 and 65 for the rest, packed by `tools/geo/world/pack.py`. The L1 photo inside L0 is the L0 photo, reduced with the filter of
 the game's own mips, so that one can take over from the other. Ground that can only be seen from afar (`reach.py`) is softened to what a pixel shows
 from there. That hardly touches L1, but it is most of L2 and L3.
+
+21 tiles of L1 to L3 do not show their finest mip in the first view of the title screen. In the manifest they have a `small` with `file` and `bytes`: the
+same picture with 1024² pixels at quality 80. The game starts with that as mip 1 and enlarged as mip 0, and every coarser mip is made from it.
+The tile itself goes over mip 0 after the first picture, which brings 4.6 MB less before it. Another start exit or first view needs
+`pack.py ... small` again.
 
 ## Classes
 

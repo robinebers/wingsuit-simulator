@@ -95,7 +95,7 @@ export const tests = {
     const problems: string[] = [];
     for (const [format, kind] of [['bc7-normals', 'nra'], ['bc7', 'dh'], ['bc7-opaque', 'dh']] as const) {
       const o = { format, srgb: false, size: 2048, mips: 12, wrap: true };
-      const make = (layers: number) => assets.createBlockTexture(device, 'queue', assets.blockTextureFormat(format, false), 2048, 2048, layers, 12);
+      const make = (layers: number) => device.createTexture({ format: assets.blockTextureFormat(format, false), size: [2048, 2048, layers], mipLevelCount: 12, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
       const load = (i: number) => loadStrips(`${D}real_${kind}_${i}.png`, [2048, 2048]);
       const fill = async (texture: GPUTexture, files: number[]) => {
         const encoder = await assets.GradualEncoder.create(device, o);

@@ -1,7 +1,9 @@
 import {
   type AssetProgress,
+  finer,
   type HeightLevel,
   type HeightLevelInfo,
+  laterTiles,
   loadColorLevel,
   loadHeightLevel,
   loadJSON,
@@ -115,7 +117,12 @@ export class World {
         const first = exits?.exits.find((e) => e.id === exits.start);
         if (first) this.photo.expect([first.x, first.y, first.z]);
       }));
-      else if (c) jobs.push(progress.watch(`color ${l.name}`, c.bytes, (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` }).then((t) => { this.color[i] = t; })));
+      else if (c) jobs.push(progress.watch(`color ${l.name}`, c.tiles.reduce((sum, t) => sum + (t.small ?? t).bytes, 0), (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` })).then((texture) => {
+        this.color[i] = texture;
+        // What the first picture does not show has only half its resolution yet.
+        const later = laterTiles(c, texture);
+        if (later.length) finer(this.device).add({ order: 20 + i, mip: 0, onFiner() {} }, later);
+      }));
       const s = find(l.name, 'surf');
       if (s) {
         const finer = finerSurf;

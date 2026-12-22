@@ -11,6 +11,8 @@ type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
 interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
 const WORKERS = 6;
+/** Pipelines that a browser without workers gets at once: one per core. Whatever else it has to compile, for example to draw the page, waits behind them. */
+const AT_ONCE = navigator.hardwareConcurrency || 4;
 /** The modules without which there is no first picture, see main.ts. */
 const FIRST = /^render\/(terrain|pilot|lighting|sky|post)\//;
 /** 0 loaders, the world data waits for them, 1 the first picture, 2 everything else. */
@@ -23,12 +25,14 @@ export class Compiler {
   /** How many of rank 0 and 1 were ever asked for. */
   private asked = 0;
   private queue: Request[] = [];
+  private running = 0;
   private lanes: Lane[] = [];
   private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
   private slim?: Slim;
   private compute: GPUDevice['createComputePipelineAsync'];
   private render: GPUDevice['createRenderPipelineAsync'];
   private module: GPUDevice['createShaderModule'];
+  private modules = new WeakMap<GPUShaderModule, GPUShaderModule>();
 
   /**
    * `wanted` is what the device was requested with, `safari` whether the browser needs workers and small layouts. `onShare` hears which share
@@ -37,12 +41,17 @@ export class Compiler {
   constructor(device: GPUDevice, private wanted: GPUDeviceDescriptor, private safari: boolean, private onShare: (share: number) => void, private workers = WORKERS) {
     this.compute = device.createComputePipelineAsync.bind(device);
     this.render = device.createRenderPipelineAsync.bind(device);
-    const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = (this.module = device.createShaderModule.bind(device));
+    const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device);
+    this.module = device.createShaderModule.bind(device);
     const keep = <K extends object, V>(map: WeakMap<K, V>, key: K, value: V) => (map.set(key, value), key);
     Object.assign(device, {
       createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => keep(this.sources.entries, layout(d), [...d.entries]),
       createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => keep(this.sources.groups, group(d), [...d.bindGroupLayouts] as GPUBindGroupLayout[]),
-      createShaderModule: (d: GPUShaderModuleDescriptor) => keep(this.sources.code, module(d), d.code),
+      // Only a stand-in. All shaders at once would keep the browser's GPU process from everything else for seconds, so each waits for its pipeline.
+      createShaderModule: (d: GPUShaderModuleDescriptor) => {
+        const m = { label: d.label ?? '', getCompilationInfo: () => this.shared(m).getCompilationInfo() } as GPUShaderModule;
+        return keep(this.sources.code, m, d.code);
+      },
       createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
       createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),
     });
@@ -69,8 +78,8 @@ export class Compiler {
 
   private next() {
     if (!this.safari) {
-      // The browser takes them in order. What is needed later must not compete with what is needed now.
-      while (this.queue.length && !(this.queue[0].rank === 2 && (this.open[0] || this.open[1]))) void this.create(this.queue.shift()!);
+      // What is needed later must not compete with what is needed now.
+      while (this.queue.length && this.running < AT_ONCE && !(this.queue[0].rank === 2 && (this.open[0] || this.open[1]))) void this.create(this.queue.shift()!);
     } else {
       const most = Math.min(this.workers, navigator.hardwareConcurrency || 4);
       while (this.queue.length) {
@@ -84,7 +93,8 @@ export class Compiler {
   }
 
   private async create(r: Request) {
-    const make = (d: Descriptor): Promise<GPUPipelineBase> => ('compute' in d ? this.compute(d) : this.render(d));
+    const make = (d: Descriptor): Promise<GPUPipelineBase> => { const real = this.filled(d); return 'compute' in real ? this.compute(real) : this.render(real); };
+    this.running++;
     try {
       const p = await make(r.desc).catch((e) => {
         if (!r.needs) throw e;
@@ -97,6 +107,7 @@ export class Compiler {
     } catch (e) {
       r.fail(e);
     } finally {
+      this.running--;
       this.open[r.rank]--;
       if (r.rank < 2) this.onShare(1 - (this.open[0] + this.open[1]) / this.asked);
       this.next();
@@ -106,21 +117,28 @@ export class Compiler {
   /** Builds it in a worker, then here. If the worker cannot, it is simply built here. */
   private async ahead(lane: Lane, r: Request) {
     await lane.build(this.recipe(r.desc));
-    r.desc = this.anew(r.desc);
     void this.create(r);
     this.next();
   }
 
+  /** The shader itself, for all pipelines that use it. */
+  private shared(m: GPUShaderModule): GPUShaderModule {
+    let real = this.modules.get(m);
+    if (!real) this.modules.set(m, (real = this.fresh(m)));
+    return real;
+  }
+  private fresh(m: GPUShaderModule) { return this.module({ label: m.label, code: this.sources.code.get(m)! }); }
+
   /**
-   * The same pipeline from modules of its own, as the worker had them. The engine writes the second entry point that it takes from a module
-   * a little differently from the first, and the shader cache would not know it.
+   * The same description with real shaders. After a worker they have to be new ones, as the worker had them: the engine writes the second
+   * entry point that it takes from a module a little differently from the first, and the shader cache would not know it.
    */
-  private anew(desc: Descriptor): Descriptor {
-    const modules = new Map<GPUShaderModule, GPUShaderModule>();
+  private filled(desc: Descriptor): Descriptor {
+    const own = new Map<GPUShaderModule, GPUShaderModule>();
     const pipeline: Record<string, unknown> = { ...desc };
     for (const [name, s] of stagesOf(desc)) {
-      if (!modules.has(s.module)) modules.set(s.module, this.module({ label: s.module.label, code: this.sources.code.get(s.module)! }));
-      pipeline[name] = { ...s, module: modules.get(s.module) };
+      if (!own.has(s.module)) own.set(s.module, this.safari ? this.fresh(s.module) : this.shared(s.module));
+      pipeline[name] = { ...s, module: own.get(s.module) };
     }
     return pipeline as unknown as Descriptor;
   }

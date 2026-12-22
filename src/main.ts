@@ -45,6 +45,15 @@ async function part<T>(path: string): Promise<T | null> {
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 
+/**
+ * Resolves when the browser has drawn the page. For that it compiles shaders, too, in the same process that takes our uploads. Behind a hundred
+ * of ours they took 4.5 s, and until then the page stood still and nothing could be uploaded.
+ */
+const drawn = () => new Promise<void>((go) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => go()));
+  setTimeout(go, 300); // a page in the background is not drawn at all
+});
+
 /** Phones take the GPU away from pages in the background. Starting again helps, unless it has just been tried: then the memory is too small. */
 function restart(giveUp: () => void) {
   const key = 'wing.gpu-lost';
@@ -79,6 +88,7 @@ async function boot() {
     const device = await gpu;
     performance.mark('gpu');
     void device.lost.then(({ reason }) => reason !== 'destroyed' && restart(() => ui?.showError(uiModule!.GPU_LOST.title, uiModule!.GPU_LOST.detail)));
+    await drawn();
     compileLoaders(device);
     const eng = new Engine(device, canvas);
     (await files).forEach((file, i) => {

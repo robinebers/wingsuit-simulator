@@ -11,6 +11,7 @@ plateau and the Jura. All of it is measured, nothing is invented. Sources and li
 | `height_L3_{0..3}_{0..3}.bin` | 4096² at 64 m | same |
 | `photo_L2_{0..3}_{0..3}.avif` | 8192² at 8 m | de-lit albedo, sRGB encoded |
 | `photo_L3_{0,1}_{0,1}.avif` | 4096² at 64 m | same |
+| `photo_L2s_*.avif`, `photo_L3s_*.avif` | 16 m and 128 m | 13 of these tiles at half the resolution for the start, see `docs/assets/imagery.md` |
 | `classes_L2_{0,1}_{0,1}.bin` | 4096² u8 at 16 m | class ids of the brief, on the height grid, format in `docs/assets/imagery.md` |
 | `classes_L3_{0,1}_{0,1}.bin` | 4096² u8 at 64 m | same |
 | `far.json` | | manifest, written last |

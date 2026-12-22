@@ -2,6 +2,7 @@
  * Buildings (public/world/buildings.bin.gz, buildings_detail.bin.gz, docs/assets/vectors.md). A roof is stored once: its underside and
  * the boards along its edges follow from it, and so do most normals and texture coordinates from the corners.
  */
+import { parseBuildings, type Solid } from '../../../sim/files';
 import type { Columns } from './columns';
 
 export const GROUPS = 6;
@@ -25,6 +26,8 @@ export interface Houses {
   faces: Uint32Array<ArrayBuffer>; houses: Uint32Array<ArrayBuffer>;
   /** The boxes of the first tier, and the number of all. 8 x u32 each. */
   boxes: Uint32Array<ArrayBuffer>; allBoxes: number;
+  /** What one can hit. */
+  solid: Solid;
 }
 
 const CELL = 256, HALF = 8192;
@@ -242,7 +245,11 @@ export function unpackHouses(c: Columns): { result: Houses; transfer: ArrayBuffe
     });
   }
   const boxes = unpackBoxes(c, houses).result, allBoxes = counts.reduce((a, b) => a + b, 0);
-  return { result: { cells, positions, normals, uvs, ids, indices, faces, houses, boxes, allBoxes }, transfer: [positions, normals, uvs, ids, indices, faces, houses, boxes].map((a) => a.buffer) };
+  const solid = parseBuildings(houses), { points, start, base, top, grid } = solid;
+  return {
+    result: { cells, positions, normals, uvs, ids, indices, faces, houses, boxes, allBoxes, solid },
+    transfer: [positions, normals, uvs, ids, indices, faces, houses, boxes, points, start, base, top, grid.start, grid.items, grid.top].map((a) => a.buffer),
+  };
 }
 
 /** Steps of a box's turn, and the part of the turn that is left out because it is the largest. */
