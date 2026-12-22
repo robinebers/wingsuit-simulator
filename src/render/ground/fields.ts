@@ -104,6 +104,10 @@ export class Fields {
     } catch {
       // No exits, no stage.
     }
+  }
+
+  async pipelines() {
+    const { eng } = this;
     const empty = eng.device.createBindGroupLayout({ entries: [] });
     const make = (label: string, path: string, entryPoint: string, layout: GPUPipelineLayout) =>
       eng.device.createComputePipelineAsync({ label, layout, compute: { module: eng.shader(path), entryPoint } });

@@ -17,6 +17,13 @@ const STRIP = 12;
 /** Reduced colour before compression: sRGB encoded with 10 bits, four times finer than its source. */
 const REDUCED = 'rgb10a2unorm';
 
+/** Made once per device, however often they are asked for. */
+export const colorPipelines = (device: GPUDevice) => Promise.all([
+  BlockEncoder.create(device, 'bc7-opaque'),
+  reducer(device, 'sharp', REDUCED, { ENCODE: true }),
+  reducer(device, 'sharp', REDUCED, { DECODE: true, ENCODE: true }),
+]);
+
 /**
  * Loads a tiled aerial image into one bc7-rgba-unorm-srgb texture with all mips. Alpha is not meaningful.
  *
@@ -61,11 +68,7 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
       for (const mipLevel of [0, 1]) device.queue.writeTexture({ texture, mipLevel }, new Uint8Array(16), { bytesPerRow: 16 }, [4, 4]);
       await device.queue.onSubmittedWorkDone();
     }
-    const [encoder, fromLinear, fromReduced] = await Promise.all([
-      BlockEncoder.create(device, 'bc7-opaque'),
-      reducer(device, 'sharp', REDUCED, { ENCODE: true }),
-      reducer(device, 'sharp', REDUCED, { DECODE: true, ENCODE: true }),
-    ]);
+    const [encoder, fromLinear, fromReduced] = await colorPipelines(device);
     const image = (name: string, w: number, h: number) => temp(device.createTexture({
       label: `${label} ${name}`, format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], size: [w, h],
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT,

@@ -28,46 +28,32 @@ export class Rocks {
   private pipe!: { solid: GPURenderPipeline; fading: GPURenderPipeline; shadow: GPURenderPipeline };
   private groups!: { tiles: GPUBindGroup; stones: GPUBindGroup; finish: GPUBindGroup; draw: GPUBindGroup; shadow: GPUBindGroup };
   private shown = false;
+  private layouts!: Record<'tiles' | 'stones' | 'finish' | 'draw' | 'shadow', GPUBindGroupLayout>;
+  private manifest?: Promise<RockFile>;
 
   constructor(private eng: Engine, private fields: Fields) {}
 
-  async init() {
+  private load() {
+    return (this.manifest ??= fetch('/ground/rocks.json').then((r) => r.json() as Promise<RockFile>));
+  }
+
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    const [file, data] = await Promise.all([fetch('/ground/rocks.json').then((r) => r.json() as Promise<RockFile>), fetch('/ground/rocks.bin').then((r) => r.arrayBuffer())]);
-    this.file = file;
-    const n = file.shapes.length;
-    const names = (k: string) => file.shapes.map((_, i) => `rock_${k}_${i}.webp`);
-    const [normals, colors] = await Promise.all([
-      loadLayerArray(d, names('n'), { kind: 'detail-height', size: 1024, wrap: false, base: '/ground/', label: 'rock normals' }),
-      loadLayerArray(d, names('c'), { kind: 'detail-height', size: 512, wrap: false, base: '/ground/', label: 'rock colours' }),
-    ]);
-    const S = GPUBufferUsage.STORAGE, I = GPUBufferUsage.INDIRECT;
-    this.vertices = eng.buffer('rock vertices', new Uint8Array(data, 0, file.indexOffset), GPUBufferUsage.VERTEX);
-    this.indices = eng.buffer('rock indices', new Uint8Array(data, file.indexOffset, file.indices * 2), GPUBufferUsage.INDEX);
-    // Every list is bound as a window of the longest one, so the last window needs room behind it.
-    this.rocks = eng.buffer('rock instances', (n * PER_SHAPE + Math.max(...CAPS)) * BYTES, S);
-    this.tiles = eng.buffer('rock tiles', 16 + MAX_TILES * 16, S | I);
-    const args = new Uint32Array(n * LISTS * 5);
-    file.shapes.forEach((s, i) => CAPS.forEach((_, k) => { const l = s.lods[k < 4 ? k : SHADOW_LOD]; args.set([l.count, 0, l.first, l.base, 0], (i * LISTS + k) * 5); }));
-    this.args = eng.buffer('rock args', args.byteLength, S | I | GPUBufferUsage.COPY_SRC);
-    this.reset = eng.buffer('rock args reset', new Uint32Array([...args, 0, 1, 1, 0]), GPUBufferUsage.COPY_SRC);
-    const layers = new Uint32Array(n * 64);
-    for (let i = 0; i < n; i++) layers[i * 64] = i;
-    const shape = eng.buffer('rock shapes', layers, GPUBufferUsage.UNIFORM);
-
     const C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
     const buf = (binding: number, type: GPUBufferBindingType) => ({ binding, visibility: C, buffer: { type } });
     const none = d.createBindGroupLayout({ entries: [] });
     const list: GPUBindGroupLayoutEntry = { binding: 0, visibility: V | F, buffer: { type: 'read-only-storage', hasDynamicOffset: true } };
     const tex = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: F, texture: { viewDimension: '2d-array' } });
-    const lay = {
+    const lay = (this.layouts = {
       tiles: d.createBindGroupLayout({ entries: [buf(0, 'storage')] }),
       stones: d.createBindGroupLayout({ entries: [buf(0, 'read-only-storage'), buf(1, 'storage'), buf(2, 'storage')] }),
       finish: d.createBindGroupLayout({ entries: [buf(0, 'storage')] }),
       draw: d.createBindGroupLayout({ entries: [list, tex(1), tex(2), { binding: 3, visibility: F, buffer: { hasDynamicOffset: true } }] }),
       shadow: d.createBindGroupLayout({ entries: [list] }),
-    };
+    });
+    const file = await this.load();
+    const n = file.shapes.length;
     const kinds = (k: string) => file.shapes.filter((s) => s.kind === k).length;
     const text = (v: number[]) => v.map((x) => `${x}u`).join(', ');
     const defs = { SHAPES: n, ANGULAR: kinds('angular'), ROUND: kinds('round'), LISTS, CAPS: text(CAPS), STARTS: text(STARTS), PER_SHAPE };
@@ -90,6 +76,33 @@ export class Rocks {
     ]);
     this.compute = { tiles, stones, finish };
     this.pipe = { solid, fading, shadow };
+  }
+
+  async init() {
+    const { eng } = this;
+    const d = eng.device;
+    const [file, data] = await Promise.all([this.load(), fetch('/ground/rocks.bin').then((r) => r.arrayBuffer())]);
+    this.file = file;
+    const n = file.shapes.length;
+    const names = (k: string) => file.shapes.map((_, i) => `rock_${k}_${i}.webp`);
+    const [normals, colors] = await Promise.all([
+      loadLayerArray(d, names('n'), { kind: 'detail-height', size: 1024, wrap: false, base: '/ground/', label: 'rock normals' }),
+      loadLayerArray(d, names('c'), { kind: 'detail-height', size: 512, wrap: false, base: '/ground/', label: 'rock colours' }),
+    ]);
+    const S = GPUBufferUsage.STORAGE, I = GPUBufferUsage.INDIRECT;
+    this.vertices = eng.buffer('rock vertices', new Uint8Array(data, 0, file.indexOffset), GPUBufferUsage.VERTEX);
+    this.indices = eng.buffer('rock indices', new Uint8Array(data, file.indexOffset, file.indices * 2), GPUBufferUsage.INDEX);
+    // Every list is bound as a window of the longest one, so the last window needs room behind it.
+    this.rocks = eng.buffer('rock instances', (n * PER_SHAPE + Math.max(...CAPS)) * BYTES, S);
+    this.tiles = eng.buffer('rock tiles', 16 + MAX_TILES * 16, S | I);
+    const args = new Uint32Array(n * LISTS * 5);
+    file.shapes.forEach((s, i) => CAPS.forEach((_, k) => { const l = s.lods[k < 4 ? k : SHADOW_LOD]; args.set([l.count, 0, l.first, l.base, 0], (i * LISTS + k) * 5); }));
+    this.args = eng.buffer('rock args', args.byteLength, S | I | GPUBufferUsage.COPY_SRC);
+    this.reset = eng.buffer('rock args reset', new Uint32Array([...args, 0, 1, 1, 0]), GPUBufferUsage.COPY_SRC);
+    const layers = new Uint32Array(n * 64);
+    for (let i = 0; i < n; i++) layers[i * 64] = i;
+    const shape = eng.buffer('rock shapes', layers, GPUBufferUsage.UNIFORM);
+    const lay = this.layouts;
     const group = (layout: GPUBindGroupLayout, ...r: GPUBindingResource[]) => d.createBindGroup({ layout, entries: r.map((resource, binding) => ({ binding, resource })) });
     const view = (t: GPUTexture) => t.createView({ dimension: '2d-array' });
     const window = { buffer: this.rocks, size: Math.max(...CAPS) * BYTES };

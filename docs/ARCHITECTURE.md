@@ -5,7 +5,7 @@ World frame and file formats are in `docs/BRIEF.md`.
 ## How a frame runs
 
 `src/engine/engine.ts` owns the device, targets, frame uniforms, shadow passes, G-buffer pass and transparent pass. Modules plug
-in through hooks. Order inside a frame, modules in registration order inside each hook:
+in through hooks. At start `pipelines` runs once for all modules, then `init` when the world is loaded. Order inside a frame, modules in registration order inside each hook:
 
 `update` (CPU) → `prepare` (compute) → `shadow` (4 cascades) → `gbuffer` → `shade` → `transparent` → `post`
 
@@ -43,7 +43,9 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 - **r16unorm / rg16unorm textures are not filterable in Chrome** (an earlier note said otherwise). Heights go through `sampleHeight()`,
   `groundHeight()` and friends in `shaders/world.wgsl`, which filter by hand; your own 16-bit unorm textures need sampleType
   `unfilterable-float` and `textureLoad`. r32float is filterable here, rgba16float too.
-- Never allocate GPU objects per frame when you can keep them. Create pipelines with the async variants in `init`.
+- Never allocate GPU objects per frame when you can keep them. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
+  it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
+  `compiled` before it uses a pipeline of its own.
 - Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 

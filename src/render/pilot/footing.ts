@@ -1,6 +1,9 @@
 /** Asks the GPU for the visible ground below the shoes. The terrain owner displaces the raster there, so the CPU cannot know it. */
 import type { Engine } from '../../engine/engine';
 import type { Vec3 } from '../../game/state';
+import type { TerrainModule } from '../terrain';
+
+const terrain = (eng: Engine) => eng.modules.find((m) => m.name === 'terrain') as TerrainModule | undefined;
 
 export class Footing {
   /** Elevation above sea level: right heel, right ball, left heel, left ball. */
@@ -14,31 +17,28 @@ export class Footing {
   private back: { buf: GPUBuffer; busy: boolean }[] = [];
   private pending: { buf: GPUBuffer; busy: boolean } | null = null;
 
-  async init(eng: Engine) {
+  private layout!: GPUBindGroupLayout;
+  private empty: GPUBindGroup | null = null;
+
+  /** With the terrain's own textures the probe finds displaced rock, without that module only the smooth survey surface. */
+  async pipelines(eng: Engine) {
     const d = eng.device, C = GPUShaderStage.COMPUTE;
-    const layout = d.createBindGroupLayout({ label: 'pilot footing', entries: [{ binding: 0, visibility: C, buffer: {} }, { binding: 1, visibility: C, buffer: { type: 'storage' } }] });
+    this.layout = d.createBindGroupLayout({ label: 'pilot footing', entries: [{ binding: 0, visibility: C, buffer: {} }, { binding: 1, visibility: C, buffer: { type: 'storage' } }] });
+    const ground = terrain(eng)?.layout;
+    const none = d.createBindGroupLayout({ entries: [] });
+    if (ground) this.empty = d.createBindGroup({ layout: none, entries: [] });
+    this.pipe = await d.createComputePipelineAsync({
+      label: 'pilot footing', layout: eng.pipelineLayout(eng.layouts.frame, this.layout, ...(ground ? [none, ground] : [])),
+      compute: { module: eng.shader('render/pilot/probe.wgsl', { FIELD: !!ground }), entryPoint: 'main' },
+    });
+  }
+
+  init(eng: Engine) {
+    const d = eng.device;
     this.points = eng.buffer('foot points', 64, GPUBufferUsage.UNIFORM);
     this.out = eng.buffer('foot heights', 16, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     for (let i = 0; i < 3; i++) this.back.push({ buf: d.createBuffer({ label: 'foot heights readback', size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), busy: false });
-    this.bind = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.points } }, { binding: 1, resource: { buffer: this.out } }] });
-    this.layout = layout;
-    this.pipe = await d.createComputePipelineAsync({ label: 'pilot footing', layout: eng.pipelineLayout(eng.layouts.frame, layout), compute: { module: eng.shader('render/pilot/probe.wgsl', { FIELD: false }), entryPoint: 'main' } });
-  }
-
-  private layout!: GPUBindGroupLayout;
-  /** The terrain's own textures. With them the probe finds displaced rock, without them only the smooth survey surface. */
-  private field: { layout: GPUBindGroupLayout; bind: GPUBindGroup } | null = null;
-  private empty!: GPUBindGroup;
-  private asked = false;
-  private upgrade(eng: Engine) {
-    const ground = (eng.modules.find((m) => m.name === 'terrain') as { ground?: { layout: GPUBindGroupLayout; bind: GPUBindGroup } } | undefined)?.ground;
-    if (this.asked || !ground) return;
-    this.asked = true;
-    const none = eng.device.createBindGroupLayout({ entries: [] });
-    this.empty = eng.device.createBindGroup({ layout: none, entries: [] });
-    void eng.device.createComputePipelineAsync({
-      label: 'pilot footing on rock', layout: eng.pipelineLayout(eng.layouts.frame, this.layout, none, ground.layout), compute: { module: eng.shader('render/pilot/probe.wgsl', { FIELD: true }), entryPoint: 'main' },
-    }).then((p) => { this.pipe = p; this.field = ground; }, (e) => console.warn('[pilot] no exact ground for the feet:', e));
+    this.bind = d.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.points } }, { binding: 1, resource: { buffer: this.out } }] });
   }
 
   reset() { this.age = Infinity; }
@@ -46,7 +46,8 @@ export class Footing {
   /** Call in `prepare` with the four contact points in world space. */
   ask(eng: Engine, encoder: GPUCommandEncoder, p: Vec3[]) {
     this.age++;
-    this.upgrade(eng);
+    const ground = terrain(eng)?.ground;
+    if (this.empty && !ground) return;
     if (this.pending) {
       const slot = this.pending;
       this.pending = null;
@@ -66,7 +67,7 @@ export class Footing {
     pass.setPipeline(this.pipe);
     pass.setBindGroup(0, eng.bind.frame);
     pass.setBindGroup(1, this.bind);
-    if (this.field) { pass.setBindGroup(2, this.empty); pass.setBindGroup(3, this.field.bind); }
+    if (ground) { pass.setBindGroup(2, this.empty); pass.setBindGroup(3, ground.bind); }
     pass.dispatchWorkgroups(1);
     pass.end();
     encoder.copyBufferToBuffer(this.out, 0, slot.buf, 0, 16);

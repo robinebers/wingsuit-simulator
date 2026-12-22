@@ -305,32 +305,8 @@ export default function createPost(): PostModule {
       };
     },
 
-    async init(eng) {
-      const d = eng.device;
-      empty = d.createBindGroupLayout({ entries: [] });
-      configure(eng);
-      const reconfigure = () => {
-        if (pickOutput() !== output) configure(eng);
-      };
-      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
-      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
-
-      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
-      const start = new Float32Array(EXPOSURE_BYTES / 4);
-      start[0] = start[1] = 0.05;
-      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
-      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
-      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
-      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
-      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
-
-      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
-      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
-        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
-        worker.terminate();
-      };
-
+    async pipelines(eng) {
+      empty = eng.device.createBindGroupLayout({ entries: [] });
       const out: Slot = 'out:rgba16float';
       const defs = { FINE, WIDE, PASSING };
       const add: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
@@ -373,6 +349,32 @@ export default function createPost(): PostModule {
         rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()),
       ]).then(([tiles]) => tiles);
       tileSteps = { gather, scatter, reset, classify };
+    },
+
+    async init(eng) {
+      configure(eng);
+      const reconfigure = () => {
+        if (pickOutput() !== output) configure(eng);
+      };
+      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
+      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
+
+      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
+      const start = new Float32Array(EXPOSURE_BYTES / 4);
+      start[0] = start[1] = 0.05;
+      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
+      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
+      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
+      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
+      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
+
+      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
+      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
+        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
+        worker.terminate();
+      };
+
       const objects = query.get('posttest');
       if (objects) test = await createTestScene(eng, objects.split(','));
     },

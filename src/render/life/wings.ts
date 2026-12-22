@@ -3,7 +3,7 @@ import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, type Engine, type FrameInfo } 
 import type { Vec3 } from '../../game/state';
 import { ground, lifeClock, type Glider } from './actors';
 import { seen } from './bodies';
-import type { LifeData } from './data';
+import { loadLife, type LifeData } from './data';
 
 const MAX = 24;
 const WORDS = 36; // struct Wing in canopy.wgsl
@@ -54,20 +54,25 @@ export class Wings {
   private shadow!: GPURenderPipeline;
   private wasTime = 0;
 
-  constructor(
-    private readonly life: LifeData,
-    private readonly bin: GPUBuffer,
-  ) {}
+  private canopy!: NonNullable<LifeData['json']['canopy']>;
+  private bin!: GPUBuffer;
+  private layout!: GPUBindGroupLayout;
 
-  async init(eng: Engine): Promise<void> {
-    const d = eng.device, json = this.life.json.canopy!;
-    const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
+  init(eng: Engine, life: LifeData, bin: GPUBuffer): void {
+    const json = (this.canopy = life.json.canopy!);
+    this.bin = bin;
     this.buf = eng.buffer('life wings', this.data.byteLength, GPUBufferUsage.STORAGE);
     this.listBuf = eng.buffer('life wing lists', this.list.byteLength, GPUBufferUsage.STORAGE);
-    const lines = eng.buffer('life glider lines', this.life.f32(json.lines, json.lineCount * 16), GPUBufferUsage.STORAGE);
+    const lines = eng.buffer('life glider lines', life.f32(json.lines, json.lineCount * 16), GPUBufferUsage.STORAGE);
+    this.bind = eng.device.createBindGroup({ layout: this.layout, entries: [this.buf, this.listBuf, lines].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+  }
+
+  async pipelines(eng: Engine): Promise<void> {
+    const d = eng.device;
+    const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
     const ro = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({ binding, visibility, buffer: { type: 'read-only-storage' } });
-    const layout = d.createBindGroupLayout({ label: 'life wings', entries: [ro(0, V | F), ro(1, V), ro(2, V)] });
-    this.bind = d.createBindGroup({ layout, entries: [this.buf, this.listBuf, lines].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    this.layout = d.createBindGroupLayout({ label: 'life wings', entries: [ro(0, V | F), ro(1, V), ro(2, V)] });
+    const json = (await loadLife()).json.canopy!;
     const buffers: GPUVertexBufferLayout[] = [{
       arrayStride: 24,
       attributes: [
@@ -79,12 +84,12 @@ export class Wings {
     const module = eng.shader('render/life/canopy.wgsl', { ...def, SHADOW: false });
     const depth = eng.shader('render/life/canopy.wgsl', { ...def, SHADOW: true });
     const targets = GBUFFER_FORMATS.map((format) => ({ format }));
-    const pl = eng.pipelineLayout(eng.layouts.frame, d.createBindGroupLayout({ entries: [] }), layout);
+    const pl = eng.pipelineLayout(eng.layouts.frame, d.createBindGroupLayout({ entries: [] }), this.layout);
     const primitive: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'none' };
     [this.main, this.lines, this.shadow] = await Promise.all([
       d.createRenderPipelineAsync({ label: 'life canopy', layout: pl, vertex: { module, entryPoint: 'vs', buffers }, fragment: { module, entryPoint: 'fs', targets }, primitive, depthStencil: OPAQUE_DEPTH }),
       d.createRenderPipelineAsync({ label: 'life lines', layout: pl, vertex: { module, entryPoint: 'vsLine' }, fragment: { module, entryPoint: 'fsLine', targets }, primitive, depthStencil: OPAQUE_DEPTH }),
-      d.createRenderPipelineAsync({ label: 'life canopy shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, layout), vertex: { module: depth, entryPoint: 'vs', buffers }, primitive, depthStencil: OPAQUE_DEPTH }),
+      d.createRenderPipelineAsync({ label: 'life canopy shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, this.layout), vertex: { module: depth, entryPoint: 'vs', buffers }, primitive, depthStencil: OPAQUE_DEPTH }),
     ]);
   }
 
@@ -150,7 +155,7 @@ export class Wings {
   private lineFirst = 0;
 
   draw(pass: GPURenderPassEncoder, which: number): void {
-    const c = this.life.json.canopy!;
+    const c = this.canopy;
     let ready = false;
     for (let l = 0; l < 4; l++) {
       const n = this.count[which * 4 + l];
