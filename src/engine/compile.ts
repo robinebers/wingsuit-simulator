@@ -4,53 +4,60 @@
  * for everybody. So there every pipeline is first built in a worker, from a plain description, and then takes this device a moment.
  * Browsers that compile in parallel by themselves never start a worker: the first pipelines show which kind it is.
  */
-import type { Job, Module, Recipe, Reply } from './compile.worker';
+import type { Job, Recipe, Reply } from './compile.worker';
+import { Slim, stagesOf, type Sources } from './slim';
 
-type Kind = 'compute' | 'render';
-interface Request { kind: Kind; desc: GPUComputePipelineDescriptor | GPURenderPipelineDescriptor; rank: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
+type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
+interface Request { desc: Descriptor; full: Descriptor; needs?: (GPUBindGroupLayout | undefined)[]; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
 /** Longer than this for one pipeline means that it was not in the cache, milliseconds. */
 const SLOW = 40;
 const WORKERS = 6;
-
-/** 0 the title picture, 1 the flight, 2 rare things. A pass checks for its pipeline when it is not of the first kind. */
-export const rank = (label = '') => (RARE.has(label) ? 2 : FLIGHT.has(label) ? 1 : 0);
-const FLIGHT = new Set<string>([]);
-const RARE = new Set<string>([]);
+/** The first picture needs these and the loaders in engine/, everything else can come later. */
+const FIRST = /^(?!render\/)|^render\/(terrain|pilot|lighting|sky|post)\//;
 
 /** Replaces the pipeline methods of a device by ones that wait for their turn. */
 export class Compiler {
-  /** Pipelines that were asked for and are not there yet, per rank. */
-  readonly open = [0, 0, 0];
+  /** Pipelines that were asked for and are not there yet, first those for the first picture, then the others. */
+  readonly open = [0, 0];
   private queue: Request[] = [];
-  private running = 0;
+  private probing = false;
   /** Unknown until the first slow pipeline. */
   private parallel: boolean | undefined;
   private lanes: Lane[] = [];
-  readonly stats = { ahead: 0, main: 0 };
-  private layouts = new WeakMap<GPUBindGroupLayout, GPUBindGroupLayoutEntry[]>();
-  private groups = new WeakMap<GPUPipelineLayout, GPUBindGroupLayout[]>();
-  private code = new WeakMap<GPUShaderModule, string>();
-  private make: { compute: GPUDevice['createComputePipelineAsync']; render: GPUDevice['createRenderPipelineAsync'] };
+  private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
+  private slim?: Slim;
+  private compute: GPUDevice['createComputePipelineAsync'];
+  private render: GPUDevice['createRenderPipelineAsync'];
 
-  constructor(private device: GPUDevice, private wanted: GPUDeviceDescriptor, private workers = WORKERS) {
-    this.make = { compute: device.createComputePipelineAsync.bind(device), render: device.createRenderPipelineAsync.bind(device) };
+  /** `wanted` is what the device was requested with, `slim` whether the browser needs small layouts. */
+  constructor(private device: GPUDevice, private wanted: GPUDeviceDescriptor, slim: boolean, private workers = WORKERS) {
+    this.compute = device.createComputePipelineAsync.bind(device);
+    this.render = device.createRenderPipelineAsync.bind(device);
     const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device), module = device.createShaderModule.bind(device);
     const keep = <K extends object, V>(map: WeakMap<K, V>, key: K, value: V) => (map.set(key, value), key);
     Object.assign(device, {
-      createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => keep(this.layouts, layout(d), [...d.entries]),
-      createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => keep(this.groups, group(d), [...d.bindGroupLayouts] as GPUBindGroupLayout[]),
-      createShaderModule: (d: GPUShaderModuleDescriptor) => keep(this.code, module(d), d.code),
-      createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask('compute', d),
-      createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask('render', d),
+      createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => keep(this.sources.entries, layout(d), [...d.entries]),
+      createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => keep(this.sources.groups, group(d), [...d.bindGroupLayouts] as GPUBindGroupLayout[]),
+      createShaderModule: (d: GPUShaderModuleDescriptor) => keep(this.sources.code, module(d), d.code),
+      createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
+      createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),
     });
+    if (slim) this.slim = new Slim(device, this.sources);
   }
 
-  private ask(kind: Kind, desc: Request['desc']) {
+  private ask(full: Descriptor) {
     return new Promise((give, fail) => {
-      const r: Request = { kind, desc, rank: rank(desc.label), give, fail };
+      const small = this.slim?.shrink(full);
+      const stages = stagesOf(full);
+      const r: Request = {
+        full, desc: small?.desc ?? full, needs: small?.needs, give, fail,
+        rank: stages.some(([, s]) => FIRST.test(s.module.label)) ? 0 : 1,
+        cost: (small?.kinds ?? 0) + stages.length,
+      };
       this.open[r.rank]++;
-      const at = this.queue.findIndex((q) => q.rank > r.rank);
+      // The long ones first, so that no worker is left with one at the end.
+      const at = this.queue.findIndex((q) => q.rank > r.rank || (q.rank === r.rank && q.cost < r.cost));
       this.queue.splice(at < 0 ? this.queue.length : at, 0, r);
       queueMicrotask(() => this.next());
     });
@@ -58,35 +65,45 @@ export class Compiler {
 
   private next() {
     if (this.parallel === undefined) {
-      if (!this.running && this.queue.length) void this.probe(this.queue.shift()!);
-      return;
-    }
-    if (this.parallel) {
+      if (!this.probing && this.queue.length) void this.probe(this.queue.shift()!);
+    } else if (this.parallel) {
       // The browser takes them in order. What is needed later must not compete with what is needed now.
-      while (this.queue.length && !this.open.slice(0, this.queue[0].rank).some(Boolean)) void this.create(this.queue.shift()!);
-      return;
+      while (this.queue.length && !(this.queue[0].rank && this.open[0])) void this.create(this.queue.shift()!);
+    } else {
+      const most = Math.min(this.workers, navigator.hardwareConcurrency || 4);
+      while (this.queue.length) {
+        let lane = this.lanes.find((l) => !l.busy);
+        if (!lane && this.lanes.length < most) this.lanes.push((lane = new Lane(this.wanted)));
+        if (!lane) break;
+        void this.ahead(lane, this.queue.shift()!);
+      }
+      if (!this.queue.length && this.lanes.every((l) => !l.busy)) for (const l of this.lanes.splice(0)) l.end();
     }
-    if (!this.lanes.length && this.queue.length) this.lanes = Array.from({ length: Math.min(this.workers, navigator.hardwareConcurrency || 4, this.queue.length) }, () => new Lane(this.wanted));
-    for (const lane of this.lanes) if (!lane.busy && this.queue.length) void this.ahead(lane, this.queue.shift()!);
-    if (!this.queue.length && this.lanes.every((l) => !l.busy)) for (const l of this.lanes.splice(0)) l.end();
   }
 
   /** One pipeline alone, and a question that a browser answers at once unless the pipeline holds up everything else. */
   private async probe(r: Request) {
-    this.running++;
-    const done = this.create(r);
+    this.probing = true;
+    const done = this.create(r).then(() => 'pipeline');
     this.device.pushErrorScope('internal');
     const answer = this.device.popErrorScope().then(() => 'answer', () => 'answer');
-    const first = await Promise.race([done.then(() => 'pipeline'), answer, new Promise<string>((go) => setTimeout(go, SLOW, 'nothing'))]);
-    this.running--;
-    if (first === 'answer') this.parallel = true;
-    if (first === 'nothing') this.parallel = false;
+    const first = await Promise.race([done, answer, new Promise<string>((go) => setTimeout(go, SLOW, 'nothing'))]);
+    this.probing = false;
+    if (first !== 'pipeline') this.parallel = first === 'answer';
     this.next();
   }
 
   private async create(r: Request) {
+    const make = (d: Descriptor): Promise<GPUPipelineBase> => ('compute' in d ? this.compute(d) : this.render(d));
     try {
-      r.give(await (this.make[r.kind] as (d: Request['desc']) => Promise<GPUPipelineBase>)(r.desc));
+      const p = await make(r.desc).catch((e) => {
+        if (!r.needs) throw e;
+        console.warn(`[compile] ${r.full.label ?? 'a pipeline'} needs its whole layout:`, e);
+        r.needs = undefined;
+        return make(r.full);
+      });
+      this.slim?.register(p, r.needs);
+      r.give(p);
     } catch (e) {
       r.fail(e);
     } finally {
@@ -97,28 +114,22 @@ export class Compiler {
 
   /** Builds it in a worker, then here. If the worker cannot, it is simply built here. */
   private async ahead(lane: Lane, r: Request) {
-    let t = performance.now();
-    await lane.build(this.recipe(r));
-    this.stats.ahead += performance.now() - t;
-    t = performance.now();
-    void this.create(r).then(() => { this.stats.main += performance.now() - t; });
+    await lane.build(this.recipe(r.desc));
+    void this.create(r);
     this.next();
   }
 
-  private recipe({ kind, desc }: Request): Recipe {
-    const modules = new Map<GPUShaderModule, Module>();
-    const stage = <T extends GPUProgrammableStage>(s: T) => {
-      if (!modules.has(s.module)) modules.set(s.module, { code: this.code.get(s.module)! });
-      return { ...s, module: [...modules.keys()].indexOf(s.module) };
-    };
-    const { layout } = desc;
-    const plain = kind === 'compute'
-      ? { compute: stage((desc as GPUComputePipelineDescriptor).compute) }
-      : { ...desc, vertex: stage((desc as GPURenderPipelineDescriptor).vertex), ...((desc as GPURenderPipelineDescriptor).fragment && { fragment: stage((desc as GPURenderPipelineDescriptor).fragment!) }) };
+  private recipe(desc: Descriptor): Recipe {
+    const { layout, ...rest } = desc, pipeline: Record<string, unknown> = rest;
+    const modules: GPUShaderModule[] = [];
+    for (const [name, s] of stagesOf(desc)) {
+      if (!modules.includes(s.module)) modules.push(s.module);
+      pipeline[name] = { ...s, module: modules.indexOf(s.module) };
+    }
     return {
-      pipeline: { ...plain, layout: undefined } as Recipe['pipeline'],
-      groups: layout === 'auto' ? null : this.groups.get(layout)!.map((g) => this.layouts.get(g)!),
-      modules: [...modules.values()],
+      pipeline,
+      groups: layout === 'auto' ? null : this.sources.groups.get(layout)!.map((g) => this.sources.entries.get(g)!),
+      modules: modules.map((m) => ({ code: this.sources.code.get(m)! })),
     };
   }
 }
@@ -126,7 +137,7 @@ export class Compiler {
 /** A worker with its own device. */
 class Lane {
   busy = false;
-  private worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module' });
+  private worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module', name: 'compile' });
   private answer: () => void = () => {};
   constructor(wanted: GPUDeviceDescriptor) {
     this.worker.onmessage = (_: MessageEvent<Reply>) => this.answer();
