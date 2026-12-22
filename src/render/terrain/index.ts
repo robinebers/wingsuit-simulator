@@ -44,6 +44,11 @@ export default function createTerrain(): TerrainModule {
   let tree: ChunkTree;
   let probe: GroundProbe | undefined;
   let pipeline: GPURenderPipeline;
+  let materialPipeline: GPURenderPipeline;
+  let materialLayout: GPUBindGroupLayout;
+  let materialBind: GPUBindGroup;
+  /** Copies of what the mesh wrote into the G-buffer: normal and material. */
+  let drawn: GPUTexture[] = [];
   let shadowPipeline: GPURenderPipeline;
   let viewBuf: GPUBuffer;
   let instanceBuf: GPUBuffer;
@@ -143,14 +148,23 @@ export default function createTerrain(): TerrainModule {
       derive = resourcePipelines(eng);
       meshing = mesherPipelines(eng, layout, MAX_DRAWN);
       const buffers: GPUVertexBufferLayout[] = [{ arrayStride: VERTEX_BYTES, attributes: [{ shaderLocation: 0, offset: 0, format: 'uint16x2' }, { shaderLocation: 1, offset: 4, format: 'uint16x4' }, { shaderLocation: 2, offset: 12, format: 'snorm8x4' }, { shaderLocation: 3, offset: 16, format: 'unorm8x4' }] }];
-      const module = eng.shader('render/terrain/terrain.wgsl', { DEBUG_LOD: params.get('terrain') === 'lod' });
+      materialLayout = device.createBindGroupLayout({
+        label: 'terrain material',
+        entries: [0, 1, 2].map((binding) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } })),
+      });
+      const module = eng.shader('render/terrain/draw.wgsl', { DEBUG_LOD: params.get('terrain') === 'lod' });
+      const material = eng.shader('render/terrain/terrain.wgsl');
       const shadowModule = eng.shader('render/terrain/shadow.wgsl');
       const none = device.createBindGroupLayout({ entries: [] });
       const primitive: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' };
-      [pipeline, shadowPipeline] = await Promise.all([
+      [pipeline, materialPipeline, shadowPipeline] = await Promise.all([
         device.createRenderPipelineAsync({
-          label: 'terrain', layout: eng.pipelineLayout(eng.layouts.frame, none, drawLayout, layout),
+          label: 'terrain', layout: eng.pipelineLayout(eng.layouts.frame, none, drawLayout),
           vertex: { module, buffers }, fragment: { module, targets: GBUFFER_FORMATS.map((format) => ({ format })) }, primitive, depthStencil: OPAQUE_DEPTH,
+        }),
+        device.createRenderPipelineAsync({
+          label: 'terrain material', layout: eng.pipelineLayout(eng.layouts.frame, none, materialLayout, layout),
+          vertex: { module: material }, fragment: { module: material, targets: GBUFFER_FORMATS.slice(0, 3).map((format) => ({ format })) },
         }),
         device.createRenderPipelineAsync({
           label: 'terrain shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, drawLayout),
@@ -170,6 +184,13 @@ export default function createTerrain(): TerrainModule {
       viewBuf = eng.buffer('terrain view', view.byteLength, GPUBufferUsage.UNIFORM);
       instanceBuf = eng.buffer('terrain instances', instances.byteLength, GPUBufferUsage.STORAGE);
       bind = device.createBindGroup({ label: 'terrain draw', layout: drawLayout, entries: [{ binding: 0, resource: { buffer: viewBuf } }, { binding: 1, resource: { buffer: instanceBuf } }] });
+    },
+
+    resize(eng) {
+      for (const t of drawn) t.destroy();
+      const { normal, material, depth } = eng.targets;
+      drawn = [normal, material].map((t) => eng.texture('terrain drawn', [t.width, t.height], t.format, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST));
+      materialBind = eng.device.createBindGroup({ label: 'terrain material', layout: materialLayout, entries: [...drawn, depth].map((t, binding) => ({ binding, resource: t.createView() })) });
     },
 
     update(eng: Engine, f: FrameInfo) {
@@ -246,7 +267,6 @@ export default function createTerrain(): TerrainModule {
     gbuffer(eng, f, pass) {
       tree.collect(main, 0, TEST ? null : f.view.planes, true);
       pass.setPipeline(pipeline);
-      pass.setBindGroup(3, res.bind);
       Object.assign(stats, draw(eng, pass, main));
       stats.chunks = main.count;
       stats.wanted = tree.wanted.length;
@@ -266,6 +286,23 @@ export default function createTerrain(): TerrainModule {
         drawn: main.chunks.slice(0, main.count).map((c, i) => ({ ...c, mask: main.masks[i] })), vertexBuffer: mesher.vertexBuffer, indexBuffer: mesher.indexBuffer, slotVertices: mesher.slotVertices, slotIndices: mesher.slotIndices, slotArguments: mesher.slotArguments, camera: [...f.view.pos], anchor: f.view.pos.map(Math.round),
         morph: Array.from({ length: LEVEL_COUNT }, (_, k) => [view[4 + k * 4], view[5 + k * 4]]),
       });
+    },
+
+    /** Gives the ground that is still visible its material. */
+    shade(eng, f) {
+      const { albedo, normal, material } = eng.targets;
+      [normal, material].forEach((texture, i) => f.encoder.copyTextureToTexture({ texture }, { texture: drawn[i] }, eng.renderSize));
+      const pass = f.encoder.beginRenderPass({
+        label: 'terrain material', timestampWrites: eng.profiler.pass('terrain material'),
+        colorAttachments: [albedo, normal, material].map((t) => ({ view: t.createView(), loadOp: 'load', storeOp: 'store' })),
+      });
+      pass.setViewport(0, 0, ...eng.renderSize, 0, 1);
+      pass.setPipeline(materialPipeline);
+      pass.setBindGroup(0, eng.bind.frame);
+      pass.setBindGroup(2, materialBind);
+      pass.setBindGroup(3, res.bind);
+      pass.draw(3);
+      pass.end();
     },
   };
 }

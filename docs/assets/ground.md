@@ -11,7 +11,7 @@ grows the same meadow.
 | `fields.ts`, `common.wgsl` | The module's uniform and the **turf clipmap**: three windows of 256² cells (0.25 m, 1 m, 4 m) around the camera with height, colour, grass height, flowers, wetness, shrubs, loose rock. Only cells that scroll in are computed, in strips of 8. |
 | `classify.wgsl`, `turf.wgsl` | The rules: what grows and lies where. Change densities and habitats here. |
 | `wind.wgsl` | Samples the shared gusts (`windAt`) on a 2 m grid, adds the pressure wave of a low pass; keeps the trample map around the pilot. |
-| `grow.wgsl`, `grass.wgsl`, `finish.wgsl`, `grass.ts` | Grass. Five octaves of blades, each drawn to 12 tiles; a blade shrinks into the ground at the end of its range. Far blades take exactly the ground's colour. `finish.wgsl` thins all blades evenly when a buffer would overflow. |
+| `grow.wgsl`, `grass.wgsl`, `finish.wgsl`, `grass.ts` | Grass. Five octaves of blades, each drawn to 12 tiles; a blade shrinks into the ground at the end of its range. Far blades take exactly the ground's colour. `finish.wgsl` thins all blades evenly when a buffer would overflow. An index of the camera's blades holds level, blade and vertex, so one pipeline draws all levels. |
 | `plants.wgsl`, `plant.wgsl`, `plants.ts` | Nine meadow plants and four woody ones, real meshes. Far flowers are dots in the petal colour. |
 | `stones.wgsl`, `rock.wgsl`, `rocks.ts` | Loose rock and broken snow in six octaves of size (5 cm to 3.2 m). Talus is sorted: fine rubble at the foot of the cliff, blocks at the toe. |
 | `api.wgsl` | `underGrass(rel, share)` for the terrain shader: how dark the soil between the blades is. |
