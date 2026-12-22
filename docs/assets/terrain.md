@@ -54,7 +54,7 @@ Colour comes from the aerial photo, everything finer from `public/materials` (`m
 The G-buffer is made in two steps. Triangles are only a few pixels large, and a GPU shades the pixels at their edges several times. So the
 mesh (`draw.wgsl`) writes little more than its normal and marks its pixels with `SHADE_TERRAIN`. After all modules have drawn, the pass
 "terrain material" (`terrain.wgsl`) gives every marked pixel its material, exactly once and only where no grass or stone covers it. It
-takes positions from depth and the size of a pixel on the ground from the neighbouring depths.
+takes positions from depth and the size of a pixel on the ground from the normal of the triangle.
 
 - **Walls** (`rock.wgsl`): the photo is useless on a wall, one pixel is stretched over tens of metres. `guide.wgsl` therefore averages
   the colour of the rock alone (without meadows and trees beside it). On top: the 128 m wall relief, scans at natural size, and the

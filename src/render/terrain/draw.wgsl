@@ -1,5 +1,5 @@
-// The mesh of the ground in the G-buffer pass. Leaves what terrain.wgsl needs to know: the normal of the undisplaced ground and the
-// share and projection plane of the laser field.
+// The mesh of the ground in the G-buffer pass. Leaves what terrain.wgsl needs to know: share and projection plane of the laser field
+// and the normal of the triangle. In the laser field that only gets 8 bits per axis, the normal of the undisplaced wall takes its place.
 #include "shaders/gbuffer.wgsl"
 #include "render/terrain/vertex.wgsl"
 
@@ -34,6 +34,9 @@ struct VertexOut {
   s.velocity = staticMotion(in.rel);
   return packGBuffer(s);
 #else
-  return GBuffer(vec4f(0.0), octEncode(normalize(in.normal)), vec4f(in.rock.x, f32(SHADE_TERRAIN) / 255.0, in.rock.y, 0.0), staticMotion(in.rel));
+  let triangle = octEncode(normalize(cross(dpdy(in.rel), dpdx(in.rel))));
+  let coarse = round((triangle * 0.5 + 0.5) * vec2f(239.0, 255.0)) + vec2f(f32(SHADE_TERRAIN), 0.0);
+  let normal = select(triangle, octEncode(normalize(in.normal)), in.rock.x > 0.002);
+  return GBuffer(vec4f(0.0), normal, vec4f(in.rock.x, coarse.x / 255.0, in.rock.y, coarse.y / 255.0), staticMotion(in.rel));
 #endif
 }

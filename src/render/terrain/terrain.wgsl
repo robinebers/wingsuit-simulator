@@ -122,23 +122,10 @@ fn shadeRock(s: ptr<function, Surface>, p: vec3f, dx: vec3f, dy: vec3f, metres: 
   else if (share >= 0.5) { (*s).shade = SHADE_DEFAULT; (*s).translucency = 0.0; (*s).custom = 0.5; }
 }
 
-fn isTerrain(q: vec2i) -> bool { return all(q < vec2i(frame.renderSize)) && shadeId(textureLoad(materialTex, q, 0)) == SHADE_TERRAIN; }
-
-/** How far the visible point moves from one pixel to the next along `axis`. */
-fn derivative(q: vec2i, axis: vec2i, depth: f32, rel: vec3f, n: vec3f) -> vec3f {
-  // Depth is linear on the screen along a plane, so the neighbour on the same surface is the one whose depth differs less.
-  let before = isTerrain(q - axis);
-  let after = isTerrain(q + axis);
-  if (before || after) {
-    let a = depth - textureLoad(depthTex, q - axis, 0).r;
-    let b = textureLoad(depthTex, q + axis, 0).r - depth;
-    let step = select(b, a, before && (!after || abs(a) < abs(b)));
-    return relFromDepth((vec2f(q + axis) + 0.5) * frame.invRenderSize, depth + step) - rel;
-  }
-  // Alone between blades of grass: along the plane of the ground.
-  let r = select(-frame.camUp * frame.tanHalfFov.y, frame.camRight * frame.tanHalfFov.x, axis.x == 1) * 2.0 * select(frame.invRenderSize.y, frame.invRenderSize.x, axis.x == 1) * dot(rel, frame.camFwd);
+/** How far the visible point moves from one pixel to the next, whose view ray is `r` further: along the plane of the triangle with normal n. */
+fn derivative(rel: vec3f, r: vec3f, n: vec3f) -> vec3f {
   let next = rel + r;
-  return next * clamp(dot(rel, n) / min(dot(next, n), -1e-6), 0.25, 4.0) - rel;
+  return next * clamp(dot(rel, n) / min(dot(next, n), -1e-6), 0.02, 50.0) - rel;
 }
 
 struct Out {
@@ -149,17 +136,20 @@ struct Out {
 @fragment fn fs(in: FsIn) -> Out {
   let q = vec2i(in.pos.xy);
   let drawn = textureLoad(materialTex, q, 0);
-  if (shadeId(drawn) != SHADE_TERRAIN) { discard; }
+  if (shadeId(drawn) < SHADE_TERRAIN) { discard; }
   let depth = textureLoad(depthTex, q, 0).r;
   let rel = relFromDepth(in.uv, depth);
-  let meshNormal = octDecode(textureLoad(normalTex, q, 0).rg);
   let laser = drawn.xz;   // share of the laser field, projection plane
+  let meshNormal = octDecode(textureLoad(normalTex, q, 0).rg);
+  var triangle = meshNormal;
+  if (laser.x > 0.002) { triangle = octDecode(vec2f((drawn.y * 255.0 - f32(SHADE_TERRAIN)) / 239.0, drawn.w) * 2.0 - 1.0); }
   let abs_ = rel + frame.camPos;
   let p = abs_.xz;
   let metres = length(rel) * frame.pixelAngle;
   let bias = exp2(frame.mipBias);
-  let dx = derivative(q, vec2i(1, 0), depth, rel, meshNormal) * bias;
-  let dy = derivative(q, vec2i(0, 1), depth, rel, meshNormal) * bias;
+  let pixel = 2.0 * dot(rel, frame.camFwd) * frame.tanHalfFov * frame.invRenderSize;
+  let dx = derivative(rel, frame.camRight * pixel.x, triangle) * bias;
+  let dy = derivative(rel, -frame.camUp * pixel.y, triangle) * bias;
 
   var s = defaultSurface();
   s.normal = rasterNormal(p, dx.xz, dy.xz);
