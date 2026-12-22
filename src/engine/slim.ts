@@ -9,8 +9,8 @@ import { Reach, textureKind } from './reach';
 const STAGE = { vertex: 1, fragment: 2, compute: 4 } as const;
 type StageName = keyof typeof STAGE;
 type PipelineDescriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
-/** The smaller layout of every group, undefined where the group fits as it is. */
-type Needs = (GPUBindGroupLayout | undefined)[];
+/** For every group its smaller layout and the content of the one it replaces, undefined where the group fits as it is. */
+export type Needs = ({ whole: string; small: GPUBindGroupLayout } | undefined)[];
 
 /** What the objects of a device were made from. */
 export interface Sources {
@@ -28,6 +28,7 @@ export class Slim {
   private layouts = new Map<string, GPUBindGroupLayout>();
   private needs = new WeakMap<GPUPipelineBase, Needs>();
   private made = new WeakMap<GPUBindGroup, { from: GPUBindGroupDescriptor; small: Map<GPUBindGroupLayout, GPUBindGroup> }>();
+  private keys = new WeakMap<GPUBindGroupLayout, string>();
   private createGroup: GPUDevice['createBindGroup'];
 
   constructor(private device: GPUDevice, private sources: Sources) {
@@ -63,10 +64,10 @@ export class Slim {
       const key = JSON.stringify(small);
       let layout = this.layouts.get(key);
       if (!layout) this.layouts.set(key, (layout = this.device.createBindGroupLayout({ label: `${groups[i].label}, slim`, entries: small })));
-      return layout;
+      return { whole: this.key(groups[i]), small: layout };
     });
     if (!needs.some(Boolean)) return { desc, kinds };
-    return { desc: { ...desc, layout: this.device.createPipelineLayout({ bindGroupLayouts: groups.map((g, i) => needs[i] ?? g) }) }, needs, kinds };
+    return { desc: { ...desc, layout: this.device.createPipelineLayout({ bindGroupLayouts: groups.map((g, i) => needs[i]?.small ?? g) }) }, needs, kinds };
   }
 
   /** The pipeline made from what shrink() returned. */
@@ -74,8 +75,18 @@ export class Slim {
     if (needs) this.needs.set(pipeline, needs);
   }
 
-  private small(group: GPUBindGroup, layout: GPUBindGroupLayout) {
-    const m = this.made.get(group)!;
+  /** Two layouts with the same content are the same to WebGPU. */
+  private key(layout: GPUBindGroupLayout) {
+    let k = this.keys.get(layout);
+    if (k === undefined) this.keys.set(layout, (k = JSON.stringify(this.sources.entries.get(layout) ?? null)));
+    return k;
+  }
+
+  /** The group to bind for a pipeline. One that some earlier pipeline left behind does not fit and stays. */
+  private fit(group: GPUBindGroup | null, need: Needs[number]) {
+    const m = group && need && this.made.get(group);
+    if (!m || this.key(m.from.layout) !== need.whole) return group;
+    const layout = need.small;
     let g = m.small.get(layout);
     if (!g) {
       const has = new Set(this.sources.entries.get(layout)!.map((e) => e.binding));
@@ -85,6 +96,7 @@ export class Slim {
   }
 
   private watch(pass: GPURenderPassEncoder | GPUComputePassEncoder) {
+    const fit = this.fit.bind(this), needs = this.needs;
     type Rest = [Iterable<number>?];
     interface Bound { group: GPUBindGroup | null; rest: Rest; set: GPUBindGroup | null }
     interface State { needs?: Needs; bound: Bound[] }
@@ -92,25 +104,23 @@ export class Slim {
     const state = (p: object) => { let s = states.get(p); if (!s) states.set(p, (s = { bound: [] })); return s; };
     const setGroup = pass.setBindGroup as (this: object, i: number, g: GPUBindGroup | null, ...rest: Rest) => undefined;
     const setPipeline = pass.setPipeline as (this: object, p: GPUPipelineBase) => undefined;
-    const fit = (b: Bound, layout: GPUBindGroupLayout | undefined) => (b.group && layout ? this.small(b.group, layout) : b.group);
     Object.assign(pass, {
       setBindGroup(this: object, i: number, group: GPUBindGroup | null, ...rest: Rest) {
-        const s = state(this), b: Bound = { group, rest, set: null };
-        s.bound[i] = b;
-        b.set = fit(b, s.needs?.[i]);
-        return setGroup.call(this, i, b.set, ...rest);
+        const s = state(this), set = fit(group, s.needs?.[i]);
+        s.bound[i] = { group, rest, set };
+        return setGroup.call(this, i, set, ...rest);
       },
-      setPipeline: ((small) => function (this: object, p: GPUPipelineBase) {
+      setPipeline(this: object, p: GPUPipelineBase) {
         const s = state(this);
-        s.needs = small.get(p);
+        s.needs = needs.get(p);
         s.bound.forEach((b, i) => {
-          const g = fit(b, s.needs?.[i]);
+          const g = fit(b.group, s.needs?.[i]);
           if (g === b.set) return;
           b.set = g;
           setGroup.call(this, i, g, ...b.rest);
         });
         return setPipeline.call(this, p);
-      })(this.needs),
+      },
     });
   }
 }

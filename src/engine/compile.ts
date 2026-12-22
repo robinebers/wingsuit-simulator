@@ -5,10 +5,10 @@
  * The others compile in parallel by themselves and never start a worker.
  */
 import type { Job, Recipe, Reply } from './compile.worker';
-import { Slim, stagesOf, type Sources } from './slim';
+import { Slim, stagesOf, type Needs, type Sources } from './slim';
 
 type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
-interface Request { desc: Descriptor; full: Descriptor; needs?: (GPUBindGroupLayout | undefined)[]; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
+interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
 const WORKERS = 6;
 /** The first picture needs these and the loaders in engine/, everything else can come later. */
