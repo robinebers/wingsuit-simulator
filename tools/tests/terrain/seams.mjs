@@ -12,11 +12,12 @@ const o = parseArgs('node tools/tests/terrain/seams.mjs --view a,b', { view: { t
 await run(async () => {
   await lockShared('terrain seams');
   const views = JSON.parse(fs.readFileSync(path.join(TOOLS, 'views.json'), 'utf8')).views;
-  const app = await openApp({ ...o, page: '/tools/tests/terrain/index.html', query: `terrain=test${o.stream ? '&jobs=5&pool=0.12&detail=0.5&readback=250' : ''}${o.query ? '&' + o.query : ''}` });
+  const app = await openApp({ ...o, page: '/tools/tests/terrain/index.html', query: `terrain=test${o.stream ? '&jobs=5&pool=0.12&detail=0.5&readback=250' : '&still'}${o.query ? '&' + o.query : ''}` });
   let bad = 0;
   for (const name of o.view.split(',')) {
     await app.apply({ fov: 65, ...views[name] });
-    if (!o.stream) { await app.settle(20); await app.step(4); }
+    if (!o.stream) await app.settle(60);
+    await app.step(4);
     for (let round = 0; round < (o.stream ? 5 : 1); round++) {
     const r = await app.ev('seams', 120e3, async (stream) => {
       if (stream) {
@@ -109,7 +110,7 @@ await run(async () => {
       return { twins, state: { fresh: freshDrawn, reach: +reach.toFixed(2), settled, busy, missing, thrift: +thrift.toFixed(2), pressure: +pressure.toFixed(2), finest: Math.min(...drawn.map((c) => c.level)) }, chunks: drawn.length, triangles, degenerate, edges: edges.size, open, border, levels, where, radius: window.__terrain.radius.slice(0, 8), morph: morph.slice(0, 6) };
     }, o.stream ? round + 1 : 0);
     bad += r.open;
-    console.log(`${r.open ? 'OPEN' : 'ok  '} ${name}: ${r.open} open edges of ${r.edges}, ${r.chunks} chunks, ${r.triangles} triangles, ${r.degenerate} degenerate, ${r.border} on the world border${o.stream ? '  ' + JSON.stringify(r.state) : ''}`);
+    console.log(`${r.open ? 'OPEN' : 'ok  '} ${name}: ${r.open} open edges of ${r.edges}, ${r.chunks} chunks, ${r.triangles} triangles, ${r.degenerate} degenerate, ${r.border} on the world border  ${JSON.stringify(r.state)}`);
     if (r.open) console.log(r.twins.map((t) => '  twin ' + JSON.stringify(t)).join('\n'));
     if (r.open) console.log(`  by level pair ${JSON.stringify(r.levels)}\n${r.where.map((w) => `  at ${w.at} dist ${w.distance} levels ${w.levels} morph ${w.morph.map((m) => m.toFixed(3))} length ${w.length} planes ${JSON.stringify(w.plane)}`).join('\n')}`);
     }

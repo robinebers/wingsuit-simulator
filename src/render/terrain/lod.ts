@@ -63,8 +63,8 @@ export interface Chunk {
 }
 export const ALL_OCTANTS = 255;
 
-/** A place around which chunks are kept ready, none finer than `finest`. */
-export interface Focus { at: Vec3; finest: number }
+/** A place around which chunks are kept ready, none finer than `finest`. `stand`: somebody stands there, that ground comes first. */
+export interface Focus { at: Vec3; finest: number; stand?: boolean }
 /** Chunks to draw and which of their octants. Only the first `count` entries are valid. */
 export interface Cut { chunks: Chunk[]; masks: number[]; count: number }
 export const createCut = (): Cut => ({ chunks: [], masks: [], count: 0 });
@@ -74,6 +74,8 @@ const SPACING = 73;
 /** Chunks are made this much further out than they are drawn. */
 const MARGIN = 1.12;
 const HIDDEN = 100;
+/** Ground this close to somebody who stands there comes before everything else, metres. */
+const UNDERFOOT = 2;
 /** Frames between two searches while nothing moves. */
 const REST = 8;
 
@@ -125,7 +127,7 @@ export class ChunkTree {
     if (!cut && this.rest-- > 0 && !this.moved(focus)) return;
     this.rest = REST;
     this.search++;
-    this.focus = focus.map((f) => ({ at: [...f.at], finest: f.finest }));
+    this.focus = focus.map((f) => ({ ...f, at: [...f.at] }));
     this.planes = planes;
     this.wanted.length = 0;
     for (const c of this.roots) this.require(c, Infinity);
@@ -149,18 +151,20 @@ export class ChunkTree {
     const { level } = c;
     let near = Infinity;
     let fine = Infinity;
+    let first = false;
     for (let i = 0; i < this.focus.length; i++) {
       const f = this.focus[i];
       if (level < f.finest) continue;
       const d = distance(c, f.at);
       if (d < near) near = d;
+      if (f.stand && d < UNDERFOOT) first = true;
       if (level > f.finest && d < fine) fine = d;
     }
     if (near >= range) return;
     c.used = this.search;
     if (c.state === State.New) {
       // In view first, then coarse before fine: a chunk is never started before all those above it.
-      c.urgency = (inView(c, this.pos, this.planes) ? 0 : HIDDEN) + TOP_LEVEL - level + Math.min(near / range, 1);
+      c.urgency = (first ? -HIDDEN : inView(c, this.pos, this.planes) ? 0 : HIDDEN) + TOP_LEVEL - level + Math.min(near / range, 1);
       this.wanted.push(c);
     }
     if (level === 0) return;
@@ -185,12 +189,13 @@ export class ChunkTree {
       if (c.urgency < HIDDEN) this.missing++;
       if ((this.settled || c.urgency < HIDDEN) && d < this.limit[c.level]) this.limit[c.level] = d;
     }
+    const calm = this.settled;
     if (!late) this.settled = true;
     let outer = Infinity;
     for (let k = TOP_LEVEL; k >= 0; k--) {
       const v = voxelSize(k);
       let r = Math.min(this.range[k] * this.detail[k], this.limit[k], outer - SPACING * v);
-      if (this.settled) r = Math.min(r, this.radius[k] + this.range[k] * dt * 1.2); // grows back calmly
+      if (calm) r = Math.min(r, this.radius[k] + this.range[k] * dt * 1.2); // grows back calmly
       outer = this.radius[k] = r < 6 * v ? 0 : r;
     }
   }

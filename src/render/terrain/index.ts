@@ -17,14 +17,15 @@ const params = new URLSearchParams(location.search);
 const JOBS = Number(params.get('jobs') ?? Infinity);
 /** tools/tests/terrain/seams.mjs needs everything that surrounds the camera, not only what is in view. */
 const TEST = params.get('terrain') === 'test';
+/** The tools take pictures when everything is there, and nobody minds slow frames until then. */
+const STILL = params.has('still');
 
 /**
- * GPU time for new chunks: this share of a frame, within these milliseconds. After a cut, while chunks are missing in view, more.
+ * GPU time for new chunks: this share of a frame, and at least these milliseconds. A slow GPU draws fewer frames in the same time, so
+ * the share stays, however long they get. After a cut, while chunks are missing in view, more.
  */
-const SHARE = 0.2;
-const LEAST = 1.5;
-const MOST = 2.5;
-const HURRY = 4;
+const CALM = { share: 0.15, least: 1.5 };
+const HURRY = { share: 0.3, least: 8 };
 
 export interface TerrainModule extends Module {
   /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
@@ -171,7 +172,11 @@ export default function createTerrain(): TerrainModule {
       const pos = f.view.pos;
       const moved = Math.hypot(pos[0] - last[0], pos[1] - last[1], pos[2] - last[2]);
       const jump = f.cut || moved > 25;
-      if (jump) velocity = [0, 0, 0];
+      if (jump) {
+        velocity = [0, 0, 0];
+        thrift = 1;
+        tight = 0;
+      }
       else if (f.dt > 1e-3) {
         const k = 1 - Math.exp(-f.dt * 8);
         velocity = velocity.map((v, i) => v + ((pos[i] - last[i]) / f.dt - v) * k) as Vec3;
@@ -184,7 +189,7 @@ export default function createTerrain(): TerrainModule {
       if ((f.state.phase === 'title' || f.state.phase === 'countdown') && Math.hypot(pilot[0] - pos[0], pilot[2] - pos[2]) < 4000) {
         // The flight begins with a cut to the pilot and a fall along their view.
         const ahead = quat.rotate(f.state.quat, [0, -0.5, -0.85]);
-        focus.push({ at: pilot, finest: 0 }, { at: pilot.map((v, i) => v + ahead[i] * 90) as Vec3, finest: 2 });
+        focus.push({ at: pilot, finest: 0, stand: true }, { at: pilot.map((v, i) => v + ahead[i] * 90) as Vec3, finest: 2 });
       }
       // What speeds past is blurred anyway: no 6 cm triangles in fast flight.
       const speed = Math.hypot(...velocity);
@@ -193,7 +198,8 @@ export default function createTerrain(): TerrainModule {
       mesher.adopt(tree.search);
       tree.update(focus, f.view.planes, jump);
       interval += (f.dt * 1000 - interval) * 0.1;
-      const time = f.warm ? Infinity : !tree.settled && tree.missing ? HURRY : clamp(interval * SHARE, LEAST, MOST);
+      const { share, least } = !tree.settled && tree.missing ? HURRY : CALM;
+      const time = f.warm || STILL ? Infinity : Math.max(least, interval * share);
       stats.started = mesher.start(tree.wanted, Math.min(mesher.affords(time, f.dt * 1000), JOBS));
       tree.pick(f.dt);
 
