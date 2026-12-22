@@ -1,14 +1,13 @@
 /**
  * The encoder writes down the squared error it believes every block has. This test decodes the blocks with the GPU's
- * BC7 hardware and requires the same number for every single block. A wrong partition, anchor, bit offset, rotation or
- * rounding rule cannot pass. The inputs are built so that every mode, partition and rotation gets used.
+ * BC7 hardware and requires the same number for every single block. A wrong anchor, bit offset, rotation or rounding rule
+ * cannot pass. The inputs are built so that every mode and rotation gets used.
  */
 import shader from '../../../src/engine/assets/bc7.wgsl?raw';
 import { type Defines, preprocess } from '../../../src/engine/assets/gpu';
 import { errors, makeDevice, readTexture, type TestResult } from './harness';
 
 const N = 1024, B = N / 4;
-const PATTERN = [...shader.match(/const PATTERN = array<u32, 64>\(([^)]*)\)/)![1].matchAll(/0x[0-9a-f]+/g)].map((m) => +m[0]);
 
 function rng(seed: number) { let s = seed >>> 0; return () => { s = (Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 12), 0x297a2d39); return ((t ^ (t >>> 15)) >>> 0) / 4294967296; }; }
 const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
@@ -30,8 +29,6 @@ const inputs: Record<string, () => Uint8Array> = {
   solid: () => image(3, (r) => { const m = v4(r, 256); return () => m; }),
   gradients: () => image(4, (r) => { const m = v4(r, 255), gx = v4(r, 60).map((v) => v - 30), gy = v4(r, 60).map((v) => v - 30); return (x, y) => m.map((v, c) => v + gx[c] * (x - 1.5) + gy[c] * (y - 1.5)); }),
   opaqueNoise: () => image(7, (r) => { const m = v4(r, 255); return () => [...m.map((v) => v + (r() - 0.5) * 60).slice(0, 3), 255]; }),
-  // Two different lines, split by partition b % 64.
-  partitions: () => image(5, (r, b) => { const p = PATTERN[b % 64], a = v4(r, 255), c = v4(r, 255), da = v4(r, 80).map((v) => v - 40), dc = v4(r, 80).map((v) => v - 40); return (x, y) => { const t = r() * 2 - 1; return ((p >> (y * 4 + x)) & 1 ? a.map((v, k) => v + da[k] * t) : c.map((v, k) => v + dc[k] * t)); }; }),
   // One line plus one channel that does its own thing. The channel changes from block to block.
   rotations: () => image(6, (r, b) => { const m = v4(r, 255), d = v4(r, 120).map((v) => v - 60), k = b & 3; return () => { const t = r() * 2 - 1, u = r() * 2 - 1; return m.map((v, c) => v + (c === k ? u * 90 : d[c] * t)); }; }),
 };
@@ -54,7 +51,7 @@ export const tests = {
       @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) i: vec3u) { textureStore(d, i.xy, textureLoad(s, i.xy, 0)); }` }) } });
     const dump = q.get('dump');
     const images: { name: string; data: string }[] = [];
-    for (const [variant, defs] of Object.entries<Defines>({ opaque: { FREE_P: true, TOP: 8, CHECK: true }, exactAlpha: { TOP: 4, CHECK: true }, alpha: { ALPHA: true, WEIGHTS: 'vec4f(1)', TOP: 8, CHECK: true }, weighted: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', TOP: 4, CHECK: true } })) {
+    for (const [variant, defs] of Object.entries<Defines>({ opaque: { FREE_P: true, CHECK: true }, exactAlpha: { CHECK: true }, alpha: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 12, CHECK: true }, weighted: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', SPLITS: 3, CHECK: true } })) {
       const module = device.createShaderModule({ code: preprocess(shader, defs) });
       const pipe = await device.createComputePipelineAsync({ layout: 'auto', compute: { module } });
       for (const [name, make] of Object.entries(inputs)) {
@@ -103,10 +100,11 @@ export const tests = {
         }
       }
     }
-    const cover = (v: string, m: number, n: number) => Array.from({ length: n }, (_, i) => i).filter((i) => !seen[v].has(`m${m}:${i}`));
-    const missing = { mode1: cover('opaque', 1, 64), mode3: cover('opaque', 3, 64), mode7: cover('alpha', 7, 64), mode1InAlpha: cover('alpha', 1, 64), mode5: cover('alpha', 5, 4), mode4: cover('alpha', 4, 8) };
+    // Index = rotation * 4 + kind, see guessSplits in the shader.
+    const cover = (m: number, kinds: number[]) => [0, 4, 8, 12].flatMap((r) => kinds.map((k) => r + k)).filter((i) => !seen.alpha.has(`m${m}:${i}`));
+    const missing = { mode5: cover(5, [0]), mode4: cover(4, [1, 2]) };
     if (Object.values(missing).some((m) => m.length)) ok = false;
-    return { ok: ok && !errors.length, errors, unusedPartitionsOrRotations: missing, out, images };
+    return { ok: ok && !errors.length, errors, unusedSplits: missing, out, images };
   },
 };
 

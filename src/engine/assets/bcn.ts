@@ -13,9 +13,9 @@ import { computePipeline, mipCount, requireFeatures, uniformBuffer } from './gpu
 export type BlockFormat = 'bc7-opaque' | 'bc7' | 'bc7-normals' | 'bc5' | 'bc5-ba' | 'bc4';
 
 const VARIANTS = {
-  'bc7-opaque': { label: 'bc7', code: bc7, defines: { ALPHA: false, FREE_P: true, CHECK: false, TOP: 4 } },
-  bc7: { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1)', FREE_P: false, CHECK: false, TOP: 4 } },
-  'bc7-normals': { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.4, 0.4)', FREE_P: false, CHECK: false, TOP: 4 } },
+  'bc7-opaque': { label: 'bc7', code: bc7, defines: { ALPHA: false, FREE_P: true, CHECK: false } },
+  bc7: { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 3, CHECK: false } },
+  'bc7-normals': { label: 'bc7', code: bc7, defines: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.4, 0.4)', SPLITS: 3, CHECK: false } },
   bc5: { label: 'bc45', code: bc45, defines: { TWO: true, BLUE_ALPHA: false } },
   'bc5-ba': { label: 'bc45', code: bc45, defines: { TWO: true, BLUE_ALPHA: true } },
   bc4: { label: 'bc45', code: bc45, defines: { TWO: false, BLUE_ALPHA: false } },

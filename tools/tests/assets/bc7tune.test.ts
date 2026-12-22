@@ -21,9 +21,9 @@ export const tests = {
     const file = (n: string) => (/^\d_\d$/.test(n) ? `color_L0_${n}.webp` : `${n}.png`);
     const tiles = await Promise.all(names.map((n) => load(device, `/testdata/${file(n)}`)));
     const all: Record<string, Defs> = {
-      t4: { FREE_P: true, TOP: 4 }, t8: { FREE_P: true, TOP: 8 }, t4exactAlpha: { TOP: 4 },
-      alpha4: { ALPHA: true, WEIGHTS: 'vec4f(1)', TOP: 4 }, alpha8: { ALPHA: true, WEIGHTS: 'vec4f(1)', TOP: 8 },
-      w50: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.5, 0.5)', TOP: 4 }, w25: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', TOP: 4 }, w12: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.12, 0.12)', TOP: 4 },
+      opaque: { FREE_P: true }, exactAlpha: {},
+      s1: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 1 }, s3: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 3 }, s12: { ALPHA: true, WEIGHTS: 'vec4f(1)', SPLITS: 12 },
+      w50: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.5, 0.5)', SPLITS: 3 }, w25: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', SPLITS: 3 }, w12: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.12, 0.12)', SPLITS: 3 },
     };
     const pick = (q.get('v') ?? Object.keys(all).join('+')).split('+');
     const out: Record<string, unknown> = {};
