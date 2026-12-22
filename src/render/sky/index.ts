@@ -23,7 +23,7 @@ const U_BYTES = 16 * 9;
 /** Lowest value (1st percentile) and width (to the 99th) of the raw noise channels, measured with tools/tests/sky/noise.mjs. */
 const NOISE_RANGE = { SG: 0.443, WG: 0.502, SB: 0.439, WB: 0.506, SA: 0.318, WA: 0.666, DR: 0.443, VR: 0.475, DG: 0.408, VG: 0.517, DB: 0.463, VB: 0.462 };
 
-export default function createSky(): Module & { readonly debug: Record<string, unknown>; readonly skip: Set<string> } {
+export default function createSky(): Module & { readonly pending: number; readonly debug: Record<string, unknown>; readonly skip: Set<string> } {
   const skip = new Set<string>();
   let k: Record<'trans' | 'multi' | 'skyview' | 'feat' | 'env' | 'shape' | 'mips' | 'occupy' | 'gap' | 'light' | 'shadow' | 'air' | 'dirs' | 'sum' | 'trace' | 'composite' | 'camera' | 'tiles' | 'shadowMean', Kernel>;
   let uniform: GPUBuffer;
@@ -186,6 +186,8 @@ export default function createSky(): Module & { readonly debug: Record<string, u
 
   return {
     name: 'sky',
+    /** The first frame builds everything at once. */
+    get pending() { return phase < 0 ? 1 : 0; },
     /** Passes the test bench switches off to measure them. */
     skip,
     /** For the test bench. */

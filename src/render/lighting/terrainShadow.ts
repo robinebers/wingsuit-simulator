@@ -71,6 +71,10 @@ export class TerrainShadows {
     eng.setShared('terrainShadowL1', this.maps[1].texture.createView());
   }
 
+  get pending() {
+    return this.sun && !this.job ? 0 : 1;
+  }
+
   /** Forget the maps, for example after a finer height raster arrived. */
   invalidate() {
     this.sun = null;

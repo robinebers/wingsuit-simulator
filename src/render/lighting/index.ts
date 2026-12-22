@@ -24,7 +24,7 @@ export interface Tune {
   debug?: string;
 }
 
-export default function createLighting(): Module {
+export default function createLighting(): Module & { readonly pending: number } {
   const params = new URLSearchParams(location.search);
   let shadows: TerrainShadows;
   let ground: GroundLight;
@@ -61,6 +61,9 @@ export default function createLighting(): Module {
 
   return {
     name: 'lighting',
+    get pending() {
+      return shadows && ground ? shadows.pending + ground.pending : 1;
+    },
     async init(eng) {
       const d = eng.device;
       const { frame, light } = eng.layouts;
@@ -118,7 +121,7 @@ export default function createLighting(): Module {
       const before = shadows.sun;
       shadows.encode(f, sunDirection(f.state.sunAzimuth, f.state.sunElevation));
       if (before !== shadows.sun && (!before || Math.hypot(...before.map((v, i) => v - shadows.sun![i])) > 0.02)) ground.refresh();
-      ground.encode(f, tune.bounce);
+      ground.encode(f, tune.bounce, (f as FrameInfo & { warm?: boolean }).warm);
     },
 
     shadow: (eng, f, pass, cascade) => testObjects?.shadow?.(eng, f, pass, cascade),

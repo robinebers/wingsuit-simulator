@@ -11,7 +11,6 @@ moment. Public functions are in `api.wgsl` (through `shaders/light.wgsl`), units
 | `cloudShadow(abs)` | 0..1 of it that the clouds let through, right above, inside and below the deck |
 | `skyRadiance(dir)` | clear sky in a direction, no sun disc, no clouds |
 | `skyIrradiance(n)` | light of sky and clouds on a surface facing n. **No light from the ground**: a surface facing down gets almost nothing |
-| `skyReflection(dir, roughness)` | mirror image of sky, clouds and landscape around the camera, blurred for rough surfaces |
 | `applyAtmosphere(color, rel)` | air, haze, fog, rain **and clouds** in front of a forward shaded pixel |
 | `rainbow(dir)` | colour of sunlit drops in a view direction, for spray: multiply with sun illuminance and the optical depth of the drops |
 | `state.inCloud` | 0..1 cloud density around the camera, from a GPU readback, 2 to 3 frames late |
@@ -19,7 +18,8 @@ moment. Public functions are in `api.wgsl` (through `shaders/light.wgsl`), units
 ## Frame
 
 `prepare`: tables → light volume of the clouds (a slice per frame) → cloud shadow map (32 rows per frame) → sky light probe → air volume → camera
-probe → reflection map. `shade`: tiles → cloud rays → composite → motion vectors.
+probe. `shade`: tiles → cloud rays → composite. The composite leaves the distance of a cloud that covers a surface in the alpha of the lit image; the
+post module's `prep.wgsl` moves such a pixel with the wind.
 
 | File | Job |
 |---|---|
@@ -29,9 +29,9 @@ probe → reflection map. `shade`: tiles → cloud rays → composite → motion
 | `clouds.wgsl` | the cloud field, one function of position, terrain and weather |
 | `volume.wgsl` | light volume and empty-space field |
 | `cloud_light.wgsl` | light inside clouds |
-| `tiles.wgsl`, `trace.wgsl`, `composite.wgsl`, `velocity.wgsl` | drawing |
+| `tiles.wgsl`, `trace.wgsl`, `composite.wgsl` | drawing |
 | `air.wgsl` | haze, fog, rain, light shafts |
-| `cloud_shadow.wgsl`, `probe.wgsl`, `environment.wgsl`, `camera_probe.wgsl` | light for everybody else |
+| `cloud_shadow.wgsl`, `probe.wgsl`, `camera_probe.wgsl` | light for everybody else |
 
 ## Air
 

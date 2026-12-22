@@ -10,6 +10,9 @@ const ATLAS_MIPS = 8;
 const STAGING: [number, number] = [1024, 128];
 const HORIZON: [number, number] = [2048, 3072];
 
+/** Every round adds one bounce. After six even fresh snow, which returns nine tenths, has little left to add. */
+const ROUNDS = 6;
+
 /** One tile of the bounce atlas (see api.wgsl) and the piece of it that is computed per frame while nothing special happens. */
 interface Tile {
   kind: 'outgoing' | 'gather';
@@ -41,6 +44,8 @@ export class GroundLight {
   /** Position in the endless round over TILES. */
   private at = { tile: 0, row: 0, column: 0 };
   private fullIn: number[] = [];
+  /** Rounds left until the light has gone back and forth often enough. */
+  pending = ROUNDS;
   private floor!: CliffFloor;
 
   constructor(private eng: Engine) {
@@ -145,12 +150,14 @@ export class GroundLight {
   /** The light changed abruptly: compute whole rounds now, and again once the sky tables have caught up. */
   refresh() {
     this.fullIn = [0, 2, 3];
+    this.pending = ROUNDS;
   }
 
-  encode(f: FrameInfo, slices = 1) {
+  /** `whole` computes a whole round while any are pending, for frames that may take long. */
+  encode(f: FrameInfo, slices = 1, whole = false) {
     this.slots.begin();
     this.fullIn = this.fullIn.map((n) => n - 1);
-    if (this.fullIn.some((n) => n < 0)) {
+    if (this.fullIn.some((n) => n < 0) || (whole && this.pending)) {
       this.fullIn = this.fullIn.filter((n) => n >= 0);
       this.at = { tile: 0, row: 0, column: 0 };
       do this.advance(f, true);
@@ -183,6 +190,7 @@ export class GroundLight {
     if (at.row < t.size) return;
     at.row = 0;
     at.tile = (at.tile + 1) % TILES.length;
+    if (at.tile === 0 && this.pending) this.pending--;
     // The gather step reads the mips of the outgoing light.
     if (TILES[at.tile].kind === 'gather' && t.kind === 'outgoing') this.mips(f);
   }
