@@ -1,6 +1,6 @@
 import { Compiler } from './compile';
 
-/** Device creation. The target is desktop Chrome on Apple Silicon, so we ask for everything it offers and require the core. */
+/** Device creation. The targets are Chrome and Safari on Apple Silicon, desktop and phone, so we ask for everything they offer and require the core. */
 
 const REQUIRED: GPUFeatureName[] = ['texture-compression-bc', 'float32-filterable', 'shader-f16'];
 const OPTIONAL = [

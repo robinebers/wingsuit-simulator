@@ -81,9 +81,6 @@ const jobs = {
   async lines() {
     const { packLines } = await import('./tables.mjs');
     records('world/lines.bin.gz', packLines(json('world/lines.json')));
-    // The game draws no roads or rails, it only needs to know where the surface tiles are.
-    const { roads, rails, ...rest } = json('world/vectors.json');
-    writeFileSync(join(PUBLIC, 'world/vectors.json'), JSON.stringify(rest));
   },
   async ground() {
     const { packPlants, packRocks } = await import('./ground.mjs');

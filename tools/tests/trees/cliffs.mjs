@@ -18,9 +18,9 @@ const L0 = JSON.parse(readFileSync(join(R, 'public/world/heights.json'))).levels
 const tiles = new Map();
 const at = (x, z) => {
   const i = Math.min(8191, Math.max(0, Math.floor(x + 4608))), j = Math.min(8191, Math.max(0, Math.floor(z + 4096)));
-  const key = `${i >> 11}_${j >> 11}`;
-  if (!tiles.has(key)) tiles.set(key, decodeHeights(un(`height_L0_${key}.hz`, join(R, 'public/world')), 2048));
-  return L0.min + (tiles.get(key)[(j & 2047) * 2048 + (i & 2047)] / 65535) * (L0.max - L0.min);
+  const key = `${i >> 10}_${j >> 10}`;
+  if (!tiles.has(key)) tiles.set(key, decodeHeights(new Uint8Array(readFileSync(join(R, `public/world/height_L0_${key}.bin`))).buffer, 1024));
+  return L0.min + (tiles.get(key)[(j & 1023) * 1024 + (i & 1023)] / 65535) * (L0.max - L0.min);
 };
 {
   const f = new Float32Array(raw.buffer), inner = (i) => f[i * 3] > -4600 && f[i * 3] < 3576 && f[i * 3 + 1] > -4088 && f[i * 3 + 1] < 4088;

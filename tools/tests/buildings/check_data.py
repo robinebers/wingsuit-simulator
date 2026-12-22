@@ -101,10 +101,8 @@ Y = json.loads((W / "hydro.json").read_text()); A = np.frombuffer(gzip.decompres
 Q = np.concatenate([A[f["start"]:f["start"] + f["count"]] for f in Y["falls"]]); d = Q[:, 1] - ter.h(Q[:, 0], Q[:, 2])
 say(np.percentile(d, .5) > -1., f"{len(Y['falls'])} falls: water at most {-d.min():.1f} m inside the terrain raster, 99.5 % less than {-np.percentile(d, .5):.2f} m")
 up = max((np.diff(A[s["start"]:s["start"] + s["count"], 1]).max() if s["count"] > 1 else 0) for s in Y["streams"]); say(up < 1e-3, f"{len(Y['streams'])} streams never run uphill")
-# overlay --------------------------------------------------------------------------------------------------------------
-v = json.loads((W / "vectors.json").read_text()); seen = set(); ok = True
-for lv in v["overlay"]["levels"].values():
-    for t in lv["tiles"]:
-        a = np.frombuffer(gzip.decompress((W / t["file"]).read_bytes()), np.uint8); ok &= a.size == lv["tile"] ** 2 and (W / t["file"]).stat().st_size == t["bytes"]; seen |= set(np.unique(a).tolist())
-say(ok and seen <= {6, 7, 8, 9, 10, 255}, f"overlay tiles complete, classes {sorted(seen)}")
+# classes --------------------------------------------------------------------------------------------------------------
+sys.path.insert(0, str(Path(__file__).parents[2] / "geo/world")); import rasters
+for lv in ("L0", "L1", "L2", "L3"):
+    n = np.bincount(rasters.classes(W, lv).ravel(), minlength=11); say(len(n) == 11 and n[6 if lv in ("L0", "L1") else 8:9].all(), f"{lv} has roads and water, cells per class {n.tolist()}")
 print("all good" if not bad else f"{bad} checks failed"); sys.exit(bad > 0)

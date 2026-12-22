@@ -4,16 +4,19 @@ The track is drawn on the map as (x, z, clearance in metres). Along it a linear 
 keeps the clearance and stays flyable: never flatter than the glide, never steeper than a dive, with limited pull-ups and
 push-overs. tools/tests/sim/lines.test.mjs then flies the result with the real physics.
 
-usage: python -I plan-lines.py <public_world_dir> <starts.json> <out.json>
-Needs numpy and scipy. starts.json comes from make-lines.mjs (the first seconds of a hands-off exit).
+usage: python plan-lines.py <public_world_dir> <starts.json> <out.json>
+Needs numpy, scipy and numba. starts.json comes from make-lines.mjs (the first seconds of a hands-off exit).
 """
 import gzip, json, sys
-from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 from scipy.optimize import linprog
 from scipy.sparse import csr_matrix, diags, eye, hstack, vstack
+
+sys.path.insert(0, str(Path(__file__).parents[2] / 'geo/world'))
+import rasters  # noqa: E402
 
 W, STARTS, OUT = sys.argv[1:4]
 STEP = 5.0
@@ -49,19 +52,7 @@ LINES = {
 
 
 def read_heights():
-    m = json.load(open(f'{W}/heights.json'))['levels']['L0']
-    n, t = m['size'], m['tile']
-    H = np.empty((n, n), np.uint16)
-
-    def one(e):
-        b = np.frombuffer(gzip.decompress(open(f"{W}/{e['file']}", 'rb').read()), np.uint8)
-        z = b[:t * t].astype(np.uint16) | (b[t * t:].astype(np.uint16) << 8)
-        r = ((z >> 1) ^ (0 - (z & 1)).astype(np.uint16)).reshape(t, t)
-        v = np.cumsum(np.cumsum(r, 0, dtype=np.uint16), 1, dtype=np.uint16)
-        H[e['ty'] * t:e['ty'] * t + t, e['tx'] * t:e['tx'] * t + t] = v
-    with ThreadPoolExecutor(6) as ex:
-        list(ex.map(one, m['tiles']))
-    return H, m
+    return rasters.height(W, 'L0'), rasters.manifest(W, 'L0', 'height')
 
 
 def read_trees():

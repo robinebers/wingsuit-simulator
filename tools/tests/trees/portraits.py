@@ -4,40 +4,25 @@ import gzip
 import json
 import math
 import sys
+from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 W, K = sys.argv[1], float(sys.argv[2])
 t = np.frombuffer(gzip.open(f'{W}/trees.bin.gz').read(), dtype=[('x', '<f4'), ('z', '<f4'), ('h', 'u1'), ('r', 'u1'), ('s', 'u1'), ('seed', 'u1')])
-L = json.load(open(f'{W}/heights.json'))['levels']['L0']
-tiles = {}
+sys.path.insert(0, str(Path(__file__).parents[2] / 'geo/world'))
+import rasters  # noqa: E402
+
+heights, classes = rasters.metres(W, 'L0'), rasters.classes(W, 'L0')
 
 
 def ground(x, z):
-    i, j = int(x + 4608), int(z + 4096)
-    k = (i >> 11, j >> 11)
-    if k not in tiles:
-        raw = np.frombuffer(gzip.open(f'{W}/height_L0_{k[0]}_{k[1]}.hz').read(), np.uint8)
-        n = 2048
-        q = raw[:n * n].astype(np.uint16) | raw[n * n:].astype(np.uint16) << 8
-        r = ((q >> 1) ^ (0 - (q & 1)).astype(np.uint16)).reshape(n, n)
-        tiles[k] = np.cumsum(np.cumsum(r, axis=1, dtype=np.uint16), axis=0, dtype=np.uint16)
-    return L['min'] + tiles[k][j & 2047, i & 2047] * (L['max'] - L['min']) / 65535
-
-
-surf = {}
+    return float(heights[int(z + 4096), int(x + 4608)])
 
 
 def built(x, z, r=22):
     """Is a building within r metres? Surface class 9."""
     i, j = int(x + 4608), int(z + 4096)
-    k = (i >> 11, j >> 11)
-    if k not in surf:
-        try:
-            surf[k] = np.frombuffer(gzip.open(f'{W}/surf_L0_{k[0]}_{k[1]}.gz').read(), np.uint8).reshape(2048, 2048)
-        except FileNotFoundError:
-            surf[k] = np.zeros((2048, 2048), np.uint8)
-    a, b = j & 2047, i & 2047
-    return bool((surf[k][max(0, a - r):a + r, max(0, b - r):b + r] == 9).any())
+    return bool((classes[max(0, j - r):j + r, max(0, i - r):i + r] == 9).any())
 
 
 P = np.stack([t['x'], t['z']], 1)
