@@ -47,8 +47,8 @@ var<workgroup> body: array<f32, 1000>;
   workgroupBarrier();
   // A cell is occupied when cloud touches it or one of its neighbours at full resolution.
   var m = 0.0;
-  let from = lid.x * 2u + lid.y * 20u + lid.z * 200u;
-  for (var z = 0u; z < 4u; z++) { for (var y = 0u; y < 4u; y++) { for (var x = 0u; x < 4u; x++) { m = max(m, body[from + x + y * 10u + z * 100u]); } } }
+  let start = lid.x * 2u + lid.y * 20u + lid.z * 200u;
+  for (var z = 0u; z < 4u; z++) { for (var y = 0u; y < 4u; y++) { for (var x = 0u; x < 4u; x++) { m = max(m, body[start + x + y * 10u + z * 100u]); } } }
   // The shape is only known at voxel centres: cloud may reach half a voxel further.
   let cell = warpCell(voxel(vec3f(id), SIZE * 0.5).xz, SIZE.x);
   textureStore(outTex, id, vec4f(select(1e5, 0.0, m > 0.5 - min(0.50 * cell, 390.0) / 800.0)));
