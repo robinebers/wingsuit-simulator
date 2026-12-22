@@ -59,6 +59,8 @@ export default function createTerrain(): TerrainModule {
   let velocity: Vec3 = [0, 0, 0];
   /** Share of the full detail that fits into memory. */
   let thrift = 1;
+  /** How many times in a row the memory was full of chunks that are all in use. */
+  let tight = 0;
   /** Milliseconds between frames, smoothed. */
   let interval = 16;
 
@@ -197,11 +199,12 @@ export default function createTerrain(): TerrainModule {
 
       // Memory: forget what was not used for a while, sooner when it gets tight. If even the chunks in use need too much, all levels
       // give way a little and evenly.
-      const pressure = mesher.pressure;
       if (f.index % 8 === 0) {
-        tree.evict(pressure > 0.85 ? 1 : pressure > 0.7 ? 10 : 200, 100, (c) => mesher.free(c));
-        if (mesher.pressure > 0.92) thrift = Math.max(0.25, thrift * 0.97);
-        else if (mesher.pressure < 0.7 && thrift < 1 && f.index % 64 === 0) thrift = Math.min(1, thrift * 1.01);
+        const { pressure } = mesher;
+        const freed = tree.evict(pressure > 0.85 ? 0 : pressure > 0.7 ? 10 : 200, pressure > 0.85 ? 400 : 100, (c) => mesher.free(c));
+        tight = pressure > 0.92 && !freed ? tight + 1 : 0;
+        if (tight > 2) thrift = Math.max(0.25, thrift * 0.97);
+        else if (pressure < 0.7 && thrift < 1 && f.index % 64 === 0) thrift = Math.min(1, thrift * 1.01);
       }
 
       anchor = pos.map(Math.round) as Vec3;
