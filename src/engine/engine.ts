@@ -321,6 +321,7 @@ export class Engine {
     const after = this.added.slice(this.added.indexOf(m) + 1);
     const at = this.modules.findIndex((x) => after.includes(x));
     this.modules.splice(at < 0 ? this.modules.length : at, 0, m);
+    performance.mark(m.name);
   }
 
   /** See Module.pending. */

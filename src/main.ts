@@ -66,7 +66,8 @@ async function boot() {
   const simFile = off.includes('sim') ? null : part<typeof import('./sim')>('./sim/index.ts');
   const audioReady = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts').then((m) => m?.createAudio() ?? null).catch((e) => (console.error('[audio]', e), null));
   let compiled = 0;
-  const gpu = createDevice((share) => { compiled = share; });
+  // The marks show in the browser's own profiler and in the reports of tools/shot/device.mjs.
+  const gpu = createDevice((share) => { if ((compiled = share) === 1) performance.mark('pipelines'); });
   gpu.catch(() => {}); // reported below
   warmUpWorkers();
   const uiModule = params.has('nohud') ? null : await part<typeof import('./ui')>('./ui/index.ts');
@@ -75,6 +76,7 @@ async function boot() {
 
   try {
     const device = await gpu;
+    performance.mark('gpu');
     void device.lost.then(({ reason }) => reason !== 'destroyed' && restart(() => ui?.showError(uiModule!.GPU_LOST.title, uiModule!.GPU_LOST.detail)));
     compileLoaders(device);
     const eng = new Engine(device, canvas);
@@ -87,6 +89,7 @@ async function boot() {
       }
     });
     eng.compile();
+    performance.mark('code');
 
     const world = new World(device);
     const progress = new AssetProgress();
@@ -105,6 +108,7 @@ async function boot() {
     };
     requestAnimationFrame(showProgress);
     await world.load(progress);
+    performance.mark('world');
     if (world.photo) eng.add(world.photo);
     eng.add(finer(device));
     const started = await eng.init(world);
@@ -188,6 +192,7 @@ async function boot() {
         most = Math.max(most, eng.pending);
         groundReady = 1 - eng.pending / most;
       } while (eng.pending && performance.now() - warmUp < WARM_UP);
+      performance.mark('ground');
       for (let i = 0; i < HIDDEN; i++) {
         tick(1 / 60, true);
         if (i & 1) await device.queue.onSubmittedWorkDone();
