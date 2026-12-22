@@ -83,7 +83,8 @@ export class Photo implements Module {
     // What the camera sees now comes first, then what it and the pilot will be over soon.
     this.want(camera.pos, camera.vel, 0, 0);
     this.want(camera.pos, camera.vel, 3, 200);
-    this.want(state.pos, state.vel, 5, 300);
+    // Tools look at places far from the pilot.
+    if (Math.hypot(state.pos[0] - camera.pos[0], state.pos[2] - camera.pos[2]) < FIRST_REACH) this.want(state.pos, state.vel, 5, 300);
     if (state.phase === 'title') for (const h of this.homes) this.want(h, h, 0, REACH - HOME_REACH);
     this.load();
   }
