@@ -2,7 +2,7 @@ import { type BlockFormat, blockTextureFormat, createBlockTexture } from './bcn'
 import { AssetError } from './fetch';
 import { finer, type FinerSet, loadStrips } from './finer';
 import { forEachLimit, mipCount, temporaryMemory } from './gpu';
-import { GradualEncoder } from './gradual';
+import { GradualEncoder, gradualPipelines } from './gradual';
 import { generateMips } from './mips';
 import { pool } from './pool';
 import { FileProgress, fileUrl, linkedAbort, type LoadOptions } from './tiles';
@@ -30,6 +30,9 @@ export interface LayerOptions extends LoadOptions {
   bytes?: number[];
   small?: Small;
 }
+
+/** The pipelines of loadLayerArray and of loadTexture with a `compress` format. */
+export const texturePipelines = (device: GPUDevice) => Promise.all((['bc7', 'bc7-normals', 'bc7-opaque'] as const).map((f) => gradualPipelines(device, f)));
 
 /** Bytes per texel while an image is compressed, its uncompressed self included. */
 const TEMPORARY = 12;

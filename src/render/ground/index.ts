@@ -13,12 +13,15 @@ export default function createGround(): Module {
   /** `count` (instances drawn by the last frame) and `parts` are for tests. */
   const module: Module & { count(eng: Engine): Promise<Record<string, unknown>>; parts(): { fields: Fields; grass: Grass; plants: Plants; rocks: Rocks } } = {
     name: 'ground',
-    async init(eng) {
+    async pipelines(eng) {
       fields = new Fields(eng);
       grass = new Grass(eng, fields);
       plants = new Plants(eng, fields);
       rocks = new Rocks(eng, fields);
-      await Promise.all([fields.init(), grass.init(), plants.init(grass.tiles), rocks.init()]);
+      await Promise.all([fields.pipelines(), grass.pipelines(), plants.pipelines(), rocks.pipelines()]);
+    },
+    async init() {
+      await Promise.all([fields.init(), plants.init(grass.tiles), rocks.init()]);
     },
     update(_eng, f) {
       fields.update(f);

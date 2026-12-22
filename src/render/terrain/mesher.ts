@@ -74,6 +74,21 @@ class Pool {
   }
 }
 
+export interface MesherPipelines { layout: GPUBindGroupLayout; pipelines: GPUComputePipeline[] }
+export async function mesherPipelines(eng: Engine, ground: GPUBindGroupLayout, firstInstance: number): Promise<MesherPipelines> {
+  const { device, layouts } = eng;
+  const layout = device.createBindGroupLayout({
+    label: 'terrain mesher',
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { hasDynamicOffset: true } },
+      ...Array.from({ length: 9 }, (_, i) => ({ binding: i + 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: i === 0 ? 'read-only-storage' : 'storage' } as const })),
+    ],
+  });
+  const module = eng.shader('render/terrain/mesh.wgsl', { MESH: true, MAX_VERTICES, MAX_QUADS, FIRST_INSTANCE: firstInstance });
+  const all = eng.pipelineLayout(layouts.frame, device.createBindGroupLayout({ entries: [] }), layout, ground);
+  return { layout, pipelines: await Promise.all(PASSES.map(([entryPoint]) => device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout: all, compute: { module, entryPoint } }))) };
+}
+
 export class Mesher {
   readonly vertexBuffer: GPUBuffer;
   readonly indexBuffer: GPUBuffer;
@@ -87,7 +102,6 @@ export class Mesher {
 
   private pipelines: GPUComputePipeline[] = [];
   private bind: GPUBindGroup;
-  private layout: GPUBindGroupLayout;
   private counts: GPUBuffer;
   private jobs: GPUBuffer;
   private slots: number[] = Array.from({ length: SLOTS }, (_, i) => SLOTS - 1 - i);
@@ -99,7 +113,8 @@ export class Mesher {
   private sized: Chunk[] = [];
   private copies: { chunk: Chunk; slot: number }[] = [];
 
-  constructor(private eng: Engine, private res: Resources, private firstInstance: number) {
+  constructor(private eng: Engine, private res: Resources, { layout, pipelines }: MesherPipelines) {
+    this.pipelines = pipelines;
     const { device } = eng;
     const { STORAGE, COPY_SRC, COPY_DST, VERTEX, INDEX, INDIRECT } = GPUBufferUsage;
     const make = (label: string, size: number, usage: GPUBufferUsageFlags = STORAGE) => device.createBuffer({ label: `terrain ${label}`, size, usage });
@@ -122,24 +137,10 @@ export class Mesher {
       make('cell index', BATCH * FINE * 4),
       this.counts, this.slotVertices, this.slotIndices, this.slotArguments,
     ];
-    this.layout = device.createBindGroupLayout({
-      label: 'terrain mesher',
-      entries: [
-        { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { hasDynamicOffset: true } },
-        ...buffers.map((_, i) => ({ binding: i + 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: i === 0 ? 'read-only-storage' : 'storage' } as const })),
-      ],
-    });
     this.bind = device.createBindGroup({
-      label: 'terrain mesher', layout: this.layout,
+      label: 'terrain mesher', layout,
       entries: [{ binding: 0, resource: { buffer: batches, size: 16 } }, ...buffers.map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))],
     });
-  }
-
-  async init() {
-    const { device, layouts } = this.eng;
-    const module = this.eng.shader('render/terrain/mesh.wgsl', { MESH: true, MAX_VERTICES, MAX_QUADS, FIRST_INSTANCE: this.firstInstance });
-    const layout = this.eng.pipelineLayout(layouts.frame, device.createBindGroupLayout({ entries: [] }), this.layout, this.res.layout);
-    this.pipelines = await Promise.all(PASSES.map(([entryPoint]) => device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout, compute: { module, entryPoint } })));
   }
 
   /** Slots that are still occupied. */

@@ -1,7 +1,7 @@
 import { fillPipeline, forEachLimit, mipCount, mipSize, requireFeatures, yieldToMain } from './gpu';
 import code from './heights.wgsl?raw';
 import type { ProgressFn } from './fetch';
-import { generateMips } from './mips';
+import { generateMips, reducer } from './mips';
 import { pool } from './pool';
 import { checkTiles, FileProgress, fileUrl, linkedAbort, type LoadOptions, type TileLevel } from './tiles';
 
@@ -102,18 +102,22 @@ async function readPeaks(device: GPUDevice, encoder: GPUCommandEncoder, texture:
   }
 }
 
+/** Made once per device, however often they are asked for. */
+export const heightPipelines = (device: GPUDevice) => Promise.all([
+  fillPipeline(device, 'heights', code, 'blocks', ['rg16unorm']),
+  fillPipeline(device, 'heights', code, 'combine', ['rg16unorm']),
+  fillPipeline(device, 'heights', code, 'peaks', ['r16unorm']),
+  fillPipeline(device, 'heights', code, 'combinePeaks', ['r16unorm']),
+  reducer(device, 'average', 'r16unorm'),
+]);
+
 /** Loads one height level: the raster with mips, its bounds pyramid and the samples for physics. */
 export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo, onProgress?: ProgressFn, o: LoadOptions = {}): Promise<HeightLevel> {
   const { size, tile, min, max } = level;
   const label = o.label ?? 'height';
   requireFeatures(device, ['texture-formats-tier1'] as GPUFeatureName[], 'A height level');
   checkTiles(level, label);
-  const pipelines = Promise.all([
-    fillPipeline(device, 'heights', code, 'blocks', ['rg16unorm']),
-    fillPipeline(device, 'heights', code, 'combine', ['rg16unorm']),
-    fillPipeline(device, 'heights', code, 'peaks', ['r16unorm']),
-    fillPipeline(device, 'heights', code, 'combinePeaks', ['r16unorm']),
-  ]);
+  const pipelines = heightPipelines(device);
   pipelines.catch(() => {}); // awaited below, after the downloads
 
   const cpu = new Uint16Array(size * size);

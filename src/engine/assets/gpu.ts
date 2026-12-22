@@ -41,6 +41,7 @@ export function perDevice<T>(device: GPUDevice, key: string, make: () => Promise
 
 async function shaderModule(device: GPUDevice, label: string, code: string): Promise<GPUShaderModule> {
   const module = device.createShaderModule({ label, code });
+  if (!import.meta.env.DEV) return module;
   const bad = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
   if (bad.length) throw new Error(`${label}: ${bad.map((m) => `line ${m.lineNum}: ${m.message}`).join('; ')}`);
   return module;

@@ -2,13 +2,13 @@ import './ui.css';
 import type { ExitPoint } from '../game/exits';
 import type { GameState } from '../game/state';
 import type { Device } from '../sim/input';
-import { CONTROLS, CREDITS, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WEATHER } from './copy';
+import { CONTROLS, CREDITS, GPU_LOST, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WEATHER } from './copy';
 import { el, Figure, keyed, Line } from './dom';
 import { Section } from './section';
 import { speedUnit } from './speed-unit';
 import { button, command, screenGuard } from './touch';
 
-export { NO_WEBGPU };
+export { GPU_LOST, NO_WEBGPU };
 
 /** `y` is the exit height in metres above sea level. The list from public/world/exits.json fits as it is. */
 export type Exit = Pick<ExitPoint, 'id' | 'name' | 'y'>;

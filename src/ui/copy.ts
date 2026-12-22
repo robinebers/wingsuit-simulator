@@ -62,6 +62,11 @@ export const NO_WEBGPU = {
   detail: 'Open it in desktop Chrome on an Apple Silicon Mac, M3 or newer.',
 };
 
+export const GPU_LOST = {
+  title: 'Out of memory',
+  detail: 'The browser took back the graphics memory. Close other tabs or apps, then reload this page.',
+};
+
 export const NO_MOBILE_GPU = {
   title: 'Can’t run here',
   browser: 'This game needs WebGPU. Try the latest version of Safari on iPhone or iPad, or Chrome on a computer.',

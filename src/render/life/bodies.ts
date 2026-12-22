@@ -75,38 +75,18 @@ export class Bodies {
   private bind!: GPUBindGroup;
   private computeBind!: GPUBindGroup;
 
-  constructor(
-    private readonly data: LifeData,
-    private readonly bin: GPUBuffer,
-  ) {
-    for (const [name, desc] of Object.entries(data.json.meshes)) this.meshes.set(name, { name, index: this.meshes.size, desc, steps: [240, 70, 16] });
-    this.keys = this.meshes.size * 4;
-    this.first = new Uint32Array(this.keys * PASSES);
-    this.number = new Uint32Array(this.keys * PASSES);
-  }
+  private bin!: GPUBuffer;
+  private layouts!: { draw: GPUBindGroupLayout; compute: GPUBindGroupLayout };
 
-  async init(eng: Engine): Promise<void> {
+  async pipelines(eng: Engine): Promise<void> {
     const d = eng.device;
     const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
-    const st = GPUBufferUsage.STORAGE;
-    this.buf = {
-      things: eng.buffer('life bodies', this.things.byteLength, st),
-      list: eng.buffer('life body lists', this.list.byteLength, st),
-      bones: eng.buffer('life poses', MAX_BONES * 32, st),
-      jobs: eng.buffer('life pose jobs', this.jobF.byteLength, st),
-      feet: eng.buffer('life feet', this.feet.byteLength, st),
-      ground: eng.buffer('life ground', MAX_BODIES * 16, st),
-    };
     const ro = (binding: number, visibility: number): GPUBindGroupLayoutEntry => ({ binding, visibility, buffer: { type: 'read-only-storage' } });
     const rw = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: C, buffer: { type: 'storage' } });
     const none = d.createBindGroupLayout({ label: 'empty', entries: [] });
     const layout = d.createBindGroupLayout({ label: 'life bodies', entries: [ro(0, V | F), ro(1, V), ro(2, V), ro(3, V)] });
     const compute = d.createBindGroupLayout({ label: 'life poses', entries: [ro(0, C), ro(1, C), rw(2), ro(3, C), rw(4)] });
-    const b = this.buf;
-    const group = (l: GPUBindGroupLayout, list: GPUBuffer[]) => d.createBindGroup({ layout: l, entries: list.map((buffer, binding) => ({ binding, resource: { buffer } })) });
-    this.bind = group(layout, [b.things, b.list, b.bones, b.ground]);
-    this.computeBind = group(compute, [b.jobs, this.bin, b.bones, b.feet, b.ground]);
-
+    this.layouts = { draw: layout, compute };
     const buffers: GPUVertexBufferLayout[] = [{
       arrayStride: 28,
       attributes: [
@@ -130,6 +110,28 @@ export class Bodies {
       d.createComputePipelineAsync({ label: 'life poses', layout: cl, compute: { module: pal, entryPoint: 'poses' } }),
       d.createComputePipelineAsync({ label: 'life feet', layout: cl, compute: { module: pal, entryPoint: 'stand' } }),
     ]);
+  }
+
+  init(eng: Engine, data: LifeData, bin: GPUBuffer): void {
+    this.bin = bin;
+    for (const [name, desc] of Object.entries(data.json.meshes)) this.meshes.set(name, { name, index: this.meshes.size, desc, steps: [240, 70, 16] });
+    this.keys = this.meshes.size * 4;
+    this.first = new Uint32Array(this.keys * PASSES);
+    this.number = new Uint32Array(this.keys * PASSES);
+    const d = eng.device;
+    const st = GPUBufferUsage.STORAGE;
+    this.buf = {
+      things: eng.buffer('life bodies', this.things.byteLength, st),
+      list: eng.buffer('life body lists', this.list.byteLength, st),
+      bones: eng.buffer('life poses', MAX_BONES * 32, st),
+      jobs: eng.buffer('life pose jobs', this.jobF.byteLength, st),
+      feet: eng.buffer('life feet', this.feet.byteLength, st),
+      ground: eng.buffer('life ground', MAX_BODIES * 16, st),
+    };
+    const b = this.buf;
+    const group = (l: GPUBindGroupLayout, list: GPUBuffer[]) => d.createBindGroup({ layout: l, entries: list.map((buffer, binding) => ({ binding, resource: { buffer } })) });
+    this.bind = group(this.layouts.draw, [b.things, b.list, b.bones, b.ground]);
+    this.computeBind = group(this.layouts.compute, [b.jobs, this.bin, b.bones, b.feet, b.ground]);
   }
 
   begin(): void {

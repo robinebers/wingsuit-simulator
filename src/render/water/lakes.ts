@@ -44,16 +44,17 @@ const round = (r: P2[]) =>
 export class Lakes {
   private pipe!: GPURenderPipeline;
   private vb!: GPUBuffer;
+  private layout!: GPUBindGroupLayout;
   private group!: GPUBindGroup;
   readonly sheets: Sheet[] = [];
   private seen: Sheet[] = [];
 
-  constructor(private eng: Engine, private lakes: Lake[], private uniform: GPUBuffer) {}
+  constructor(private eng: Engine, private uniform: GPUBuffer) {}
 
-  async init() {
+  init(lakes: Lake[]) {
     const { eng } = this;
     const v: number[] = [];
-    for (const l of this.lakes) {
+    for (const l of lakes) {
       // Map outlines are simplified, shores are not: cut the corners twice.
       const ring = round(round(l.rings[0].map((p) => [p[0], p[1]] as P2)));
       const tri = triangulate(ring);
@@ -64,12 +65,16 @@ export class Lakes {
       for (const p of tri) v.push(p[0], l.y, p[1], Math.sqrt(l.area));
     }
     this.vb = eng.buffer('lakes', new Float32Array(v), GPUBufferUsage.VERTEX);
+    this.group = eng.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }] });
+  }
+
+  async pipelines() {
+    const { eng } = this;
     const d = eng.device;
-    const layout = d.createBindGroupLayout({ label: 'lakes', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] });
-    this.group = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }] });
+    this.layout = d.createBindGroupLayout({ label: 'lakes', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {} }] });
     const module = eng.shader('render/water/lake.wgsl');
     this.pipe = await d.createRenderPipelineAsync({
-      label: 'lakes', layout: eng.pipelineLayout(eng.layouts.frame, d.createBindGroupLayout({ entries: [] }), layout),
+      label: 'lakes', layout: eng.pipelineLayout(eng.layouts.frame, d.createBindGroupLayout({ entries: [] }), this.layout),
       vertex: { module, buffers: [{ arrayStride: 16, attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x4' }] }] },
       fragment: { module, targets: GBUFFER_FORMATS.map((format) => ({ format })) },
       primitive: { topology: 'triangle-list', cullMode: 'none' }, depthStencil: OPAQUE_DEPTH,

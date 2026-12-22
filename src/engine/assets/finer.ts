@@ -44,11 +44,12 @@ export class Finer implements Module {
   private encoder?: GradualEncoder;
   private kind = '';
   private busy = false;
+  private warm = false;
 
   constructor(private device: GPUDevice) {}
 
-  /** Sets that are not completely in use yet. One with a broken image stays small and does not count. */
-  get pending() { return this.left.size + this.fading.size; }
+  /** Sets that are not completely in use yet, except behind the loading screen, which must not wait for them. One with a broken image stays small. */
+  get pending() { return this.warm ? 0 : this.left.size + this.fading.size; }
 
   add(p: Picture) {
     this.waiting.push(p);
@@ -56,7 +57,8 @@ export class Finer implements Module {
     this.left.set(p.set, (this.left.get(p.set) ?? 0) + 1);
   }
 
-  update(_: Engine, { dt }: FrameInfo) {
+  update(_: Engine, { dt, warm }: FrameInfo) {
+    this.warm = warm;
     while (this.waiting.length && this.loaded.length < AHEAD) {
       const p = this.waiting.shift()!;
       const strips = loadStrips(p.url, p.options.size);
@@ -72,7 +74,7 @@ export class Finer implements Module {
     }
   }
 
-  prepare(_: Engine, f: FrameInfo) { this.encoder?.encode(f.encoder, WORK); }
+  prepare(_: Engine, f: FrameInfo) { if (!f.warm) this.encoder?.encode(f.encoder, WORK); }
 
   private async compress() {
     this.busy = true;

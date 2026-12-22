@@ -63,6 +63,7 @@ export class Lines {
   private boxes: { min: Vec3; max: Vec3; first: number; count: number }[] = [];
   private originBuf!: GPUBuffer;
   private segments!: GPUBuffer;
+  private layout!: GPUBindGroupLayout;
   private bind!: GPUBindGroup;
   private solid!: GPURenderPipeline;
   private thin!: GPURenderPipeline;
@@ -83,7 +84,51 @@ export class Lines {
   /** `sample`: per cabin type the one farthest from its stations, x, y, z, yaw. For tests. */
   readonly stats = { ropes: 0, cars: 0, sample: {} as Record<string, number[]> };
 
-  async init(eng: Engine, housesLayout: GPUBindGroupLayout, housesBind: GPUBindGroup) {
+  /** cars.wgsl shares data.wgsl, so the cabins are drawn with the bind group of the houses. */
+  async pipelines(eng: Engine, houses: GPUBindGroupLayout) {
+    const { device } = eng;
+    this.layout = device.createBindGroupLayout({ label: 'ropes', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } }] });
+    const none = device.createBindGroupLayout({ entries: [] });
+    const strip: GPUVertexBufferLayout = {
+      arrayStride: SEGMENT, stepMode: 'instance',
+      attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32' }, { shaderLocation: 2, offset: 16, format: 'float32x3' }, { shaderLocation: 3, offset: 28, format: 'uint32' }],
+    };
+    const mesh: GPUVertexBufferLayout = {
+      arrayStride: 36,
+      attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 3, offset: 24, format: 'float32x2' }, { shaderLocation: 2, offset: 32, format: 'uint32' }],
+    };
+    const car: GPUVertexBufferLayout = {
+      arrayStride: CAR, stepMode: 'instance',
+      attributes: [{ shaderLocation: 4, offset: 0, format: 'float32x4' }, { shaderLocation: 5, offset: 16, format: 'float32x4' }, { shaderLocation: 6, offset: 32, format: 'uint32x4' }, { shaderLocation: 7, offset: 48, format: 'float32x2' }],
+    };
+    const targets = GBUFFER_FORMATS.map((format) => ({ format }));
+    const solidModule = eng.shader('render/buildings/ropes.wgsl', { FORWARD: false });
+    const thinModule = eng.shader('render/buildings/ropes.wgsl', { FORWARD: true });
+    const carModule = eng.shader('render/buildings/cars.wgsl', { DEPTH: false });
+    const depthModule = eng.shader('render/buildings/cars.wgsl', { DEPTH: true });
+    const cull: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' };
+    const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
+    [this.solid, this.thin, this.carPipe, this.carDepth] = await Promise.all([
+      device.createRenderPipelineAsync({
+        label: 'ropes', layout: eng.pipelineLayout(eng.layouts.frame, none, this.layout), vertex: { module: solidModule, buffers: [strip] },
+        fragment: { module: solidModule, targets }, primitive: { topology: 'triangle-strip' }, depthStencil: OPAQUE_DEPTH,
+      }),
+      device.createRenderPipelineAsync({
+        label: 'thin ropes', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.layout), vertex: { module: thinModule, buffers: [strip] },
+        fragment: { module: thinModule, targets: [{ format: HDR_FORMAT, blend: { color: over, alpha: over } }] }, primitive: { topology: 'triangle-strip' }, depthStencil: TRANSPARENT_DEPTH,
+      }),
+      device.createRenderPipelineAsync({
+        label: 'cabins', layout: eng.pipelineLayout(eng.layouts.frame, none, houses), vertex: { module: carModule, buffers: [mesh, car] },
+        fragment: { module: carModule, targets }, primitive: cull, depthStencil: OPAQUE_DEPTH,
+      }),
+      device.createRenderPipelineAsync({
+        label: 'cabins shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass), vertex: { module: depthModule, buffers: [mesh, car] },
+        primitive: cull, depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT, depthBias: -2, depthBiasSlopeScale: -2 },
+      }),
+    ]);
+  }
+
+  async init(eng: Engine, houses: GPUBindGroup) {
     const { device } = eng;
     const file = await loadJSON<LinesFile>('lines.json');
     const total = file.ropes.reduce((n, r) => n + r.p.length / 3 - 1, 0);
@@ -125,47 +170,8 @@ export class Lines {
       this.meshes.push({ v: eng.buffer(`cabin ${t}`, new Uint8Array(m.vertices), GPUBufferUsage.VERTEX), i: eng.buffer(`cabin ${t} index`, m.indices, GPUBufferUsage.INDEX), count: m.indices.length });
     }
 
-    const layout = device.createBindGroupLayout({ label: 'ropes', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } }] });
-    this.bind = device.createBindGroup({ label: 'ropes', layout, entries: [{ binding: 0, resource: { buffer: this.originBuf } }] });
-    const none = device.createBindGroupLayout({ entries: [] });
-    this.houses = housesBind; // cars.wgsl shares data.wgsl
-    const strip: GPUVertexBufferLayout = {
-      arrayStride: SEGMENT, stepMode: 'instance',
-      attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32' }, { shaderLocation: 2, offset: 16, format: 'float32x3' }, { shaderLocation: 3, offset: 28, format: 'uint32' }],
-    };
-    const mesh: GPUVertexBufferLayout = {
-      arrayStride: 36,
-      attributes: [{ shaderLocation: 0, offset: 0, format: 'float32x3' }, { shaderLocation: 1, offset: 12, format: 'float32x3' }, { shaderLocation: 3, offset: 24, format: 'float32x2' }, { shaderLocation: 2, offset: 32, format: 'uint32' }],
-    };
-    const car: GPUVertexBufferLayout = {
-      arrayStride: CAR, stepMode: 'instance',
-      attributes: [{ shaderLocation: 4, offset: 0, format: 'float32x4' }, { shaderLocation: 5, offset: 16, format: 'float32x4' }, { shaderLocation: 6, offset: 32, format: 'uint32x4' }, { shaderLocation: 7, offset: 48, format: 'float32x2' }],
-    };
-    const targets = GBUFFER_FORMATS.map((format) => ({ format }));
-    const solidModule = eng.shader('render/buildings/ropes.wgsl', { FORWARD: false });
-    const thinModule = eng.shader('render/buildings/ropes.wgsl', { FORWARD: true });
-    const carModule = eng.shader('render/buildings/cars.wgsl', { DEPTH: false });
-    const depthModule = eng.shader('render/buildings/cars.wgsl', { DEPTH: true });
-    const cull: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' };
-    const over: GPUBlendComponent = { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' };
-    [this.solid, this.thin, this.carPipe, this.carDepth] = await Promise.all([
-      device.createRenderPipelineAsync({
-        label: 'ropes', layout: eng.pipelineLayout(eng.layouts.frame, none, layout), vertex: { module: solidModule, buffers: [strip] },
-        fragment: { module: solidModule, targets }, primitive: { topology: 'triangle-strip' }, depthStencil: OPAQUE_DEPTH,
-      }),
-      device.createRenderPipelineAsync({
-        label: 'thin ropes', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, layout), vertex: { module: thinModule, buffers: [strip] },
-        fragment: { module: thinModule, targets: [{ format: HDR_FORMAT, blend: { color: over, alpha: over } }] }, primitive: { topology: 'triangle-strip' }, depthStencil: TRANSPARENT_DEPTH,
-      }),
-      device.createRenderPipelineAsync({
-        label: 'cabins', layout: eng.pipelineLayout(eng.layouts.frame, none, housesLayout), vertex: { module: carModule, buffers: [mesh, car] },
-        fragment: { module: carModule, targets }, primitive: cull, depthStencil: OPAQUE_DEPTH,
-      }),
-      device.createRenderPipelineAsync({
-        label: 'cabins shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass), vertex: { module: depthModule, buffers: [mesh, car] },
-        primitive: cull, depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT, depthBias: -2, depthBiasSlopeScale: -2 },
-      }),
-    ]);
+    this.bind = device.createBindGroup({ label: 'ropes', layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.originBuf } }] });
+    this.houses = houses;
   }
 
   private addCars(l: Line, c: Cars) {
