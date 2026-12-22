@@ -219,7 +219,7 @@ export class Engine {
         entries: [
           { binding: 0, visibility: V | F | C, buffer: {} },
           tex(1, 'depth', '2d-array'),
-          tex(2), tex(3), tex(4), tex(5), tex(6),
+          tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'), tex(4), tex(5), tex(6),
           tex(7, 'float', '3d'),
           tex(8),
           { binding: 9, visibility: V | F | C, buffer: { type: 'read-only-storage' } },
@@ -588,8 +588,8 @@ export class Engine {
     const zero = (n: string, dim: GPUTextureDimension = '2d') => one(n, 'rgba16float', new Uint16Array(4), 8, dim);
     const s = this.shared;
     s.shadowCascades = this.shadowMap.createView({ dimension: '2d-array' });
-    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
-    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
+    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg16unorm', new Uint16Array(2), 4);
+    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg16unorm', new Uint16Array(2), 4);
     s.transmittanceLut = zero('transmittance default');
     s.multiScatterLut = zero('multiScatter default');
     s.skyViewLut = zero('skyView default');

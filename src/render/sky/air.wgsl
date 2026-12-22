@@ -2,14 +2,15 @@
 // shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl.
 #include "shaders/weather.wgsl"
 #include "render/sky/cloud_light.wgsl"
+#include "render/lighting/shadow_edges.wgsl"
 
 @group(2) @binding(1) var outTex: texture_storage_3d<rgba16float, write>;
 @group(2) @binding(2) var outSky: texture_storage_2d<rgba16float, write>;  // correction of the sky view for haze and shadows
 @group(2) @binding(3) var transTex: texture_2d<f32>;
 @group(2) @binding(4) var multiTex: texture_2d<f32>;
 @group(2) @binding(5) var cloudTex: texture_2d<f32>;
-@group(2) @binding(6) var shadowL1: texture_2d<f32>;
-@group(2) @binding(7) var shadowL2: texture_2d<f32>;
+@group(2) @binding(6) var shadowL1: texture_2d<f32>;  // textureLoad only
+@group(2) @binding(7) var shadowL2: texture_2d<f32>;  // textureLoad only
 @group(2) @binding(8) var featTex: texture_2d<f32>;
 @group(2) @binding(9) var<storage, read> sh: array<vec4f, 9>;
 @group(2) @binding(10) var cloudMeanTex: texture_2d<f32>;
@@ -24,8 +25,8 @@ fn ridgeShadow(p: vec3f, soft: f32) -> f32 {
   let e1 = min(min(uv1.x, uv1.y), min(1.0 - uv1.x, 1.0 - uv1.y)) * 40.0;
   let e2 = min(min(uv2.x, uv2.y), min(1.0 - uv2.x, 1.0 - uv2.y)) * 20.0;
   var s = vec2f(-1e4);
-  if (e1 < 1.0 && e2 > 0.0) { s = mix(s, textureSampleLevel(shadowL2, sLinearClamp, uv2, 0.0).rg, min(e2, 1.0)); }
-  if (e1 > 0.0) { s = mix(s, textureSampleLevel(shadowL1, sLinearClamp, uv1, 0.0).rg, min(e1, 1.0)); }
+  if (e1 < 1.0 && e2 > 0.0) { s = mix(s, shadowEdges(shadowL2, uv2), min(e2, 1.0)); }
+  if (e1 > 0.0) { s = mix(s, shadowEdges(shadowL1, uv1), min(e1, 1.0)); }
   let half_ = max(0.5 * (s.y - s.x), soft);
   return smoothstep(-half_, half_, p.y - 0.5 * (s.x + s.y));
 }

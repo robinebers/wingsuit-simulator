@@ -5,7 +5,7 @@ type Resource = GPUTextureView | GPUBuffer | GPUSampler;
 
 /**
  * A compute pipeline whose bind group layouts are read from the `@group(2|3) @binding(n) var` lines of its WGSL, so that
- * resources are bound by name. Group 0 is the frame, group 1 the light group when the shader includes shaders/light.wgsl.
+ * resources are bound by name. A texture whose format cannot be filtered carries the comment `textureLoad only`. Group 0 is the frame, group 1 the light group when the shader includes shaders/light.wgsl.
  */
 export class Kernel {
   pipeline!: GPUComputePipeline;
@@ -17,12 +17,12 @@ export class Kernel {
     const { code } = compose(path, defines);
     this.lit = /@group\(1\)/.test(code);
     const entries: GPUBindGroupLayoutEntry[][] = [[], []];
-    for (const m of code.matchAll(/^\s*@group\((\d)\)\s*@binding\((\d+)\)\s*var(<[^>]*>)?\s*(\w+)\s*:\s*([^;]+);/gm)) {
+    for (const m of code.matchAll(/^\s*@group\((\d)\)\s*@binding\((\d+)\)\s*var(<[^>]*>)?\s*(\w+)\s*:\s*([^;]+);(.*)/gm)) {
       const g = Number(m[1]) - 2;
       if (g < 0) continue;
       const binding = Number(m[2]);
       (this.slots[g] ??= new Map()).set(m[4], binding);
-      entries[g].push({ binding, visibility: GPUShaderStage.COMPUTE, ...describe(m[3] ?? '', m[5].trim(), `${path}: ${m[4]}`) });
+      entries[g].push({ binding, visibility: GPUShaderStage.COMPUTE, ...describe(m[3] ?? '', m[5].trim(), `${path}: ${m[4]}`, m[6].includes('textureLoad only')) });
     }
     for (let g = 0; g < 2; g++) {
       if (!entries[g].length && !(g === 0 && entries[1].length)) break;
@@ -66,7 +66,7 @@ export class Kernel {
   }
 }
 
-function describe(space: string, type: string, where: string): Partial<GPUBindGroupLayoutEntry> {
+function describe(space: string, type: string, where: string, loadOnly: boolean): Partial<GPUBindGroupLayoutEntry> {
   if (space.includes('uniform')) return { buffer: { type: 'uniform' } };
   if (space.includes('storage')) return { buffer: { type: space.includes('read_write') ? 'storage' : 'read-only-storage' } };
   if (type === 'sampler') return { sampler: {} };
@@ -77,6 +77,6 @@ function describe(space: string, type: string, where: string): Partial<GPUBindGr
   }
   if (type === 'texture_depth_2d') return { texture: { sampleType: 'depth' } };
   m = type.match(/^texture_(2d|3d)<\s*(f32|u32)\s*>$/);
-  if (m) return { texture: { sampleType: m[2] === 'f32' ? 'float' : 'uint', viewDimension: m[1] as GPUTextureViewDimension } };
+  if (m) return { texture: { sampleType: m[2] === 'u32' ? 'uint' : loadOnly ? 'unfilterable-float' : 'float', viewDimension: m[1] as GPUTextureViewDimension } };
   throw new Error(`${where}: cannot derive a layout for "${type}"`);
 }
