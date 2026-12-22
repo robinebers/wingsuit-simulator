@@ -150,8 +150,8 @@ export class GroundLight {
       p.end();
       eng.queue.submit([e.finish()]);
     };
-    for (let y = 0; y < 4096; y += 256) slice(1, 4096, y, 256);
-    slice(2, 1024, 0, 1024);
+    for (let y = 0; y < 4096; y += 128) slice(1, 4096, y, 128);
+    for (let y = 0; y < 1024; y += 512) slice(2, 1024, y, 512);
 
     const soften = d.createCommandEncoder({ label: 'horizon soften' });
     const p = soften.beginComputePass();
@@ -183,27 +183,31 @@ export class GroundLight {
     if (this.fullIn.some((n) => n < 0) || (whole && this.pending)) {
       this.fullIn = this.fullIn.filter((n) => n >= 0);
       this.at = { tile: 0, row: 0 };
-      this.advance(f, STAGING_ROWS);
-      while (this.at.tile !== 0 || this.at.row !== 0) this.advance(f, STAGING_ROWS);
+      // Each part on its own: a submission that keeps the GPU too long costs the page its device.
+      do {
+        const e = this.eng.device.createCommandEncoder({ label: 'bounce' });
+        this.advance(e, STAGING_ROWS);
+        this.eng.queue.submit([e.finish()]);
+      } while (this.at.tile !== 0 || this.at.row !== 0);
       return;
     }
-    for (let i = 0; i < slices; i++) this.advance(f);
+    for (let i = 0; i < slices; i++) this.advance(f.encoder);
   }
 
   /** Computes the next slice into the staging texture and copies it into the atlas. */
-  private advance(f: FrameInfo, rows?: number) {
+  private advance(encoder: GPUCommandEncoder, rows?: number) {
     const { eng, at } = this;
     const t = TILES[at.tile];
     const n = Math.min(rows ?? t.rows, t.size - at.row);
-    const pass = f.encoder.beginComputePass({ label: 'bounce', timestampWrites: rows ? undefined : eng.profiler.pass(`bounce ${t.kind}`) });
+    const pass = encoder.beginComputePass({ label: 'bounce', timestampWrites: rows ? undefined : eng.profiler.pass(`bounce ${t.kind}`) });
     pass.setPipeline(this.pipes[t.kind]);
     pass.setBindGroup(0, eng.bind.frame);
     pass.setBindGroup(1, eng.bind.light);
     pass.setBindGroup(2, this.work, [this.slots.push([t.level, at.row, t.size, n], [0, 1, 2, 3])]);
     pass.dispatchWorkgroups(t.size / 8, Math.ceil(n / 8));
     pass.end();
-    f.encoder.copyTextureToTexture({ texture: this.staging }, { texture: this.atlas, origin: [t.x, t.y + at.row] }, [t.width, n]);
-    if (t.kind === 'outgoing') this.mips(f, t, at.row, n);
+    encoder.copyTextureToTexture({ texture: this.staging }, { texture: this.atlas, origin: [t.x, t.y + at.row] }, [t.width, n]);
+    if (t.kind === 'outgoing') this.mips(encoder, t, at.row, n);
     at.row += n;
     if (at.row < t.size) return;
     at.row = 0;
@@ -212,9 +216,9 @@ export class GroundLight {
   }
 
   /** The gather step reads the mips of the outgoing light: those of the rows just finished, the smallest ones with the last rows. */
-  private mips(f: FrameInfo, t: Tile, row: number, rows: number) {
+  private mips(encoder: GPUCommandEncoder, t: Tile, row: number, rows: number) {
     const last = row + rows === t.size;
-    const pass = f.encoder.beginComputePass({ label: 'bounce mips' });
+    const pass = encoder.beginComputePass({ label: 'bounce mips' });
     pass.setPipeline(this.pipes.atlasMip);
     this.mipBinds.forEach((bind, i) => {
       const m = i + 1;
