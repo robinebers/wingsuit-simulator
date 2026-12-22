@@ -1,0 +1,135 @@
+/**
+ * The 0.5 m photo of level 0. All 64 tiles of 1024 m would take 360 MB, but only the ground within REACH of a camera can show them, so
+ * just those are kept, each in one layer of an array texture. Everywhere else, and until a tile has arrived, the 2 m photo of level 1
+ * stands in: photoColor() in shaders/world.wgsl looks up which tile is where in the table that write() puts into the frame uniform.
+ */
+import type { Vec3 } from '../game/state';
+import { createBlockTexture, type TileLevel } from './assets';
+import type { GradualEncoder } from './assets/gradual';
+import { pool } from './assets/pool';
+import { fileUrl } from './assets/tiles';
+import type { Engine, FrameInfo, Module } from './engine';
+import { LEVELS } from './world';
+
+const SIDE = 8;
+/**
+ * A tile file has its own 2048 texels and 8 of each neighbour, so that filtering never sees a border. The mips show 0.5, 1 and 2 m. The last
+ * one looks like level 1, which takes over there.
+ */
+export const PHOTO = { texels: 2064, mips: 3 };
+/** A pixel covers 2 m at this distance, metres. */
+const REACH = 1900;
+/** Around the exits that the title screen offers. */
+const HOME_REACH = 700;
+/** Grass takes its colour from the photo this far from the camera, see render/ground/fields.ts. */
+const TURF = 140;
+const PARALLEL = 3;
+const FADE = 0.5;
+/** GPU time per frame for compressing tiles, milliseconds. */
+const WORK = 1.2;
+
+interface Tile { file: string; x: number; z: number; layer: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
+
+export class Photo implements Module {
+  readonly name = 'photo';
+  readonly texture: GPUTexture;
+  /** Goes up when a tile next to the camera is there: whatever keeps ground colours for later has to read them again. */
+  version = 0;
+  /** Where a flight can begin. While the title screen is up, the photo there is kept ready. */
+  homes: readonly Readonly<Vec3>[] = [];
+  private tiles: Tile[];
+  private free: number[];
+  private loading = 0;
+  private broken = 0;
+
+  constructor(device: GPUDevice, level: TileLevel, private encoder: GradualEncoder, layers: number) {
+    this.texture = createBlockTexture(device, 'photo tiles', 'bc7-rgba-unorm-srgb', PHOTO.texels, PHOTO.texels, layers, PHOTO.mips);
+    this.free = Array.from({ length: layers }, (_, i) => i);
+    const { x0, z0, size } = LEVELS[0];
+    this.tiles = Array.from({ length: SIDE * SIDE }, (_, i) => ({ file: '', x: x0 + ((i % SIDE) * size) / SIDE, z: z0 + (Math.floor(i / SIDE) * size) / SIDE, layer: -1, share: 0, state: 'none', distance: Infinity }));
+    for (const t of level.tiles) this.tiles[t.ty * SIDE + t.tx].file = fileUrl(t.file);
+  }
+
+  /** Tiles that should be there and are not. */
+  get pending() {
+    let n = this.loading;
+    for (const t of this.tiles) if (t.state === 'none' && t.file && t.distance < REACH) n++;
+    return this.broken < 8 ? n : 0;
+  }
+
+  update(_: Engine, { state, dt, cut }: FrameInfo) {
+    const { camera } = state;
+    for (const t of this.tiles) {
+      t.distance = Infinity;
+      if (t.state !== 'there' || t.share === 1) continue;
+      t.share = cut ? 1 : Math.min(1, t.share + dt / FADE);
+      if (t.share === 1 && away(t, camera.pos[0], camera.pos[2]) < TURF) this.version++;
+    }
+    // What the camera sees now comes first, then what it and the pilot will be over soon.
+    this.want(camera.pos, camera.vel, 0, 0);
+    this.want(camera.pos, camera.vel, 3, 200);
+    this.want(state.pos, state.vel, 5, 300);
+    if (state.phase === 'title') for (const h of this.homes) this.want(h, h, 0, REACH - HOME_REACH);
+    this.load();
+  }
+
+  prepare(_: Engine, f: FrameInfo) { this.encoder.encode(f.encoder, WORK); }
+
+  /** Counts tiles around a place where something will be in `seconds`, as if they were `extra` metres farther away. */
+  private want(pos: Readonly<Vec3>, vel: Readonly<Vec3>, seconds: number, extra: number) {
+    const x = pos[0] + vel[0] * seconds;
+    const z = pos[2] + vel[2] * seconds;
+    for (const t of this.tiles) t.distance = Math.min(t.distance, away(t, x, z) + extra);
+  }
+
+  private load() {
+    while (this.loading < PARALLEL && this.broken < 8) {
+      let next: Tile | undefined;
+      let last: Tile | undefined;
+      for (const t of this.tiles) {
+        if (t.state === 'none' && t.file && t.distance < REACH && (!next || t.distance < next.distance)) next = t;
+        if (t.state === 'there' && (!last || t.distance > last.distance)) last = t;
+      }
+      if (!next) return;
+      let layer = this.free.pop();
+      if (layer === undefined) {
+        if (!last || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
+        layer = last.layer;
+        last.state = 'none';
+      }
+      void this.fetch(next, layer);
+    }
+  }
+
+  private async fetch(t: Tile, layer: number) {
+    t.state = 'loading';
+    this.loading++;
+    try {
+      const picture = await pool.run<'image'>({ kind: 'image', url: t.file });
+      if (picture.width !== PHOTO.texels || picture.height !== PHOTO.texels) throw new Error(`${t.file} has ${picture.width} x ${picture.height} pixels`);
+      await this.encoder.add(picture, this.texture, layer);
+      Object.assign(t, { state: 'there', layer, share: 0 });
+    } catch (e) {
+      this.broken++;
+      this.free.push(layer);
+      t.state = 'none';
+      console.error('[photo]', e);
+    }
+    this.loading--;
+  }
+
+  /** Two tiles per word: layer + 1 in the low byte, how far it has faded in in the high byte. */
+  write(a: Uint32Array, offset: number) {
+    for (let i = 0; i < SIDE * SIDE; i += 2) a[offset + i / 2] = word(this.tiles[i]) | (word(this.tiles[i + 1]) << 16);
+  }
+}
+
+const word = (t: Tile) => (t.state === 'there' ? (t.layer + 1) | (Math.round(t.share * 255) << 8) : 0);
+
+/** Horizontal distance to the edge of a tile, metres. */
+function away(t: Tile, x: number, z: number) {
+  const size = LEVELS[0].size / SIDE;
+  const dx = Math.max(t.x - x, 0, x - t.x - size);
+  const dz = Math.max(t.z - z, 0, z - t.z - size);
+  return Math.sqrt(dx * dx + dz * dz);
+}

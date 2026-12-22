@@ -111,7 +111,7 @@ export interface Cascade {
   planes: Float32Array<ArrayBuffer>;
 }
 
-const FRAME_BYTES = 800;
+const FRAME_BYTES = 928;
 const LIGHT_BYTES = 496;
 const V = GPUShaderStage.VERTEX;
 const F = GPUShaderStage.FRAGMENT;
@@ -193,7 +193,7 @@ export class Engine {
           { binding: 5, visibility: V | F | C, sampler: { type: 'comparison' as const } },
           tex(6),
           ...[7, 8, 9, 10].map((b) => tex(b, 'unfilterable-float')), // r16unorm heights: textureLoad only
-          ...[11, 12, 13, 14].map((b) => tex(b)),
+          tex(11, 'float', '2d-array'), tex(12), tex(13), tex(14),
           ...[15, 16, 17, 18].map((b) => tex(b, 'uint')),
         ],
       }),
@@ -296,7 +296,7 @@ export class Engine {
         ...this.samplers.map((s, i) => ({ binding: 1 + i, resource: s })),
         { binding: 6, resource: this.blueNoise.createView() },
         ...w.height.map((t, i) => ({ binding: 7 + i, resource: t.createView() })),
-        ...w.color.map((t, i) => ({ binding: 11 + i, resource: t.createView() })),
+        ...w.color.map((t, i) => ({ binding: 11 + i, resource: t.createView({ dimension: i ? '2d' : '2d-array' }) })),
         ...w.surf.map((t, i) => ({ binding: 15 + i, resource: t.createView() })),
       ],
     });
@@ -479,6 +479,7 @@ export class Engine {
     a.set([w.cloudCover, w.storm, w.cloudBase, w.cloudTop, w.cirrus, w.haze, w.fog, w.precipitation], 176);
     a.set([w.freezingLevel, w.freshSnow, w.snowLine, w.wetness, -Math.sin(w.windFrom), Math.cos(w.windFrom), w.windSpeed, w.gust], 184);
     a.set([...w.lightningPos, w.lightning, ...w.drift, w.precipHere, 0], 192);
+    this.world.photo?.write(this.u32, 200);
     this.queue.writeBuffer(this.frameBuf, 0, a);
 
     this.prevPos = [...v.pos];

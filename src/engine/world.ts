@@ -8,6 +8,8 @@ import {
   type Peaks,
   type TileLevel,
 } from './assets';
+import { GradualEncoder } from './assets/gradual';
+import { Photo, PHOTO } from './photo';
 
 /**
  * World rasters: heights, aerial colour and surface classes at four nested levels, on the GPU and partly on the CPU.
@@ -57,7 +59,9 @@ const NO_OVERRIDE = 255;
 
 export class World {
   height: GPUTexture[];
+  /** Level 0 is an array texture with some of the tiles of `photo`. */
   color: GPUTexture[];
+  photo?: Photo;
   surf: GPUTexture[];
   /** Lowest and highest height per block, see HeightLevel.minmax in ./assets/heights.ts. Null until loaded. */
   bounds: (GPUTexture | null)[] = [null, null, null, null];
@@ -99,7 +103,11 @@ export class World {
         this.rasters[i] = { data: r.cpu, samples: r.size, min: r.min, max: r.max, peaks: r.peaks };
       })));
       const c = find(l.name, 'color');
-      if (c) jobs.push(progress.watch(`color ${l.name}`, c.bytes, (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` }).then((t) => { this.color[i] = t; })));
+      if (c && !i) jobs.push(GradualEncoder.create(this.device, { format: 'bc7-opaque', srgb: true, size: PHOTO.texels, mips: PHOTO.mips }).then((e) => {
+        this.photo = new Photo(this.device, c, e, 32);
+        this.color[0] = this.photo.texture;
+      }));
+      else if (c) jobs.push(progress.watch(`color ${l.name}`, c.bytes, (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` }).then((t) => { this.color[i] = t; })));
       const s = find(l.name, 'surf');
       if (s) jobs.push(progress.watch(`surface ${l.name}`, s.bytes, (p) => this.loadSurface(i, s, vectors?.overlay?.levels[l.name], p)));
     });

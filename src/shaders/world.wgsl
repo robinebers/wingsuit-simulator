@@ -72,10 +72,26 @@ fn groundNormal(p: vec2f, step: f32) -> vec3f {
   return normalize(vec3f(-hx, 2.0 * e, -hz));
 }
 
+/**
+ * Level 0: the tile of the 0.5 m photo when it is there, otherwise and from 2 m per pixel on the photo of level 1, which shows the same.
+ */
+fn photoColor(p: vec2f, footprint: f32) -> vec3f {
+  let lod = log2(max(footprint, 1e-3) * 2.0);
+  let q = levelUv(0u, p) * 8.0;
+  let c = min(vec2u(max(q, vec2f(0.0))), vec2u(7u));
+  let i = c.y * 8u + c.x;
+  let tile = (frame.photo[i >> 3u][(i >> 1u) & 3u] >> ((i & 1u) * 16u)) & 0xffffu;
+  let share = f32(tile >> 8u) / 255.0 * clamp((2.0 - lod) * 4.0, 0.0, 1.0);
+  var far = vec3f(0.0);
+  if (share < 1.0) { far = textureSampleLevel(colorL1, sLinearClamp, levelUv(1u, p), max(0.0, lod - 2.0)).rgb; }
+  if (share <= 0.0) { return far; }
+  let uv = ((q - vec2f(c)) * 2048.0 + 8.0) / 2064.0;
+  return mix(far, textureSampleLevel(photoTiles, sLinearClamp, uv, (tile & 255u) - 1u, max(0.0, lod)).rgb, share);
+}
 fn sampleColor(l: u32, p: vec2f, footprint: f32) -> vec3f {
   let uv = levelUv(l, p);
   switch (l) {
-    case 0u: { return textureSampleLevel(colorL0, sLinearClamp, uv, lodFor(textureDimensions(colorL0).x, l, footprint)).rgb; }
+    case 0u: { return photoColor(p, footprint); }
     case 1u: { return textureSampleLevel(colorL1, sLinearClamp, uv, lodFor(textureDimensions(colorL1).x, l, footprint)).rgb; }
     case 2u: { return textureSampleLevel(colorL2, sLinearClamp, uv, lodFor(textureDimensions(colorL2).x, l, footprint)).rgb; }
     default: { return textureSampleLevel(colorL3, sLinearClamp, uv, lodFor(textureDimensions(colorL3).x, l, footprint)).rgb; }

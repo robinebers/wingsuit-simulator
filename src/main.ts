@@ -72,6 +72,7 @@ async function boot() {
     };
     requestAnimationFrame(showProgress);
     await world.load(progress);
+    if (world.photo) eng.modules.unshift(world.photo);
     await eng.init(world, (done, total) => (modulesReady = done / total));
     loading = false;
 
@@ -100,6 +101,7 @@ async function boot() {
       const kinds = [{ id: 'auto', label: 'Auto' }, ...weather.presets.filter((w) => w.id !== 'auto')];
       let kind = Math.max(0, kinds.findIndex((w) => w.id === params.get('weather')));
       ui?.setExits(sim.exits, sim.exitIndex);
+      if (world.photo) world.photo.homes = sim.exits.map((e) => [e.x, e.y, e.z]);
       ui?.setWeathers(kinds, kind);
       sim.onWeather = (step) => {
         kind = (kind + step + kinds.length) % kinds.length;
