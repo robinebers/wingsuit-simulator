@@ -1,5 +1,5 @@
 import { installDebug, type DebugCamera } from './app/debug';
-import { AssetProgress, warmUpWorkers } from './engine/assets';
+import { AssetProgress, compileLoaders, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -43,19 +43,22 @@ async function boot() {
 
   try {
     const device = await createDevice();
+    compileLoaders(device);
     const eng = new Engine(device, canvas);
 
     const only = params.get('only')?.split(',');
     const off = params.get('off')?.split(',') ?? [];
-    for (const name of MODULE_ORDER) {
-      const load = moduleFiles[`./render/${name}/index.ts`];
-      if (!load || off.includes(name) || (only && !only.includes(name))) continue;
+    const wanted = MODULE_ORDER.filter((name) => moduleFiles[`./render/${name}/index.ts`] && !off.includes(name) && !(only && !only.includes(name)));
+    const files = await Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
+    files.forEach((file, i) => {
       try {
-        eng.add((await load()).default());
+        if (file.status === 'rejected') throw file.reason;
+        eng.add(file.value.default());
       } catch (e) {
-        console.error(`[module ${name}] failed to load:`, e);
+        console.error(`[module ${wanted[i]}] failed to load:`, e);
       }
-    }
+    });
+    eng.compile();
 
     // The bar shows real bytes for the world, then the share of modules that are ready.
     const world = new World(device);

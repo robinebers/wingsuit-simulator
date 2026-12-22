@@ -25,16 +25,20 @@ export class Streams {
   private nearPipe!: GPURenderPipeline;
   private nearLayout!: GPUBindGroupLayout;
   private nearGroup!: GPUBindGroup;
-  private points: GPUBuffer;
+  private segments!: Segments;
+  private points!: GPUBuffer;
   private runs: Run[] = [];
   /** Point ranges on the screen, for the profiler and tests. */
   drawn = 0;
 
-  constructor(private eng: Engine, private segments: Segments, private falls: Falls, private uniform: GPUBuffer) {
-    this.points = eng.buffer('stream points', segments.points, GPUBufferUsage.STORAGE);
+  constructor(private eng: Engine, private falls: Falls, private uniform: GPUBuffer) {}
+
+  init(segments: Segments) {
+    this.segments = segments;
+    this.points = this.eng.buffer('stream points', segments.points, GPUBufferUsage.STORAGE);
   }
 
-  async init() {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
     const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;

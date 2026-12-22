@@ -54,8 +54,13 @@ export interface FrameInfo {
  */
 export interface Module {
   readonly name: string;
-  /** World data is loaded. Create pipelines (use the async variants) and static resources. */
-  init?(eng: Engine): Promise<void> | void;
+  /**
+   * Create the bind group layouts (before the first await) and all pipelines. Runs as soon as the device exists, long before the
+   * world is loaded. Small manifests may be fetched for constants.
+   */
+  pipelines?(eng: Engine): Promise<void> | void;
+  /** World data is loaded. Create static resources. Await `compiled` before using a pipeline of your own. */
+  init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
   /** CPU work and buffer writes. */
@@ -266,9 +271,21 @@ export class Engine {
     this.modules.push(m);
   }
 
+  private compiling = new Map<Module, Promise<void>>();
+  /** Starts the pipelines of all modules. init() does it for modules that were added later. */
+  compile() {
+    for (const m of this.modules) {
+      if (this.compiling.has(m)) continue;
+      const compiled = (async () => m.pipelines?.(this))();
+      compiled.catch(() => {}); // reported by init()
+      this.compiling.set(m, compiled);
+    }
+  }
+
   /** Initialises every module. A failing module is dropped with an error, the rest keeps running. */
   async init(world: World, onProgress: (done: number, total: number, name: string) => void = () => {}) {
     this.world = world;
+    this.compile();
     this.blueNoise = await this.loadBlueNoise();
     this.buildFrameGroup();
     let done = 0;
@@ -276,7 +293,8 @@ export class Engine {
     await Promise.all(
       list.map(async (m) => {
         try {
-          await m.init?.(this);
+          const compiled = this.compiling.get(m)!;
+          await Promise.all([m.init?.(this, compiled), compiled]);
         } catch (e) {
           console.error(`[module ${m.name}] init failed:`, e);
           this.modules.splice(this.modules.indexOf(m), 1);

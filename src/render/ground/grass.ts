@@ -53,7 +53,7 @@ export class Grass {
     this.reset = eng.buffer('grass args reset', new Uint32Array([...args, 0, 1, 1, 0]), GPUBufferUsage.COPY_SRC);
   }
 
-  async init() {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
     const C = GPUShaderStage.COMPUTE;

@@ -4,8 +4,8 @@ import { LEVELS } from '../../engine/world';
 import type { Vec3 } from '../../game/state';
 import { clamp, quat } from '../../engine/math';
 import { ALL_OCTANTS, ChunkTree, LEVEL_COUNT, State, inView, voxelSize, type Chunk, type Focus } from './lod';
-import { Mesher, SLOTS, VERTEX_BYTES } from './mesher';
-import { createResources, type Resources } from './resources';
+import { Mesher, mesherPipelines, SLOTS, VERTEX_BYTES, type MesherPipelines } from './mesher';
+import { createResources, resourceLayout, resourcePipelines, type Resources } from './resources';
 
 const MAX_DRAWN = 8192;
 /** Largest distance at which a voxel is drawn, in voxels. A voxel then covers 5 pixels at 1117 lines and 62 degrees. */
@@ -17,10 +17,16 @@ const JOBS = Number(params.get('jobs') ?? Infinity);
 
 /** The displaced ground for other shaders: include render/terrain/field.wgsl, bind this at group 3 and call fieldAt(). */
 export interface TerrainModule extends Module {
-  readonly ground: { layout: GPUBindGroupLayout; bind: GPUBindGroup } | undefined;
+  readonly ground: { bind: GPUBindGroup } | undefined;
+  /** Set as soon as the pipelines are being made, long before `ground`. */
+  readonly layout: GPUBindGroupLayout | undefined;
 }
 
 export default function createTerrain(): TerrainModule {
+  let layout: GPUBindGroupLayout;
+  let drawLayout: GPUBindGroupLayout;
+  let derive: ReturnType<typeof resourcePipelines>;
+  let meshing: Promise<MesherPipelines>;
   let res: Resources;
   let mesher: Mesher;
   let tree: ChunkTree;
@@ -87,24 +93,23 @@ export default function createTerrain(): TerrainModule {
   return {
     name: 'terrain',
     get ground() {
-      return res && { layout: res.layout, bind: res.bind };
+      return res && { bind: res.bind };
     },
-    async init(eng) {
+    get layout() {
+      return layout;
+    },
+    async pipelines(eng) {
       const { device } = eng;
-      res = await createResources(eng);
-      mesher = new Mesher(eng, res, MAX_DRAWN);
-      tree = new ChunkTree(res.bounds, eng.world.rasters, range, res.cliffs.bounds);
-      stats.extent = LEVELS[eng.world.rasters[3] ? 3 : eng.world.rasters[2] ? 2 : 1].size / 2;
-      viewBuf = eng.buffer('terrain view', view.byteLength, GPUBufferUsage.UNIFORM);
-      instanceBuf = eng.buffer('terrain instances', instances.byteLength, GPUBufferUsage.STORAGE);
-      const layout = device.createBindGroupLayout({
+      layout = resourceLayout(device);
+      drawLayout = device.createBindGroupLayout({
         label: 'terrain draw',
         entries: [
           { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {} },
           { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         ],
       });
-      bind = device.createBindGroup({ label: 'terrain draw', layout, entries: [{ binding: 0, resource: { buffer: viewBuf } }, { binding: 1, resource: { buffer: instanceBuf } }] });
+      derive = resourcePipelines(eng);
+      meshing = mesherPipelines(eng, layout, MAX_DRAWN);
       const buffers: GPUVertexBufferLayout[] = [{ arrayStride: VERTEX_BYTES, attributes: [{ shaderLocation: 0, offset: 0, format: 'uint16x2' }, { shaderLocation: 1, offset: 4, format: 'uint16x4' }, { shaderLocation: 2, offset: 12, format: 'snorm8x4' }, { shaderLocation: 3, offset: 16, format: 'unorm8x4' }] }];
       const module = eng.shader('render/terrain/terrain.wgsl', { DEBUG_LOD: params.get('terrain') === 'lod' });
       const shadowModule = eng.shader('render/terrain/shadow.wgsl');
@@ -112,15 +117,26 @@ export default function createTerrain(): TerrainModule {
       const primitive: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back', frontFace: 'ccw' };
       [pipeline, shadowPipeline] = await Promise.all([
         device.createRenderPipelineAsync({
-          label: 'terrain', layout: eng.pipelineLayout(eng.layouts.frame, none, layout, res.layout),
+          label: 'terrain', layout: eng.pipelineLayout(eng.layouts.frame, none, drawLayout, layout),
           vertex: { module, buffers }, fragment: { module, targets: GBUFFER_FORMATS.map((format) => ({ format })) }, primitive, depthStencil: OPAQUE_DEPTH,
         }),
         device.createRenderPipelineAsync({
-          label: 'terrain shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, layout),
+          label: 'terrain shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, drawLayout),
           vertex: { module: shadowModule, buffers }, primitive, depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT, depthBias: -2, depthBiasSlopeScale: -2 },
         }),
-        mesher.init(),
-      ]).then(([a, b]) => [a, b]);
+      ]);
+      await Promise.all([derive, meshing]);
+    },
+
+    async init(eng) {
+      const { device } = eng;
+      res = await createResources(eng, layout, derive);
+      mesher = new Mesher(eng, res, await meshing);
+      tree = new ChunkTree(res.bounds, eng.world.rasters, range, res.cliffs.bounds);
+      stats.extent = LEVELS[eng.world.rasters[3] ? 3 : eng.world.rasters[2] ? 2 : 1].size / 2;
+      viewBuf = eng.buffer('terrain view', view.byteLength, GPUBufferUsage.UNIFORM);
+      instanceBuf = eng.buffer('terrain instances', instances.byteLength, GPUBufferUsage.STORAGE);
+      bind = device.createBindGroup({ label: 'terrain draw', layout: drawLayout, entries: [{ binding: 0, resource: { buffer: viewBuf } }, { binding: 1, resource: { buffer: instanceBuf } }] });
     },
 
     update(eng: Engine, f: FrameInfo) {

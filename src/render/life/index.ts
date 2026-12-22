@@ -15,23 +15,26 @@ export interface LifeModule extends Module {
 
 export default function createLife(): LifeModule {
   let actors: Actors;
-  let bodies: Bodies;
-  let wings: Wings | undefined;
+  const bodies = new Bodies();
+  const wings = new Wings();
   let cast: Cast;
   const contrails = new Contrails();
   let prevCam: Vec3 | null = null;
 
   return {
     name: 'life',
-    stats: () => ({ ...bodies.stats, ...wings?.stats }),
+    stats: () => ({ ...bodies.stats, ...wings.stats }),
+    async pipelines(eng) {
+      await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng)]);
+    },
     async init(eng) {
       const data = await loadLife();
       actors = new Actors(data, (x, z) => eng.world.heightAt(x, z));
       const bin = eng.buffer('life data', new Uint8Array(data.bin), GPUBufferUsage.VERTEX | GPUBufferUsage.INDEX | GPUBufferUsage.STORAGE);
-      bodies = new Bodies(data, bin);
-      if (data.json.canopy) wings = new Wings(data, bin);
+      bodies.init(eng, data, bin);
+      wings.init(eng, data, bin);
+      contrails.init(eng);
       cast = new Cast(actors, bodies, eng.world);
-      await Promise.all([bodies.init(eng), wings?.init(eng), contrails.init(eng)]);
     },
     update(eng: Engine, f: FrameInfo) {
       const { state, view } = f;
@@ -43,7 +46,7 @@ export default function createLife(): LifeModule {
       actors.update(state, dt, restart || first);
       if (f.cut || first) prevCam = [...view.pos];
       const pixelAngle = (2 * Math.tan(view.fovY / 2)) / eng.displaySize[1];
-      wings?.update(eng, f, prevCam!, actors.gliders, pixelAngle, restart || first);
+      wings.update(eng, f, prevCam!, actors.gliders, pixelAngle, restart || first);
       contrails.update(eng, f);
       bodies.begin();
       cast.offer(eng, f, prevCam!, pixelAngle, dt, restart || first);
@@ -54,12 +57,12 @@ export default function createLife(): LifeModule {
       bodies.prepare(eng, f);
     },
     shadow(_eng, _f, pass, cascade) {
-      wings?.draw(pass, 1 + cascade);
+      wings.draw(pass, 1 + cascade);
       bodies.draw(pass, 1 + cascade);
     },
     gbuffer(_eng, _f, pass) {
       bodies.draw(pass, 0);
-      wings?.draw(pass, 0);
+      wings.draw(pass, 0);
     },
     transparent(_eng, _f, pass) {
       contrails.draw(pass);
