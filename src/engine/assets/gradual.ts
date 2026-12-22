@@ -10,8 +10,8 @@ const CHAIN = 'rgba16float';
 const ROWS = 32;
 /** GPU milliseconds per million texels on an M1. Timestamps say how much faster or slower this device is. */
 const COST = { upload: 2, reduce: 5, compress: { 'bc7-opaque': 0.8, bc7: 4.2, 'bc7-normals': 4.2, bc5: 8, bc4: 4 } };
-/** GPU milliseconds per submit when nobody plays yet. */
-const BURST = 24;
+/** GPU milliseconds per submit when nobody plays yet. Systems reset a GPU that is busy for too long. */
+const BURST = 12;
 
 export interface GradualOptions {
   format: BlockFormat;
@@ -85,14 +85,17 @@ export class GradualEncoder {
     return new Promise((done, fail) => this.jobs.push({ picture, texture, to: { layer, layers, x, y, mip }, done, fail }));
   }
 
-  /** Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. */
-  encode(encoder: GPUCommandEncoder, ms: number): number {
+  /**
+   * Records this frame's share of the work, about `ms` of GPU time at most. Called once per frame. Returns what is left of `ms`. With `must` it does a
+   * piece even if none is small enough, or a slow GPU would never get anywhere.
+   */
+  encode(encoder: GPUCommandEncoder, ms: number, must = true): number {
     for (const b of this.used.splice(0)) b.destroy(); // of the last call, whose commands are on their way
     this.clock?.read();
     const all = ms;
     this.reading = false;
     while (this.jobs.length) {
-      const cost = this.step(encoder, ms, ms === all);
+      const cost = this.step(encoder, ms, must && ms === all);
       if (!cost) break;
       ms -= cost;
     }

@@ -11,8 +11,8 @@ const SKYVIEW = [160, 160] as const;
 const MULTI = [1024, 38] as const;
 /** Linear sRGB illuminance of the sun outside the atmosphere in klux: solar spectrum ASTM G-173, CIE 1931 observer. */
 const TRUE_SUN = [144.8, 129.4, 127.2] as const;
-/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same. */
-const BUILD = { env: 2, shape: 6, mips: 1, occupy: 1, gap: 3, light: 8 };
+/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same: 0.2, 1.1, 1.5, 0.7 and 1.3 ms on an M1. */
+const BUILD = { env: 1, shape: 6, occupy: 1, gap: 1, light: 12 };
 type Step = keyof typeof BUILD;
 const STEPS = (Object.keys(BUILD) as Step[]).flatMap((name) => Array.from({ length: BUILD[name] }, (_, part) => ({ name, part })));
 /** The cloud shadow map and the sky view follow over this many frames, the tables behind them over TABLE_FRAMES when the haze has changed. */
@@ -32,7 +32,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   let trans: GPUTexture, multi: GPUTexture, skyview: GPUTexture, air: GPUTexture, skyFix: GPUTexture, shadow: GPUTexture, shadowMean: GPUTexture, cirrus: GPUTexture;
   let shapeNoise: GPUTexture, detailNoise: GPUTexture, feat: GPUTexture, meanVol: GPUTexture;
   let gap: GPUTexture[], volA: GPUTexture[], volB: GPUTexture[], env: GPUTexture[];
-  let sh: GPUBuffer, rays: GPUBuffer, camBuf: GPUBuffer, axes: GPUBuffer[];
+  let sh: GPUBuffer, rays: GPUBuffer, camBuf: GPUBuffer, numbers: GPUBuffer[];
   let tile: GPUSampler;
   let g: Record<string, GPUBindGroup> = {};
   let cloudGroup: GPUBindGroup[] = [];
@@ -93,7 +93,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     tile = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
     sh = eng.buffer('sky irradiance', 144, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     rays = eng.buffer('sky probe rays', 256 * 32, GPUBufferUsage.STORAGE);
-    axes = [0, 1, 2].map((i) => eng.buffer(`sky gap axis ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
+    numbers = Array.from({ length: 8 }, (_, i) => eng.buffer(`sky number ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
     camBuf = eng.buffer('sky camera probe', 16, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     for (let i = 0; i < 3; i++) reads.push({ buf: d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false });
     uniform = eng.buffer('sky uniform', U_BYTES, GPUBufferUsage.UNIFORM);
@@ -110,19 +110,28 @@ export default function createSky(): Module & { readonly debug: Record<string, u
         eng.queue.writeTexture({ texture: target, origin: [0, 32 + row * 3 + y] }, new Uint8Array(data, row * 1024 * 8, 1024 * 8), { bytesPerRow: 1024 * 8 }, [1024, 1]);
   };
 
-  /** Tiling noise and its mips, once. */
-  const bakeNoise = (eng: Engine) => {
-    const enc = eng.device.createCommandEncoder({ label: 'sky noise' });
-    const { shapeNoise: ks, detailNoise: kd, noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
-    const pass = enc.beginComputePass({ label: 'sky noise' });
-    ks.run(pass, [128, 128, 128], ks.group({ dst: view(shapeNoise, 0) }), undefined, [4, 4, 4]);
-    kd.run(pass, [128, 128, 128], kd.group({ dst: view(detailNoise, 0) }), undefined, [4, 4, 4]);
-    for (const t of [shapeNoise, detailNoise])
-      for (let m = 1; m < 7; m++) km.run(pass, [128 >> m, 128 >> m, 128 >> m], km.group({ src: view(t, m - 1), dst: view(t, m) }), undefined, [4, 4, 4]);
-    kc.run(pass, [1024, 1024], kc.group({ dst: view(cirrus, 0) }));
-    for (let m = 1; m < 8; m++) kcm.run(pass, [1024 >> m, 1024 >> m], kcm.group({ src: view(cirrus, m - 1), dst: view(cirrus, m) }));
+  /** Large jobs go to the GPU one by one: a submission that keeps it too long costs the page its device. */
+  const alone = (eng: Engine, label: string, work: (pass: GPUComputePassEncoder) => void) => {
+    const enc = eng.device.createCommandEncoder({ label });
+    const pass = enc.beginComputePass({ label });
+    work(pass);
     pass.end();
     eng.queue.submit([enc.finish()]);
+  };
+
+  /** Tiling noise and its mips, once. */
+  const bakeNoise = (eng: Engine) => {
+    const { noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
+    for (const [bake, t] of [[k.shapeNoise, shapeNoise], [k.detailNoise, detailNoise]] as const) {
+      for (const part of numbers) alone(eng, 'sky noise', (pass) => bake.run(pass, [128, 128, 16], bake.group({ dst: view(t, 0), part }), undefined, [4, 4, 4]));
+      alone(eng, 'sky noise mips', (pass) => {
+        for (let m = 1; m < 7; m++) km.run(pass, [128 >> m, 128 >> m, 128 >> m], km.group({ src: view(t, m - 1), dst: view(t, m) }), undefined, [4, 4, 4]);
+      });
+    }
+    alone(eng, 'sky cirrus', (pass) => {
+      kc.run(pass, [1024, 1024], kc.group({ dst: view(cirrus, 0) }));
+      for (let m = 1; m < 8; m++) kcm.run(pass, [1024 >> m, 1024 >> m], kcm.group({ src: view(cirrus, m - 1), dst: view(cirrus, m) }));
+    });
   };
 
   const makeGroups = () => {
@@ -145,12 +154,26 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       g[`light${i}`] = k.light.group({ ...base, volTex: view(meanVol), gapTex: view(gap[1]), outA: view(volA[i]), outB: view(volB[i]) });
       g[`mips${i + 1}`] = k.mips.group({ ...base, srcTex: view(meanVol, i), dstTex: view(meanVol, i + 1) });
     }
-    for (let i = 0; i < 3; i++) g[`gap${i}`] = k.gap.group({ ...base, inTex: view(gap[i % 2]), outTex: view(gap[1 - (i % 2)]), axis: axes[i] });
+    for (let i = 0; i < 3; i++) g[`gap${i}`] = k.gap.group({ ...base, inTex: view(gap[i % 2]), outTex: view(gap[1 - (i % 2)]), axis: numbers[i] });
     g.mips3 = k.mips.group({ ...base, srcTex: view(meanVol, 2), dstTex: view(meanVol, 3) });
     const noise = { shapeTex: view(shapeNoise), detailTex: view(detailNoise), sTile: tile };
     cloudGroup = [0, 1].map((i) => k.trace.group({ ...noise, envTex: view(env[i]), lightA: view(volA[i]), lightB: view(volB[i]) }, 3));
     g.build0 = k.shape.group({ ...noise, envTex: view(env[0]) }, 3);
     g.build1 = k.shape.group({ ...noise, envTex: view(env[1]) }, 3);
+  };
+
+  /** One step in the making of the clouds' light volume, see BUILD. The uniform names the part. */
+  const build = (pass: GPUComputePassEncoder, { name }: (typeof STEPS)[number], back: number) => {
+    const rows = 1 / BUILD[name];
+    const wg = [4, 4, 4], half = [NX / 2, NX / 2, NZ / 2];
+    if (name === 'env') run('env', pass, [MAP, MAP * rows], g[`env${back}`]);
+    if (name === 'shape') run('shape', pass, [NX, NX * rows, NZ], g.shape, g[`build${back}`], wg);
+    if (name === 'occupy') run('occupy', pass, half, g.occupy, undefined, wg);
+    if (name === 'gap') {
+      for (let i = 0; i < 3; i++) run('gap', pass, i < 2 ? half : [half[2], half[0], half[1]], g[`gap${i}`], undefined, [GAP_RUN, 1, 1]);
+      for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
+    }
+    if (name === 'light') run('light', pass, [NX, NX * rows, NZ], g[`light${back}`], undefined, wg);
   };
 
   /** Ridge shadows come from the lighting module, which may replace its textures. */
@@ -198,7 +221,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
         feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
         shape: Kernel.create(eng, vol, { ...NV, SHAPE: true }), mips: Kernel.create(eng, vol, { ...NV, MIPS: true }), occupy: Kernel.create(eng, vol, { ...NV, OCCUPY: true }),
         gap: Kernel.create(eng, vol, { ...NV, GAP: true }),
-        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl'),
+        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl', {}, ['shadowL1', 'shadowL2']),
         dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
         trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
         shapeNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), detailNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }), noiseMip: Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }),
@@ -244,12 +267,10 @@ export default function createSky(): Module & { readonly debug: Record<string, u
 
     prepare(eng, f) {
       const w = f.state.weather;
-      const pass = f.encoder.beginComputePass({ label: 'sky tables', timestampWrites: eng.profiler.pass('sky tables') });
-
       // New height data: look at the terrain again and rebuild everything that depends on it.
       if (eng.world.height.some((t, i) => t !== heights[i])) {
         heights = [...eng.world.height];
-        run('feat', pass, [MAP, MAP], g.feat);
+        alone(eng, 'sky terrain features', (pass) => run('feat', pass, [MAP, MAP], g.feat));
         phase = -1;
       }
       // A camera cut or a jump of the sun must not show stale clouds.
@@ -277,10 +298,18 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       if (allView || turn === 0) elevation = f.state.sunElevation;
       // Two parts for the transmittance, then six for the multiple scattering.
       const first = jump ? 0 : table < 2 ? table * 32 : (table - 2) * 8;
-      const { name, part } = STEPS[step];
-      ui.set(full ? [0, 0, 0, 0, 1, 1, 0, first] : [part, f.index % SHADOW_FRAMES, allView ? 0 : (turn * SKYVIEW[0]) / VIEW_FRAMES, 0, BUILD[name], SHADOW_FRAMES, 0, first], 28);
-      eng.queue.writeBuffer(uniform, 0, u);
+      const describe = ({ name, part }: (typeof STEPS)[number]) => {
+        ui.set([part, full ? 0 : f.index % SHADOW_FRAMES, allView ? 0 : (turn * SKYVIEW[0]) / VIEW_FRAMES, 0, BUILD[name], full ? 1 : SHADOW_FRAMES, 0, first], 28);
+        eng.queue.writeBuffer(uniform, 0, u);
+      };
+      if (full)
+        for (const s of STEPS) {
+          describe(s);
+          alone(eng, 'sky light volume', (pass) => build(pass, s, back));
+        }
+      describe(STEPS[step]);
 
+      const pass = f.encoder.beginComputePass({ label: 'sky tables', timestampWrites: eng.profiler.pass('sky tables') });
       if (jump) {
         run('trans', pass, [256, 64], g.trans);
         run('multi', pass, [48, 32], g.multi);
@@ -292,17 +321,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       }
       run('skyview', pass, [allView ? SKYVIEW[0] : SKYVIEW[0] / VIEW_FRAMES, SKYVIEW[1]], g.skyview);
 
-      if (w.cloudCover > 0 || full) {
-        const at = (step: Step) => full || name === step;
-        const share = (step: Step) => (full ? 1 : BUILD[step]);
-        const wg = [4, 4, 4], half = [NX / 2, NX / 2, NZ / 2];
-        if (at('env')) run('env', pass, [MAP, MAP / share('env')], g[`env${back}`]);
-        if (at('shape')) run('shape', pass, [NX, NX / share('shape'), NZ], g.shape, g[`build${back}`], wg);
-        if (at('mips')) for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
-        if (at('occupy')) run('occupy', pass, half, g.occupy, undefined, wg);
-        if (at('gap')) for (let i = 0; i < 3; i++) if (full || part === i) run('gap', pass, i < 2 ? half : [half[2], half[0], half[1]], g[`gap${i}`], undefined, [GAP_RUN, 1, 1]);
-        if (at('light')) run('light', pass, [NX, NX / share('light'), NZ], g[`light${back}`], undefined, wg);
-      }
+      if (!full && w.cloudCover > 0) build(pass, STEPS[step], back);
       phase = full ? 0 : phase + 1;
       if (full || phase >= STEPS.length) {
         phase = 0;

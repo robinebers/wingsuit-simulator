@@ -320,7 +320,10 @@ export async function openApp(o, { uncapped = false, hud = false, tap = true, pa
       for (;;) {
         const r = await ev('settling', maxS * 1000 + 30e3, (ms) => window.__wingTools.settle(ms), Math.max(100, left()));
         if (!r.pending && !busy()) return (Date.now() - t) / 1000;
-        if (left() <= 0) return -1;
+        if (left() <= 0) {
+          warn(`not ready: ${[...r.waitingFor.map((w) => w.join(' ')), ...(busy() ? ['requests'] : [])].join(', ')}`);
+          return -1;
+        }
         await sleep(20);
       }
     },

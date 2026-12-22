@@ -250,11 +250,13 @@ export function inpage(opt) {
   };
 
   /** Work that is still to be done for the current camera: `pending` of every module (number or function), the terrain's mesh chunks, and what loads after the first picture. */
-  T.pending = () => {
-    let n = (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0) + (window.__pending?.().length ?? 0);
-    for (const m of window.__wing?.engine?.modules ?? []) { const p = typeof m.pending === 'function' ? m.pending() : m.pending; if (typeof p === 'number') n += p; }
-    return n;
-  };
+  T.pending = () => T.waitingFor().reduce((n, [, left]) => n + left, 0);
+  /** The same by name. */
+  T.waitingFor = () => [
+    ['chunks', (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0)],
+    ['files', window.__pending?.().length ?? 0],
+    ...(window.__wing?.engine?.modules ?? []).map((m) => [m.name, (typeof m.pending === 'function' ? m.pending() : m.pending) || 0]),
+  ].filter(([, left]) => left > 0);
   /**
    * Steps until nothing is pending or `ms` are over. Results of GPU and worker jobs arrive between frames, so it lets them in.
    * How many frames that takes depends on the machine. So the clock hardly moves meanwhile and is then set back, and the frame counter,
@@ -278,7 +280,7 @@ export function inpage(opt) {
     // One more cut: exposure and temporal history must not start from a picture that was still incomplete.
     if (window.__wing?.state?.camera) window.__wing.state.camera.cut = true;
     T.clean();
-    return { frames, pending: T.pending() };
+    return { frames, pending: T.pending(), waitingFor: T.waitingFor() };
   };
 
   /**

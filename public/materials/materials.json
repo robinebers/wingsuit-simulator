@@ -15,11 +15,11 @@
    "id": 0,
    "name": "limestone_a",
    "about": "Blocky, bedded grey limestone: beds, joints, small ledges",
-   "detailHeight": "00_limestone_a_dh.webp",
-   "normalRoughAo": "00_limestone_a_nra.webp",
+   "detailHeight": "00_limestone_a_dh.avif",
+   "normalRoughAo": "00_limestone_a_nra.avif",
    "bytes": [
-    3405646,
-    3713836
+    1632517,
+    2404009
    ],
    "size_m": 20.0,
    "meanAlbedo": [
@@ -51,11 +51,11 @@
    "id": 1,
    "name": "limestone_b",
    "about": "Smooth, massive limestone with black and ochre water streaks",
-   "detailHeight": "01_limestone_b_dh.webp",
-   "normalRoughAo": "01_limestone_b_nra.webp",
+   "detailHeight": "01_limestone_b_dh.avif",
+   "normalRoughAo": "01_limestone_b_nra.avif",
    "bytes": [
-    3391200,
-    3304972
+    1460316,
+    1778201
    ],
    "size_m": 20.0,
    "meanAlbedo": [
@@ -84,11 +84,11 @@
    "id": 2,
    "name": "gneiss",
    "about": "High alpine gneiss and schist, fractured and frost shattered",
-   "detailHeight": "02_gneiss_dh.webp",
-   "normalRoughAo": "02_gneiss_nra.webp",
+   "detailHeight": "02_gneiss_dh.avif",
+   "normalRoughAo": "02_gneiss_nra.avif",
    "bytes": [
-    3470550,
-    4002310
+    1553332,
+    2680554
    ],
    "size_m": 14.0,
    "meanAlbedo": [
@@ -120,11 +120,11 @@
    "id": 3,
    "name": "scree",
    "about": "Angular scree, 3 to 60 cm",
-   "detailHeight": "03_scree_dh.webp",
-   "normalRoughAo": "03_scree_nra.webp",
+   "detailHeight": "03_scree_dh.avif",
+   "normalRoughAo": "03_scree_nra.avif",
    "bytes": [
-    3542024,
-    5049506
+    1720045,
+    3485305
    ],
    "size_m": 8.0,
    "meanAlbedo": [
@@ -156,11 +156,11 @@
    "id": 4,
    "name": "snow",
    "about": "Wind-packed snow with ripples, sastrugi and drift. Wind blows towards +V, steep faces look towards +V",
-   "detailHeight": "04_snow_dh.webp",
-   "normalRoughAo": "04_snow_nra.webp",
+   "detailHeight": "04_snow_dh.avif",
+   "normalRoughAo": "04_snow_nra.avif",
    "bytes": [
-    3202640,
-    3000710
+    251260,
+    2056355
    ],
    "size_m": 12.8,
    "meanAlbedo": [
@@ -186,11 +186,11 @@
    "id": 5,
    "name": "ice",
    "about": "Bare, dusty glacier ice. Foliation bands run along V (the direction of flow)",
-   "detailHeight": "05_ice_dh.webp",
-   "normalRoughAo": "05_ice_nra.webp",
+   "detailHeight": "05_ice_dh.avif",
+   "normalRoughAo": "05_ice_nra.avif",
    "bytes": [
-    2722770,
-    3113620
+    1183168,
+    1550560
    ],
    "size_m": 12.8,
    "meanAlbedo": [
@@ -216,11 +216,11 @@
    "id": 6,
    "name": "meadow",
    "about": "Alpine meadow with clover, buttercup, daisy, hawkbit, yarrow",
-   "detailHeight": "06_meadow_dh.webp",
-   "normalRoughAo": "06_meadow_nra.webp",
+   "detailHeight": "06_meadow_dh.avif",
+   "normalRoughAo": "06_meadow_nra.avif",
    "bytes": [
-    5033426,
-    4587400
+    3000594,
+    2775457
    ],
    "size_m": 4.0,
    "meanAlbedo": [
@@ -246,11 +246,11 @@
    "id": 7,
    "name": "forest",
    "about": "Spruce forest floor: needles, moss, wood sorrel, twigs, cones",
-   "detailHeight": "07_forest_dh.webp",
-   "normalRoughAo": "07_forest_nra.webp",
+   "detailHeight": "07_forest_dh.avif",
+   "normalRoughAo": "07_forest_nra.avif",
    "bytes": [
-    4100120,
-    2719354
+    3199274,
+    2202275
    ],
    "size_m": 5.0,
    "meanAlbedo": [
@@ -279,11 +279,11 @@
    "id": 8,
    "name": "gravel",
    "about": "Compacted gravel road and trail",
-   "detailHeight": "08_gravel_dh.webp",
-   "normalRoughAo": "08_gravel_nra.webp",
+   "detailHeight": "08_gravel_dh.avif",
+   "normalRoughAo": "08_gravel_nra.avif",
    "bytes": [
-    3426244,
-    3289298
+    2110198,
+    3065722
    ],
    "size_m": 5.0,
    "meanAlbedo": [
@@ -313,11 +313,11 @@
    "id": 9,
    "name": "riverbed",
    "about": "Rounded grey cobbles in grit",
-   "detailHeight": "09_riverbed_dh.webp",
-   "normalRoughAo": "09_riverbed_nra.webp",
+   "detailHeight": "09_riverbed_dh.avif",
+   "normalRoughAo": "09_riverbed_nra.avif",
    "bytes": [
-    3629298,
-    3997418
+    1302456,
+    3307361
    ],
    "size_m": 7.0,
    "meanAlbedo": [
@@ -349,11 +349,11 @@
    "id": 10,
    "name": "asphalt",
    "about": "Worn mountain road asphalt",
-   "detailHeight": "10_asphalt_dh.webp",
-   "normalRoughAo": "10_asphalt_nra.webp",
+   "detailHeight": "10_asphalt_dh.avif",
+   "normalRoughAo": "10_asphalt_nra.avif",
    "bytes": [
-    3478790,
-    2819170
+    2454761,
+    2207579
    ],
    "size_m": 5.0,
    "meanAlbedo": [
@@ -382,11 +382,11 @@
    "id": 11,
    "name": "ledges",
    "about": "Stepped limestone with moss and grass on every ledge",
-   "detailHeight": "11_ledges_dh.webp",
-   "normalRoughAo": "11_ledges_nra.webp",
+   "detailHeight": "11_ledges_dh.avif",
+   "normalRoughAo": "11_ledges_nra.avif",
    "bytes": [
-    3961432,
-    4303122
+    2280581,
+    2905389
    ],
    "size_m": 12.0,
    "meanAlbedo": [
@@ -417,11 +417,11 @@
  ],
  "macro": {
   "name": "macro_cliff",
-  "height": "macro_cliff_h.webp",
-  "normalAo": "macro_cliff_n.webp",
+  "height": "macro_cliff_h.hz",
+  "normalAo": "macro_cliff_n.avif",
   "bytes": [
-   3084202,
-   4541342
+   2079091,
+   2912035
   ],
   "size_m": 128.0,
   "heightRange_m": 3.29888,
@@ -433,7 +433,7 @@
    "marble_cliff_03",
    "marble_cliff_05"
   ],
-  "decode": "height image: value = (r * 256 + g) * 255 / 65535, metres = (value - heightMid) * heightRange_m, outwards positive. normal image: r, g normal as above, b occlusion up to 9 m. Both opaque. The height is lossless, never blend r and g of different texels before combining them unless with equal weights"
+  "decode": "height: whole numbers from 0 to 2047 in the format of the height tiles, metres = (number / 2047 - heightMid) * heightRange_m, outwards positive. normal image: r, g normal as above, b occlusion up to 9 m, opaque."
  },
  "totalBytes": 94890400,
  "classes": {

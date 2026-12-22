@@ -30,9 +30,6 @@ const HOME_REACH = 700;
 const TURF = 140;
 const PARALLEL = 3;
 const FADE = 0.5;
-/** GPU time per frame for compressing tiles, milliseconds, and behind the loading screen. */
-const WORK = 1.2;
-const WARM = 12;
 
 interface Tile { file: string; x: number; z: number; slot: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
 
@@ -83,12 +80,15 @@ export class Photo implements Module {
     // What the camera sees now comes first, then what it and the pilot will be over soon.
     this.want(camera.pos, camera.vel, 0, 0);
     this.want(camera.pos, camera.vel, 3, 200);
-    this.want(state.pos, state.vel, 5, 300);
-    if (state.phase === 'title') for (const h of this.homes) this.want(h, h, 0, REACH - HOME_REACH);
+    // Tools look at places far from the pilot.
+    if (Math.hypot(state.pos[0] - camera.pos[0], state.pos[2] - camera.pos[2]) < FIRST_REACH) this.want(state.pos, state.vel, 5, 300);
+    // The exits get what places are left.
+    if (state.phase === 'title') for (const h of this.homes) for (const t of this.tiles) if (away(t, h[0], h[2]) < HOME_REACH) t.distance = Math.min(t.distance, REACH);
     this.load();
   }
 
-  prepare(_: Engine, f: FrameInfo) { this.encoder.encode(f.encoder, f.warm ? WARM : WORK); }
+  /** Compresses tiles that have arrived, see GradualEncoder. */
+  encode(encoder: GPUCommandEncoder, ms: number, must: boolean) { return this.encoder.encode(encoder, ms, must); }
 
   /** Counts tiles around a place where something will be in `seconds`, as if they were `extra` metres farther away. */
   private want(pos: Readonly<Vec3>, vel: Readonly<Vec3>, seconds: number, extra: number) {
@@ -102,13 +102,13 @@ export class Photo implements Module {
       let next: Tile | undefined;
       let last: Tile | undefined;
       for (const t of this.tiles) {
-        if (t.state === 'none' && t.file && t.distance < REACH && (!next || t.distance < next.distance)) next = t;
+        if (t.state === 'none' && t.file && t.distance <= REACH && (!next || t.distance < next.distance)) next = t;
         if (t.state === 'there' && (!last || t.distance > last.distance)) last = t;
       }
       if (!next) return;
       let slot = this.free.pop();
       if (slot === undefined) {
-        if (!last || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
+        if (!last || last.distance === next.distance || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
         slot = last.slot;
         last.state = 'none';
       }

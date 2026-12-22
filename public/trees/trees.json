@@ -25,8 +25,6 @@
   ]
  },
  "impostor": {
-  "file": "impostor.bin.gz",
-  "bytes": 21605760,
   "width": 768,
   "height": 960,
   "layers": 11,
@@ -43,13 +41,96 @@
    96,
    192
   ],
-  "formats": [
-   "bc7-rgba-unorm-srgb",
-   "bc7-rgba-unorm"
+  "color": [
+   {
+    "file": "color_0_0.avif",
+    "mip": 0,
+    "layer": 0,
+    "layers": 8,
+    "bytes": 1132585
+   },
+   {
+    "file": "color_0_8.avif",
+    "mip": 0,
+    "layer": 8,
+    "layers": 3,
+    "bytes": 567626
+   },
+   {
+    "file": "color_1_0.avif",
+    "mip": 1,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 492062
+   },
+   {
+    "file": "color_2_0.avif",
+    "mip": 2,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 156662
+   },
+   {
+    "file": "color_3_0.avif",
+    "mip": 3,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 50392
+   },
+   {
+    "file": "color_4_0.avif",
+    "mip": 4,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 17101
+   }
+  ],
+  "light": [
+   {
+    "file": "light_0_0.avif",
+    "mip": 0,
+    "layer": 0,
+    "layers": 8,
+    "bytes": 1737227
+   },
+   {
+    "file": "light_0_8.avif",
+    "mip": 0,
+    "layer": 8,
+    "layers": 3,
+    "bytes": 825477
+   },
+   {
+    "file": "light_1_0.avif",
+    "mip": 1,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 848283
+   },
+   {
+    "file": "light_2_0.avif",
+    "mip": 2,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 294539
+   },
+   {
+    "file": "light_3_0.avif",
+    "mip": 3,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 98265
+   },
+   {
+    "file": "light_4_0.avif",
+    "mip": 4,
+    "layer": 0,
+    "layers": 11,
+    "bytes": 32593
+   }
   ]
  },
  "detail": {
-  "file": "detail.bin.gz",
   "size": 512,
   "layers": 16,
   "mips": 8,
@@ -71,7 +152,64 @@
    "sprig_pine",
    "sprig_fine"
   ],
-  "format": "bc7-rgba-unorm"
+  "pictures": [
+   {
+    "file": "detail_0_0.avif",
+    "mip": 0,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 1972429
+   },
+   {
+    "file": "detail_1_0.avif",
+    "mip": 1,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 608696
+   },
+   {
+    "file": "detail_2_0.avif",
+    "mip": 2,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 185970
+   },
+   {
+    "file": "detail_3_0.avif",
+    "mip": 3,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 54153
+   },
+   {
+    "file": "detail_4_0.avif",
+    "mip": 4,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 15234
+   },
+   {
+    "file": "detail_5_0.avif",
+    "mip": 5,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 4084
+   },
+   {
+    "file": "detail_6_0.avif",
+    "mip": 6,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 1257
+   },
+   {
+    "file": "detail_7_0.avif",
+    "mip": 7,
+    "layer": 0,
+    "layers": 16,
+    "bytes": 684
+   }
+  ]
  },
  "variants": [
   {

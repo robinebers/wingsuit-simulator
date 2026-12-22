@@ -4,6 +4,7 @@ import { AssetProgress, compileLoaders, finer, forgetFiles, startLater, warmUpWo
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
+import { streaming } from './engine/streaming';
 import { World } from './engine/world';
 import { createWeather } from './game/weather';
 import { createGameState, type Phase } from './game/state';
@@ -108,6 +109,7 @@ async function boot() {
     };
     requestAnimationFrame(showProgress);
     eng.add(finer(device));
+    eng.add(streaming(() => world.photo, finer(device), params.has('still')));
     const loaded = world.load(progress).then(() => {
       performance.mark('world');
       if (world.photo) eng.add(world.photo);

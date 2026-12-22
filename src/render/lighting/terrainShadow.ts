@@ -93,7 +93,7 @@ export class TerrainShadows {
 
   /**
    * Nothing to do while the sun stands still. A slowly moving sun is followed a few hundred rows per frame; a jump is
-   * computed at once.
+   * computed at once, in several submissions: one that keeps the GPU too long costs the page its device.
    */
   encode(f: FrameInfo, sun: Vec3) {
     this.slots.begin();
@@ -101,16 +101,20 @@ export class TerrainShadows {
     const latest = this.job?.sun ?? this.sun;
     if (!this.sun || angle(latest!) > 0.006) {
       this.job = { sun: [...sun], map: 0, row: 0 };
-      this.run(f, Infinity);
+      while (this.job) {
+        const e = this.eng.device.createCommandEncoder({ label: 'terrain shadow' });
+        this.run(e, 2048);
+        this.eng.queue.submit([e.finish()]);
+      }
     } else if (!this.job && angle(this.sun) > 0.0002) {
       this.job = { sun: [...sun], map: 0, row: 0 };
     }
-    if (this.job) this.run(f, 512);
+    if (this.job) this.run(f.encoder, 512, true);
   }
 
-  private run(f: FrameInfo, rows: number) {
+  private run(encoder: GPUCommandEncoder, rows: number, timed = false) {
     const { eng } = this;
-    const pass = f.encoder.beginComputePass({ label: 'terrain shadow', timestampWrites: eng.profiler.pass('terrain shadow') });
+    const pass = encoder.beginComputePass({ label: 'terrain shadow', timestampWrites: timed ? eng.profiler.pass('terrain shadow') : undefined });
     pass.setBindGroup(0, eng.bind.frame);
     while (this.job && rows > 0) {
       const { job } = this;

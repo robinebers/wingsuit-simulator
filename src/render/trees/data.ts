@@ -1,5 +1,5 @@
 /** Files, static GPU buffers and textures of the trees. Formats: docs/assets/trees.md. */
-import { later, loadGzip, loadJSON, loadPacked, uploadSlowly } from '../../engine/assets';
+import { type FinerSet, later, loadGzip, loadJSON, loadPacked, loadStacks, type Stack, uploadSlowly } from '../../engine/assets';
 import type { Trees } from '../../engine/assets/packed/trees';
 import type { Engine } from '../../engine/engine';
 
@@ -13,27 +13,14 @@ export interface ShapeInfo {
 }
 export interface Manifest {
   vertex: { files: string[]; stride: number; trianglesPerLevel: number[]; firstVertex: number[] };
-  impostor: { file: string; bytes: number; width: number; height: number; layers: number; mips: number; formats: GPUTextureFormat[] };
-  detail: { file: string; size: number; layers: number; mips: number; format: GPUTextureFormat };
+  impostor: { width: number; height: number; layers: number; color: Stack[]; light: Stack[] };
+  detail: { size: number; layers: number; pictures: Stack[] };
   variants: ShapeInfo[];
 }
 
 const VARIANT_WORDS = 72;
 /** Switch distances relative to a conifer of the same height: 0-1, 1-2, 2-impostor. Broad crowns are blunt shapes that show facets early. */
 const REACH: Record<number, number[]> = { 0: [1, 1, 1], 1: [1, 1, 1], 2: [1.5, 1.6, 0.6], 3: [1.4, 1.4, 0.9] };
-
-/** Uploads block compressed mips that lie one after the other: all layers of mip 0, then all of mip 1 and so on. */
-function blockTexture(eng: Engine, label: string, format: GPUTextureFormat, w: number, h: number, layers: number, mips: number, data: Uint8Array<ArrayBuffer>, offset: number) {
-  const t = eng.device.createTexture({ label, format, size: [w, h, layers], mipLevelCount: mips, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-  for (let m = 0; m < mips; m++) {
-    const bw = Math.ceil((w >> m) / 4);
-    const bh = Math.ceil((h >> m) / 4);
-    const bytes = bw * bh * 16 * layers;
-    eng.queue.writeTexture({ texture: t, mipLevel: m }, data.subarray(offset, offset + bytes), { bytesPerRow: bw * 16, rowsPerImage: bh }, [bw * 4, bh * 4, layers]);
-    offset += bytes;
-  }
-  return { texture: t, offset };
-}
 
 /** Levels that the first picture needs: the coarsest mesh and the one for shadows. Then what the eye misses first. */
 const FIRST = [2, 3], LATER = [1, 0, 4];
@@ -53,6 +40,7 @@ export interface TreeData {
   color: GPUTexture;
   light: GPUTexture;
   detail: GPUTexture;
+  finer: FinerSet;
 }
 
 let manifest: Promise<Manifest> | undefined;
@@ -60,11 +48,15 @@ let manifest: Promise<Manifest> | undefined;
 export const loadManifest = () => (manifest ??= loadJSON<Manifest>('/trees/trees.json'));
 
 export async function loadTrees(eng: Engine): Promise<TreeData> {
-  const m = await loadManifest(), { files, firstVertex, trianglesPerLevel, stride } = m.vertex;
+  const m = await loadManifest(), { files, firstVertex, trianglesPerLevel, stride } = m.vertex, { impostor: im, detail: tiles } = m;
   const level = (l: number) => loadPacked('crowns', `/trees/${files[l]}`);
-  const [imp, det, survey, ...meshes] = await Promise.all([
-    loadGzip(`/trees/${m.impostor.file}`, { size: m.impostor.bytes }),
-    loadGzip(`/trees/${m.detail.file}`),
+  const finer: FinerSet = { order: 14.5, mip: 2 };
+  const stacks = (label: string, list: Stack[], layers: number, size: [number, number], srgb: boolean) =>
+    loadStacks(eng.device, list, { base: '/trees/', label, format: 'bc7', srgb, size, layers, finer });
+  const [color, light, detail, survey, ...meshes] = await Promise.all([
+    stacks('tree pictures', im.color, im.layers, [im.width, im.height], true),
+    stacks('tree light', im.light, im.layers, [im.width, im.height], false),
+    stacks('needles and bark', tiles.pictures, tiles.layers, [tiles.size, tiles.size], false),
     loadPacked('trees', 'trees.bin.gz', { shared: true }),
     ...FIRST.map(level),
   ]);
@@ -88,13 +80,9 @@ export async function loadTrees(eng: Engine): Promise<TreeData> {
     vf.set([...(v.gains[4] ?? [1, 1, 1]), 0, v.fineLayer, v.fineCover, 0, 0], o + 64);
   });
 
-  const im = m.impostor;
-  const color = blockTexture(eng, 'tree pictures', im.formats[0], im.width, im.height, im.layers, im.mips, imp, 0);
-  const light = blockTexture(eng, 'tree light', im.formats[1], im.width, im.height, im.layers, im.mips, imp, color.offset);
-  const detail = blockTexture(eng, 'needles and bark', m.detail.format, m.detail.size, m.detail.size, m.detail.layers, m.detail.mips, det, 0);
   return {
     manifest: m, count: survey.count, cellCount: survey.cells.length / 8, survey, levels, verts,
     variants: eng.buffer('tree shapes', vf, S), trees: eng.buffer('trees', survey.count * 16, S), cells: eng.buffer('tree cells', survey.cells, S),
-    color: color.texture, light: light.texture, detail: detail.texture,
+    color, light, detail, finer,
   };
 }
