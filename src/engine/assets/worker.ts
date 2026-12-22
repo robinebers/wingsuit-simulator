@@ -1,5 +1,5 @@
 /** Worker side of pool.ts: downloads and decodes one file per job. */
-import { decodeHeights, gunzip } from './decode';
+import { decodeClasses, decodeHeights, gunzip, halveClasses, halveHeights } from './decode';
 import { AssetError, fetchBytes, free } from './fetch';
 import { parseGLB, transferables } from './glb';
 import type { Job, Reply } from './pool';
@@ -18,11 +18,16 @@ async function run(job: Job, onBytes: (n: number, total: number) => void, signal
       return { result: b, transfer: [b.buffer] };
     }
     case 'height': {
-      const planes = await gunzip(data, job.samples ** 2 * 2);
-      const h = decodeHeights(planes, job.samples);
-      free(planes.buffer);
-      if (data.byteLength) free(data);
-      return { result: h, transfer: [h.buffer] };
+      const v = decodeHeights(data, job.samples);
+      free(data);
+      const half = job.half && halveHeights(v, job.samples, job.half.from, job.half.to);
+      return { result: { data: v, half }, transfer: half ? [v.buffer, half.buffer] : [v.buffer] };
+    }
+    case 'classes': {
+      const v = decodeClasses(data, job.samples);
+      free(data);
+      const half = job.half && halveClasses(v, job.samples);
+      return { result: { data: v, half }, transfer: half ? [v.buffer, half.buffer] : [v.buffer] };
     }
     case 'image': {
       // These two options keep every channel exactly as stored, also under alpha 0. WebCodecs' ImageDecoder does not.

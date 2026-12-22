@@ -7,6 +7,9 @@ import { errors, makeDevice, readTexture, StallMeter, type TestResult, trackMemo
 type Tile = assets.TileRef & { sum?: number; wsum?: number };
 type Level = Omit<assets.HeightLevelInfo, 'tiles'> & { tiles: Tile[] };
 
+/** Is a part of this tile made from the finer level? Its checksum is about the file alone. */
+const mixed = ({ inner, tile }: Level, { tx, ty }: Tile) => !!inner && [[tx, inner.x], [ty, inner.y]].every(([t, a]) => (t + 1) * tile > a && t * tile < a + inner.size);
+
 /** Test tiles by default, `src=real` for the project's own files in public/world. */
 async function manifest(kind: 'height' | 'surf' | 'color', p: URLSearchParams): Promise<{ level: Level; base: string }> {
   const real = p.get('src') === 'real', name = p.get('level') ?? 'L0';
@@ -25,11 +28,13 @@ export const tests = {
     const device = await makeDevice();
     const { level, base } = await manifest('height', p);
     const memory = trackMemory(device);
-    if (p.has('warm')) await assets.loadHeightLevel(device, level, undefined, { base }).then((h) => { h.texture.destroy(); h.minmax.destroy(); });
+    if (p.has('warm') && !level.inner) await assets.loadHeightLevel(device, level, undefined, { base }).then((h) => { h.texture.destroy(); h.minmax.destroy(); });
     const seen: number[] = [];
     const meter = new StallMeter().start();
+    const finer = level.inner && assets.loadHeightLevel(device, (await assets.loadJSON<any>('heights.json')).levels.L0, undefined, { half: level });
+    await finer;
     const t0 = performance.now();
-    const h = await assets.loadHeightLevel(device, level, (a, b) => seen.push(a / b), { base });
+    const h = await assets.loadHeightLevel(device, level, (a, b) => seen.push(a / b), { base, finer });
     const ms = performance.now() - t0;
     await device.queue.onSubmittedWorkDone();
     const gpuDone = performance.now() - t0;
@@ -39,6 +44,7 @@ export const tests = {
 
     // 1. CPU samples against the checksums that the Python producer wrote into the manifest.
     for (const t of level.tiles) {
+      if (mixed(level, t)) continue;
       let sum = 0, wsum = 0;
       for (let y = 0, k = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * n + t.tx * T; x < T; x++, i++, k++) {
         sum = (sum + h.cpu[i]) >>> 0;
@@ -89,14 +95,15 @@ export const tests = {
     const device = await makeDevice();
     const { level, base } = await manifest('surf', p);
     const meter = new StallMeter().start(), t0 = performance.now();
-    const s = await assets.loadSurfaceLevel(device, level, undefined, { base });
+    const finer = level.inner && assets.loadSurfaceLevel(device, (await assets.loadJSON<any>('imagery.json')).levels.L0.surf, undefined, { half: true });
+    const s = await assets.loadSurfaceLevel(device, level, undefined, { base, finer });
     await device.queue.onSubmittedWorkDone();
     const ms = performance.now() - t0, stall = meter.stop();
     const got = await readTexture(device, s.texture, 1);
     let wrong = 0;
     for (let i = 0; i < got.length; i++) if (got[i] !== s.cpu[i]) wrong++;
     const T = level.tile, badSums = level.tiles.filter((t) => {
-      if (t.sum === undefined) return false;
+      if (t.sum === undefined || mixed(level, t)) return false;
       let sum = 0;
       for (let y = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * s.size + t.tx * T; x < T; x++, i++) sum += s.cpu[i];
       return sum % 4294967296 !== t.sum;

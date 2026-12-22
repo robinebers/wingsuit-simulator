@@ -16,6 +16,8 @@ export interface TileLevel {
   size: number;
   tile: number;
   tiles: TileRef[];
+  /** This square, in samples, is made from the next finer level, which reaches `margin` further. Tiles wholly inside are not in the list. */
+  inner?: { x: number; y: number; size: number; margin: number };
 }
 
 export interface LoadOptions {
@@ -35,12 +37,15 @@ export function fileUrl(file: string, base = defaultBase): string {
 
 /** Fails early and clearly when a manifest does not describe a complete grid. */
 export function checkTiles(level: TileLevel, what: string) {
-  const n = level.size / level.tile;
-  if (!Number.isInteger(n) || n < 1) throw new Error(`${what}: ${level.size} is not a multiple of the tile size ${level.tile}.`);
-  const seen = new Set(level.tiles.map((t) => t.ty * n + t.tx));
-  const wrong = level.tiles.find((t) => !(t.tx >= 0 && t.ty >= 0 && t.tx < n && t.ty < n));
+  const { size, tile, inner, tiles } = level;
+  const n = size / tile;
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${what}: ${size} is not a multiple of the tile size ${tile}.`);
+  const seen = new Set(tiles.map((t) => t.ty * n + t.tx));
+  const wrong = tiles.find((t) => !(t.tx >= 0 && t.ty >= 0 && t.tx < n && t.ty < n));
   if (wrong) throw new Error(`${what}: tile ${wrong.tx}, ${wrong.ty} (${wrong.file}) lies outside of the ${n} x ${n} grid.`);
-  if (seen.size !== n * n || level.tiles.length !== n * n) throw new Error(`${what}: the manifest lists ${level.tiles.length} tiles, a complete ${n} x ${n} grid has ${n * n}.`);
+  const across = (from: number) => Math.max(0, Math.floor((from + inner!.size) / tile) - Math.ceil(from / tile));
+  const needed = n * n - (inner ? across(inner.x) * across(inner.y) : 0);
+  if (seen.size !== needed || tiles.length !== needed) throw new Error(`${what}: the manifest lists ${tiles.length} tiles, a complete ${n} x ${n} grid has ${needed}.`);
 }
 
 /** Share of a file's progress that belongs to the download. The rest comes when its data is on the GPU. */

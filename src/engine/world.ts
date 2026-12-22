@@ -1,11 +1,13 @@
 import {
   type AssetProgress,
+  type HeightLevel,
   type HeightLevelInfo,
   loadColorLevel,
   loadHeightLevel,
   loadJSON,
   loadSurfaceLevel,
   type Peaks,
+  type SurfaceLevel,
   type TileLevel,
 } from './assets';
 import type { ExitFile } from '../game/exits';
@@ -47,16 +49,10 @@ export interface HeightRaster {
 
 /** One raster in a manifest under public/world/. */
 type Raster<T = TileLevel> = T & { bytes: number };
-/** heights.json, imagery.json and far.json: levels.<name>.<kind>. vectors.json adds `overlay`. */
+/** heights.json, imagery.json and far.json: levels.<name>.<kind>. */
 interface Manifest {
   levels?: Record<string, { height?: Raster<HeightLevelInfo>; color?: Raster; surf?: Raster }>;
 }
-interface OverlayManifest {
-  overlay?: { levels: Record<string, TileLevel> };
-}
-
-/** Class 255 in an overlay raster leaves the class below untouched. */
-const NO_OVERRIDE = 255;
 
 export class World {
   height: GPUTexture[];
@@ -83,9 +79,7 @@ export class World {
 
   /** Loads everything the manifests list. A missing manifest leaves its levels empty. */
   async load(progress: AssetProgress): Promise<void> {
-    const [heights, imagery, far, vectors] = await Promise.all([
-      manifest<Manifest>('heights.json'), manifest<Manifest>('imagery.json'), manifest<Manifest>('far.json'), manifest<OverlayManifest>('vectors.json'),
-    ]);
+    const [heights, imagery, far] = await Promise.all(['heights.json', 'imagery.json', 'far.json'].map((f) => manifest<Manifest>(f)));
     const find = <K extends 'height' | 'color' | 'surf'>(level: string, kind: K) => {
       for (const m of [heights, imagery, far]) {
         const entry = m?.levels?.[level];
@@ -96,13 +90,21 @@ export class World {
       return undefined;
     };
     const jobs: Promise<unknown>[] = [];
+    // Level 1 takes the ground inside level 0 from there.
+    let finerHeight: Promise<HeightLevel> | undefined;
+    let finerSurf: Promise<SurfaceLevel> | undefined;
     LEVELS.forEach((l, i) => {
       const h = find(l.name, 'height');
-      if (h) jobs.push(progress.watch(`height ${l.name}`, h.bytes, (p) => loadHeightLevel(this.device, h, p, { label: `height ${l.name}` }).then((r) => {
-        this.height[i] = r.texture;
-        this.bounds[i] = r.minmax;
-        this.rasters[i] = { data: r.cpu, samples: r.size, min: r.min, max: r.max, peaks: r.peaks };
-      })));
+      if (h) {
+        const finer = finerHeight;
+        const half = i ? undefined : find('L1', 'height');
+        finerHeight = progress.watch(`height ${l.name}`, h.bytes, (p) => loadHeightLevel(this.device, h, p, { label: `height ${l.name}`, finer, half }));
+        jobs.push(finerHeight.then((r) => {
+          this.height[i] = r.texture;
+          this.bounds[i] = r.minmax;
+          this.rasters[i] = { data: r.cpu, samples: r.size, min: r.min, max: r.max, peaks: r.peaks };
+        }));
+      }
       const c = find(l.name, 'color');
       if (c && !i) jobs.push(Promise.all([GradualEncoder.create(this.device, { format: 'bc7-opaque', srgb: true, size: PHOTO.texels, mips: PHOTO.mips }), loadJSON<ExitFile>('exits.json').catch(() => null)]).then(([encoder, exits]) => {
         this.photo = new Photo(this.device, c, encoder);
@@ -112,31 +114,16 @@ export class World {
       }));
       else if (c) jobs.push(progress.watch(`color ${l.name}`, c.bytes, (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` }).then((t) => { this.color[i] = t; })));
       const s = find(l.name, 'surf');
-      if (s) jobs.push(progress.watch(`surface ${l.name}`, s.bytes, (p) => this.loadSurface(i, s, vectors?.overlay?.levels[l.name], p)));
+      if (s) {
+        const finer = finerSurf;
+        finerSurf = progress.watch(`surface ${l.name}`, s.bytes, (p) => loadSurfaceLevel(this.device, s, p, { label: `surface ${l.name}`, finer, half: !i }));
+        jobs.push(finerSurf.then((r) => {
+          this.surf[i] = r.texture;
+          this.classes[i] = r.cpu;
+        }));
+      }
     });
     await Promise.all(jobs);
-  }
-
-  /** Surface classes with roads, water and buildings drawn over them. */
-  private async loadSurface(level: number, base: TileLevel, overlay: TileLevel | undefined, onProgress: (a: number, b: number) => void) {
-    const label = `surface ${LEVELS[level].name}`;
-    const [s, o] = await Promise.all([
-      loadSurfaceLevel(this.device, base, onProgress, { label }),
-      overlay && loadSurfaceLevel(this.device, overlay, undefined, { label: `${label} overlay` }),
-    ]);
-    if (o) {
-      const rows = 256;
-      for (let y = 0; y < s.size; y += rows) {
-        const from = y * s.size;
-        const to = Math.min(s.cpu.length, from + rows * s.size);
-        for (let i = from; i < to; i++) if (o.cpu[i] !== NO_OVERRIDE) s.cpu[i] = o.cpu[i];
-        this.device.queue.writeTexture({ texture: s.texture, origin: [0, y] }, s.cpu.subarray(from, to) as Uint8Array<ArrayBuffer>, { bytesPerRow: s.size }, [s.size, (to - from) / s.size]);
-        await new Promise((r) => setTimeout(r));
-      }
-      o.texture.destroy();
-    }
-    this.surf[level] = s.texture;
-    this.classes[level] = s.cpu;
   }
 
   /** Packs array<WorldLevel, 4> into the frame uniform. */

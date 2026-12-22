@@ -1,17 +1,22 @@
 /** Main thread side of the decoding workers. */
 import { AssetError } from './fetch';
 import { yieldToMain } from './gpu';
+import type { Range } from './decode';
 import type { GLB } from './glb';
 
 /** What a worker can do. Every job downloads `url` first. */
 export type Job =
   | { kind: 'bytes'; url: string }
   | { kind: 'gzip'; url: string; size?: number }
-  | { kind: 'height'; url: string; samples: number }
+  | { kind: 'height'; url: string; samples: number; half?: { from: Range; to: Range } }
+  | { kind: 'classes'; url: string; samples: number; half?: true }
   | { kind: 'image'; url: string }
   | { kind: 'glb'; url: string };
 
-interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; glb: GLB }
+/** A decoded raster tile and, when asked for, the same ground at half the resolution. */
+export interface Tile<A> { data: A; half?: A }
+
+interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Tile<Uint16Array<ArrayBuffer>>; classes: Tile<Uint8Array<ArrayBuffer>>; image: ImageBitmap; glb: GLB }
 
 export interface Reply {
   id: number;

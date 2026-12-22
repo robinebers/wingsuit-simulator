@@ -65,6 +65,9 @@ catenary parameter, chord error under 6 cm) and clear the ground everywhere.
 
 ## vectors.json, overlay tiles
 
+For tools only: `tools/blender/life` routes traffic along the lines, and `tools/geo/world` puts the overlay into the class files. The overlay tiles are
+part of the reference (`docs/assets/heights.md`), not of the game.
+
 `roads[]` and `rails[]`: `k` kind, `n` name, `w` width, `s` surface class, `b` bridge, `t` tunnel or gallery, `p` flat x, y, z (at most 14 m apart, on the
 ground; bridges are straight between their ends).
 
@@ -110,7 +113,7 @@ metre. A texel is `sqrt(ratio / 4)` against the mean colour of its roof, so 0.5 
 ## Footprints and checks
 
 `tools/tests/buildings/check_data.py <public/world> $S/raw/shared` checks all shipped files in about 10 s: indices, bounds, winding, closed volumes, rope
-clearance, water against the terrain, overlay tiles.
+clearance, water against the terrain, roads and water in the class files.
 
 - `$S/raw/shared/footprints_L0.npy` and `_L1.npy`: u8 8192², 1 inside a building footprint dilated by 1 m.
 - Closed: of 7,460 closed buildings none shows more than 6 % back faces from outside, 21 show more than 1 % (missing parts in the survey).
