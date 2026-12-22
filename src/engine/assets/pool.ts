@@ -9,9 +9,13 @@ export type Job =
   | { kind: 'gzip'; url: string; size?: number }
   | { kind: 'height'; url: string; samples: number }
   | { kind: 'image'; url: string }
+  | { kind: 'strips'; url: string }
   | { kind: 'glb'; url: string };
 
-interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; glb: GLB }
+/** A picture cut into horizontal strips that are small enough to upload one per frame, see STRIP in worker.ts. */
+export interface Strips { width: number; height: number; strips: ImageBitmap[] }
+
+interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; strips: Strips; glb: GLB }
 
 export interface Reply {
   id: number;
@@ -78,7 +82,11 @@ class Pool {
     s.worker.onmessage = (e: MessageEvent<Reply>) => {
       const m = e.data;
       const p = [...s.active].find((x) => x.id === m.id);
-      if (!p) { (m.result as ImageBitmap | undefined)?.close?.(); return; } // cancelled meanwhile
+      if (!p) { // cancelled meanwhile
+        const r = m.result as Partial<ImageBitmap & Strips> | undefined;
+        for (const b of r?.strips ?? [r]) b?.close?.();
+        return;
+      }
       if (m.received !== undefined) return p.o.onBytes?.(m.received, m.total ?? 0);
       s.active.delete(p);
       if (m.error) p.fail(Object.assign(new AssetError(m.error.url, '', m.error.status), { message: m.error.message }));

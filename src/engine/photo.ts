@@ -5,8 +5,8 @@
  */
 import type { Vec3 } from '../game/state';
 import { createBlockTexture, type TileLevel } from './assets';
+import { loadStrips } from './assets/finer';
 import type { GradualEncoder } from './assets/gradual';
-import { pool } from './assets/pool';
 import { fileUrl } from './assets/tiles';
 import type { Engine, FrameInfo, Module } from './engine';
 import { LEVELS } from './world';
@@ -120,8 +120,7 @@ export class Photo implements Module {
     t.state = 'loading';
     this.loading++;
     try {
-      const picture = await pool.run<'image'>({ kind: 'image', url: t.file });
-      if (picture.width !== PHOTO.texels || picture.height !== PHOTO.texels) throw new Error(`${t.file} has ${picture.width} x ${picture.height} pixels`);
+      const picture = await loadStrips(t.file, [PHOTO.texels, PHOTO.texels]);
       await this.encoder.add(picture, this.texture, { x: (slot % COLUMNS) * PHOTO.texels, y: Math.floor(slot / COLUMNS) * PHOTO.texels });
       Object.assign(t, { state: 'there', slot, share: 0 });
     } catch (e) {

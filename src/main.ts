@@ -1,6 +1,6 @@
 import { installDebug, type DebugCamera } from './app/debug';
 import { Pace, type PaceOptions } from './app/pace';
-import { AssetProgress, compileLoaders, warmUpWorkers } from './engine/assets';
+import { AssetProgress, compileLoaders, finer, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -103,6 +103,7 @@ async function boot() {
     requestAnimationFrame(showProgress);
     await world.load(progress);
     if (world.photo) eng.add(world.photo);
+    eng.add(finer(device));
     const started = await eng.init(world);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));
