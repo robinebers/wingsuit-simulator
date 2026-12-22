@@ -11,8 +11,8 @@ const SKYVIEW = [160, 160] as const;
 const MULTI = [1024, 38] as const;
 /** Linear sRGB illuminance of the sun outside the atmosphere in klux: solar spectrum ASTM G-173, CIE 1931 observer. */
 const TRUE_SUN = [144.8, 129.4, 127.2] as const;
-/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same. */
-const BUILD = { env: 2, shape: 6, mips: 1, occupy: 1, gap: 3, light: 8 };
+/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same: 0.2, 1.1, 1.5, 0.7 and 1.3 ms on an M1. */
+const BUILD = { env: 1, shape: 6, occupy: 1, gap: 1, light: 12 };
 type Step = keyof typeof BUILD;
 const STEPS = (Object.keys(BUILD) as Step[]).flatMap((name) => Array.from({ length: BUILD[name] }, (_, part) => ({ name, part })));
 /** The cloud shadow map and the sky view follow over this many frames, the tables behind them over TABLE_FRAMES when the haze has changed. */
@@ -162,14 +162,16 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   };
 
   /** One step in the making of the clouds' light volume, see BUILD. The uniform names the part. */
-  const build = (pass: GPUComputePassEncoder, { name, part }: (typeof STEPS)[number], back: number) => {
+  const build = (pass: GPUComputePassEncoder, { name }: (typeof STEPS)[number], back: number) => {
     const rows = 1 / BUILD[name];
     const wg = [4, 4, 4], half = [NX / 2, NX / 2, NZ / 2];
     if (name === 'env') run('env', pass, [MAP, MAP * rows], g[`env${back}`]);
     if (name === 'shape') run('shape', pass, [NX, NX * rows, NZ], g.shape, g[`build${back}`], wg);
-    if (name === 'mips') for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
     if (name === 'occupy') run('occupy', pass, half, g.occupy, undefined, wg);
-    if (name === 'gap') run('gap', pass, part < 2 ? half : [half[2], half[0], half[1]], g[`gap${part}`], undefined, [GAP_RUN, 1, 1]);
+    if (name === 'gap') {
+      for (let i = 0; i < 3; i++) run('gap', pass, i < 2 ? half : [half[2], half[0], half[1]], g[`gap${i}`], undefined, [GAP_RUN, 1, 1]);
+      for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
+    }
     if (name === 'light') run('light', pass, [NX, NX * rows, NZ], g[`light${back}`], undefined, wg);
   };
 
