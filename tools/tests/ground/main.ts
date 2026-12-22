@@ -86,7 +86,7 @@ async function boot() {
     const dpr = Number(params.get('dpr') ?? devicePixelRatio);
     eng.resize(canvas.clientWidth * dpr, canvas.clientHeight * dpr, Number(params.get('scale') ?? 1));
   };
-  await eng.init(world);
+  await Promise.all(eng.init(world).values());
   fit();
   window.addEventListener('resize', fit);
   Object.assign(state.weather, { windSpeed: Number(params.get('wind') ?? 6), windFrom: Number(params.get('from') ?? 200) * DEG, freshSnow: 0, fog: 0 });
