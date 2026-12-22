@@ -3,7 +3,7 @@ import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, type Engine, ty
 import { LEVELS } from '../../engine/world';
 import type { Vec3 } from '../../game/state';
 import { clamp, quat } from '../../engine/math';
-import { ALL_OCTANTS, ChunkTree, LEVEL_COUNT, State, inView, voxelSize, type Chunk, type Focus } from './lod';
+import { ALL_OCTANTS, ChunkTree, LEVEL_COUNT, State, createCut, voxelSize, type Cut, type Focus } from './lod';
 import { Mesher, SLOTS, VERTEX_BYTES } from './mesher';
 import { createResources, type Resources } from './resources';
 
@@ -14,6 +14,16 @@ const DETAIL = 190;
 const params = new URLSearchParams(location.search);
 /** ?jobs=<n> meshes at most that many chunks per frame, to see what happens when it cannot keep up. */
 const JOBS = Number(params.get('jobs') ?? Infinity);
+/** tools/tests/terrain/seams.mjs needs everything that surrounds the camera, not only what is in view. */
+const TEST = params.get('terrain') === 'test';
+
+/**
+ * GPU time for new chunks: this share of a frame, within these milliseconds. After a cut, while chunks are missing in view, more.
+ */
+const SHARE = 0.2;
+const LEAST = 1.5;
+const MOST = 2.5;
+const HURRY = 4;
 
 /** The displaced ground for other shaders: include render/terrain/field.wgsl, bind this at group 3 and call fieldAt(). */
 export interface TerrainModule extends Module {
@@ -29,38 +39,53 @@ export default function createTerrain(): TerrainModule {
   let viewBuf: GPUBuffer;
   let instanceBuf: GPUBuffer;
   let bind: GPUBindGroup;
-  /** Entries [first, end) of drawn and masks: the view, then one coarser cut of the ground per shadow cascade. */
-  interface Cut { first: number; end: number }
-  const main: Cut = { first: 0, end: 0 };
-  const shadowCuts: Cut[] = Array.from({ length: CASCADES }, () => ({ first: 0, end: 0 }));
+  /** The view, then one coarser cut of the ground per shadow cascade. */
+  const main = createCut();
+  const shadowCuts = Array.from({ length: CASCADES }, createCut);
+  /** Instances used so far in this frame. */
   let count = 0;
   const range = new Float64Array(LEVEL_COUNT).map((_, k) => voxelSize(k) * DETAIL * Number(params.get('detail') ?? 1));
   /** One entry per drawn chunk, then one per job slot for chunks that are drawn straight from the mesher. */
   const instances = new Int32Array((MAX_DRAWN + SLOTS) * 4);
-  const drawn: Chunk[] = [];
-  const coarse: Chunk[] = [];
-  const coarseMasks: number[] = [];
-  const masks = new Uint8Array(MAX_DRAWN);
   const view = new Float32Array(4 + 16 * 4);
-  let camera: Vec3 = [0, 0, 0];
+  let anchor: Vec3 = [0, 0, 0];
   let last: Vec3 = [0, 0, 0];
   let velocity: Vec3 = [0, 0, 0];
   /** Share of the full detail that fits into memory. */
   let thrift = 1;
+  /** Milliseconds between frames, smoothed. */
+  let interval = 16;
 
-  const draw = (pass: GPURenderPassEncoder, cut: Cut, planes: Float32Array, curved: boolean) => {
+  const draw = (eng: Engine, pass: GPURenderPassEncoder, cut: Cut) => {
+    const first = count;
+    const n = Math.min(cut.count, MAX_DRAWN - first);
+    let fresh = 0;
+    for (let i = 0; i < n; i++) {
+      const c = cut.chunks[i];
+      if (c.state === State.Fresh) fresh++;
+      const unit = 1024 / voxelSize(c.level);
+      const at = (c.state === State.Fresh ? MAX_DRAWN + c.slot : first + i) * 4;
+      instances[at] = (c.x - anchor[0]) * unit;
+      instances[at + 1] = (c.y - anchor[1]) * unit;
+      instances[at + 2] = (c.z - anchor[2]) * unit;
+      instances[at + 3] = c.level;
+    }
+    count += n;
+    eng.queue.writeBuffer(instanceBuf, first * 16, instances, first * 4, n * 4);
+    if (fresh) eng.queue.writeBuffer(instanceBuf, MAX_DRAWN * 16, instances, MAX_DRAWN * 4, SLOTS * 4);
+
     pass.setBindGroup(2, bind);
     let triangles = 0;
     let calls = 0;
     // Stored chunks first, then the few that were meshed in the last frames and still sit in their slots.
-    for (const fresh of [false, true]) {
-      pass.setVertexBuffer(0, fresh ? mesher.slotVertices : mesher.vertexBuffer);
-      pass.setIndexBuffer(fresh ? mesher.slotIndices : mesher.indexBuffer, 'uint16');
-      for (let i = cut.first; i < cut.end; i++) {
-        const c = drawn[i];
-        if ((c.state === State.Fresh) !== fresh || !inView(c, camera, planes, curved)) continue;
-        const mask = masks[i];
-        if (fresh) {
+    for (const slots of fresh ? [false, true] : [false]) {
+      pass.setVertexBuffer(0, slots ? mesher.slotVertices : mesher.vertexBuffer);
+      pass.setIndexBuffer(slots ? mesher.slotIndices : mesher.indexBuffer, 'uint16');
+      for (let i = 0; i < n; i++) {
+        const c = cut.chunks[i];
+        if ((c.state === State.Fresh) !== slots) continue;
+        const mask = cut.masks[i];
+        if (slots) {
           if (mask === ALL_OCTANTS) pass.drawIndexedIndirect(mesher.slotArguments, mesher.argumentOffset(c, 8));
           else for (let o = 0; o < 8; o++) if ((mask >> o) & 1) pass.drawIndexedIndirect(mesher.slotArguments, mesher.argumentOffset(c, o));
           calls++;
@@ -71,10 +96,10 @@ export default function createTerrain(): TerrainModule {
           if (!((mask >> a) & 1)) { a++; continue; }
           let b = a + 1;
           while (b < 8 && (mask >> b) & 1) b++;
-          const n = c.octants[b] - c.octants[a];
-          if (n) {
-            pass.drawIndexed(n * 6, 1, (c.quad + c.octants[a]) * 6, c.vertex, i);
-            triangles += n * 2;
+          const quads = c.octants[b] - c.octants[a];
+          if (quads) {
+            pass.drawIndexed(quads * 6, 1, (c.quad + c.octants[a]) * 6, c.vertex, first + i);
+            triangles += quads * 2;
             calls++;
           }
           a = b;
@@ -125,7 +150,6 @@ export default function createTerrain(): TerrainModule {
 
     update(eng: Engine, f: FrameInfo) {
       const pos = f.view.pos;
-      camera = pos;
       const moved = Math.hypot(pos[0] - last[0], pos[1] - last[1], pos[2] - last[2]);
       const jump = f.cut || moved > 25;
       if (jump) velocity = [0, 0, 0];
@@ -147,23 +171,23 @@ export default function createTerrain(): TerrainModule {
       const speed = Math.hypot(...velocity);
       for (let k = 0; k < LEVEL_COUNT; k++) tree.detail[k] = thrift * (k === 0 ? clamp(1.5 - speed / 40, 0, 1) : k === 1 ? clamp(2 - speed / 60, 0, 1) : 1);
 
-      mesher.adopt(tree.frame);
+      mesher.adopt(tree.search);
       tree.update(focus, f.view.planes, jump);
-      // Flying needs a handful of chunks per frame. After a jump the whole neighbourhood is missing.
-      const budget = jump ? 384 : tree.settled ? 24 : 160;
-      stats.started = mesher.start(tree.wanted, Math.min(budget, JOBS));
+      interval += (f.dt * 1000 - interval) * 0.1;
+      const time = !tree.settled && tree.missing ? HURRY : clamp(interval * SHARE, LEAST, MOST);
+      stats.started = mesher.start(tree.wanted, Math.min(mesher.affords(time, f.dt * 1000), JOBS));
       tree.pick(f.dt);
 
       // Memory: forget what was not used for a while, sooner when it gets tight. If even the chunks in use need too much, all levels
       // give way a little and evenly.
       const pressure = mesher.pressure;
-      if (f.index % (pressure > 0.7 ? 8 : 60) === 0) {
-        tree.evict(pressure > 0.85 ? 2 : pressure > 0.7 ? 40 : 600, (c) => mesher.free(c));
-        if (mesher.pressure > 0.88) thrift = Math.max(0.25, thrift * 0.97);
-        else if (mesher.pressure < 0.7 && thrift < 1) thrift = Math.min(1, thrift * 1.01);
+      if (f.index % 8 === 0) {
+        tree.evict(pressure > 0.85 ? 1 : pressure > 0.7 ? 10 : 200, 100, (c) => mesher.free(c));
+        if (mesher.pressure > 0.92) thrift = Math.max(0.25, thrift * 0.97);
+        else if (mesher.pressure < 0.7 && thrift < 1 && f.index % 64 === 0) thrift = Math.min(1, thrift * 1.01);
       }
 
-      const anchor = pos.map(Math.round);
+      anchor = pos.map(Math.round) as Vec3;
       view.set([pos[0] - anchor[0], pos[1] - anchor[1], pos[2] - anchor[2], 0]);
       for (let k = 0; k < LEVEL_COUNT; k++) {
         const [start, end] = tree.morphRange(k);
@@ -172,32 +196,7 @@ export default function createTerrain(): TerrainModule {
       }
       eng.queue.writeBuffer(viewBuf, 0, view);
 
-      const add = (cut: Cut, chunks: Chunk[], octants: number[]) => {
-        cut.first = count;
-        for (let i = 0; i < chunks.length && count < MAX_DRAWN; i++) {
-          const c = chunks[i];
-          const unit = 1024 / voxelSize(c.level);
-          const at = (c.state === State.Fresh ? MAX_DRAWN + c.slot : count) * 4;
-          instances[at] = (c.x - anchor[0]) * unit;
-          instances[at + 1] = (c.y - anchor[1]) * unit;
-          instances[at + 2] = (c.z - anchor[2]) * unit;
-          instances[at + 3] = c.level;
-          masks[count] = octants[i];
-          drawn[count++] = c;
-        }
-        cut.end = count;
-      };
       count = 0;
-      add(main, tree.visible, tree.masks);
-      // Shadow maps need no detail below about two of their texels. Sizes are those of the last frame, they rarely change.
-      eng.cascades.forEach((cascade, i) => {
-        const finest = Math.max(0, Math.min(8, Math.floor(Math.log2(Math.max(cascade.texel, 1e-3) * 2.2)) + 4));
-        coarse.length = coarseMasks.length = 0;
-        if (cascade.enabled) tree.collect(finest, coarse, coarseMasks);
-        add(shadowCuts[i], coarse, coarseMasks);
-      });
-      eng.queue.writeBuffer(instanceBuf, 0, instances, 0, count * 4);
-      if (mesher.busy) eng.queue.writeBuffer(instanceBuf, MAX_DRAWN * 16, instances, MAX_DRAWN * 4, SLOTS * 4);
     },
 
     prepare(_eng, f) {
@@ -205,17 +204,21 @@ export default function createTerrain(): TerrainModule {
     },
 
     shadow(eng, _f, pass, cascade) {
+      const { texel, planes } = eng.cascades[cascade];
+      // Shadow maps need no detail below about two of their texels.
+      const finest = clamp(Math.floor(Math.log2(Math.max(texel, 1e-3) * 2.2)) + 4, 0, 8);
+      tree.collect(shadowCuts[cascade], finest, planes, false);
       pass.setPipeline(shadowPipeline);
-      const d = draw(pass, shadowCuts[cascade], eng.cascades[cascade].planes, false);
-      (stats.shadow as number[])[cascade] = d.triangles;
+      (stats.shadow as number[])[cascade] = draw(eng, pass, shadowCuts[cascade]).triangles;
     },
 
-    gbuffer(_eng, f, pass) {
+    gbuffer(eng, f, pass) {
+      tree.collect(main, 0, TEST ? null : f.view.planes, true);
       pass.setPipeline(pipeline);
       pass.setBindGroup(3, res.bind);
-      Object.assign(stats, draw(pass, main, f.view.planes, true));
-      stats.chunks = main.end;
-      stats.wanted = tree.wanted.filter((w) => w.chunk.state === State.New).length;
+      Object.assign(stats, draw(eng, pass, main));
+      stats.chunks = main.count;
+      stats.wanted = tree.wanted.length;
       stats.missing = tree.missing;
       stats.range = Array.from(range);
       stats.busy = mesher.busy;
@@ -229,7 +232,7 @@ export default function createTerrain(): TerrainModule {
       stats.indexMB = (mesher.quads.used * 12) / 1e6;
       stats.radius = Array.from(tree.radius);
       stats.test = () => ({
-        drawn: drawn.slice(0, main.end).map((c, i) => ({ ...c, mask: masks[i] })), vertexBuffer: mesher.vertexBuffer, indexBuffer: mesher.indexBuffer, slotVertices: mesher.slotVertices, slotIndices: mesher.slotIndices, slotArguments: mesher.slotArguments, camera: [...f.view.pos], anchor: f.view.pos.map(Math.round),
+        drawn: main.chunks.slice(0, main.count).map((c, i) => ({ ...c, mask: main.masks[i] })), vertexBuffer: mesher.vertexBuffer, indexBuffer: mesher.indexBuffer, slotVertices: mesher.slotVertices, slotIndices: mesher.slotIndices, slotArguments: mesher.slotArguments, camera: [...f.view.pos], anchor: f.view.pos.map(Math.round),
         morph: Array.from({ length: LEVEL_COUNT }, (_, k) => [view[4 + k * 4], view[5 + k * 4]]),
       });
     },

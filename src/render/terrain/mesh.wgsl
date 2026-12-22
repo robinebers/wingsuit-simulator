@@ -137,7 +137,7 @@ fn layers(low: f32, high: f32) -> vec2i { return vec2i(clamp(vec2f(low, high), v
     band = band / s - f32(job.origin.y) + vec2f(-0.1, 0.1);
     if (col.cliff > 0.0) { band = vec2f(f32(job.low), f32(job.high)); }
     surface = vec2f(min(surface.x, band.x), max(surface.y, band.y));
-    if (most >= 0.004 && all(c < first + 4)) { rock = vec2f(min(rock.x, band.x), max(rock.y, band.y)); }
+    if ((most >= 0.004 || col.cliff > 0.0) && all(c < first + 4)) { rock = vec2f(min(rock.x, band.x), max(rock.y, band.y)); }
   }
   for (var k = 0u; k < 2u; k++) {
     // A voxel counts when the surface can touch any of its corners.

@@ -10,7 +10,7 @@ export class Profiler {
   private set?: GPUQuerySet;
   private resolveBuf?: GPUBuffer;
   private free: GPUBuffer[] = [];
-  private names: string[] = [];
+  private names: { name: string; done?: (ms: number) => void }[] = [];
 
   constructor(private device: GPUDevice) {
     this.enabled = device.features.has('timestamp-query');
@@ -24,10 +24,13 @@ export class Profiler {
       this.free.push(device.createBuffer({ size: MAX * 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }));
   }
 
-  /** Pass this as `timestampWrites` of a render or compute pass. Several passes may share a name; times add up. */
-  pass(name: string): GPURenderPassTimestampWrites & GPUComputePassTimestampWrites | undefined {
+  /**
+   * Pass this as `timestampWrites` of a render or compute pass. Several passes may share a name; times add up. `done` gets the time of
+   * this one pass, a few frames later and not for every frame.
+   */
+  pass(name: string, done?: (ms: number) => void): GPURenderPassTimestampWrites & GPUComputePassTimestampWrites | undefined {
     if (!this.set || this.names.length >= MAX) return undefined;
-    const i = this.names.push(name) - 1;
+    const i = this.names.push({ name, done }) - 1;
     return { querySet: this.set, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
   }
 
@@ -46,7 +49,7 @@ export class Profiler {
           const t = new BigUint64Array(buf.getMappedRange(0, names.length * 16));
           const sum: Record<string, number> = {};
           const spans = names
-            .map((name, i) => ({ name, begin: Number(t[i * 2]), end: Number(t[i * 2 + 1]) }))
+            .map((p, i) => ({ ...p, begin: Number(t[i * 2]), end: Number(t[i * 2 + 1]) }))
             .filter((p) => p.end > p.begin)
             .sort((p, q) => p.end - q.end);
           // Passes overlap on Apple GPUs: the vertex stage of the next one starts while earlier ones still shade. Each pass
@@ -54,7 +57,9 @@ export class Profiler {
           const lo = Math.min(...spans.map((p) => p.begin));
           let hi = lo;
           for (const p of spans) {
-            sum[p.name] = (sum[p.name] ?? 0) + (p.end - Math.max(p.begin, hi)) / 1e6;
+            const ms = (p.end - Math.max(p.begin, hi)) / 1e6;
+            sum[p.name] = (sum[p.name] ?? 0) + ms;
+            p.done?.(ms);
             hi = p.end;
           }
           buf.unmap();

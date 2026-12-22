@@ -7,15 +7,16 @@
  * pools are full. A chunk that can be drawn remains drawable until the tree gives it up.
  */
 import type { Engine } from '../../engine/engine';
+import { clamp } from '../../engine/math';
 import { State, voxelSize, type Chunk } from './lod';
 import type { Resources } from './resources';
 
-export const SLOTS = 512;
+export const SLOTS = 192;
 const BATCH = 16;
 const BATCHES = SLOTS / BATCH;
-const MAX_VERTICES = 4096;
-const MAX_QUADS = 4096;
-const MAX_EDGES = BATCH * 5120;
+const MAX_VERTICES = 6144;
+const MAX_QUADS = 6144;
+const MAX_EDGES = BATCH * 8192;
 export const VERTEX_BYTES = 20;
 const QUAD_BYTES = 12;
 /** Bytes per slot in the mesh buffer: draw arguments of every octant and of the whole chunk, then the counters. */
@@ -32,8 +33,8 @@ const LISTS = 8;
 /** ?readback=<ms> delays every readback, to see what a busy GPU does. */
 const QUERY = new URLSearchParams(location.search);
 const DELAY = Number(QUERY.get('readback') ?? 0);
-/** ?pool=<factor> shrinks the memory, to see what happens when it runs out. */
-const CAPACITY = Math.round((7 << 20) * Number(QUERY.get('pool') ?? 1));
+/** ?pool=<factor> shrinks the memory, to see what happens when it runs out. The most detailed places need 5 million vertices. */
+const CAPACITY = 6e6 * Number(QUERY.get('pool') ?? 1);
 /** Bind group 1: which of the two dispatch buffers a pass may append to, and whether it works on the parents. */
 const enum Lists { First, Second, FirstParents }
 /** Entry points with that bind group and what they run over: workgroups for n jobs, or a list. */
@@ -98,8 +99,8 @@ export class Mesher {
   readonly slotIndices: GPUBuffer;
   /** Draw arguments and counters of every slot. */
   readonly slotArguments: GPUBuffer;
-  readonly vertices = new Pool(CAPACITY);
-  readonly quads = new Pool(CAPACITY);
+  readonly vertices = new Pool(Math.round(CAPACITY));
+  readonly quads = new Pool(Math.round(CAPACITY * 0.93));
   /** Largest mesh so far, to see how close the slot limits are. */
   largest = [0, 0];
 
@@ -121,6 +122,12 @@ export class Mesher {
   /** Sizes known, waiting for room in the pools. */
   private sized: Chunk[] = [];
   private copies: { chunk: Chunk; slot: number }[] = [];
+  /** GPU milliseconds and chunks of the last passes, older ones count less. Starts with a slow GPU. */
+  private spent = 4;
+  private made = 10;
+  /** Without timestamps: how long a frame takes when nothing is meshed, and frames since something was. */
+  private calm = 0;
+  private quiet = 0;
 
   constructor(private eng: Engine, private res: Resources, private firstInstance: number) {
     const { device } = eng;
@@ -170,16 +177,25 @@ export class Mesher {
     return SLOTS - this.slots.length;
   }
 
-  /** Takes up to `budget` chunks. They count as drawable from now on, encode() must follow in the same frame. */
-  start(wanted: { chunk: Chunk }[], budget: number) {
+  /** How many chunks the GPU meshes in `ms` milliseconds. `dt` is the length of the last frame. */
+  affords(ms: number, dt: number) {
+    if (!this.eng.profiler.enabled) {
+      // Meshing shows in the frames two or three later. When they get longer it was too much.
+      if (this.quiet++ > 3) this.calm = this.calm ? this.calm + (dt - this.calm) * 0.1 : dt;
+      else if (this.calm) this.spent = clamp(this.spent * (dt > this.calm * 1.3 + 1 ? 1.2 : 0.98), this.made * 0.05, this.made * 2);
+    }
+    return Math.max(1, Math.floor((ms * this.made) / this.spent));
+  }
+
+  /** Takes up to `budget` chunks off the list. They count as drawable from now on, encode() must follow in the same frame. */
+  start(wanted: Chunk[], budget: number) {
     const n = Math.min(budget, this.slots.length, wanted.length);
-    for (let i = 0; i < n; i++) {
-      const c = wanted[i].chunk;
+    for (const c of wanted.splice(0, n)) {
       c.slot = this.slots.pop()!;
       c.state = State.Fresh;
       this.started.push(c);
     }
-    return Math.max(0, n);
+    return n;
   }
 
   /** Byte offset of the draw arguments of an octant, or of the whole chunk with 8. */
@@ -214,7 +230,12 @@ export class Mesher {
       queue.writeBuffer(this.work, 0, new Uint32Array(batches * LISTS));
       const empty = new Uint32Array(batches * LISTS * 4).map((_, i) => (i % 4 === 1 || i % 4 === 2 ? 1 : 0));
       for (const buffer of this.dispatches) queue.writeBuffer(buffer, 0, empty);
-      const pass = encoder.beginComputePass({ label: 'terrain mesh', timestampWrites: this.eng.profiler.pass('terrain mesh') });
+      this.quiet = 0;
+      const learn = (ms: number) => {
+        this.spent = this.spent * 0.9 + ms;
+        this.made = this.made * 0.9 + n;
+      };
+      const pass = encoder.beginComputePass({ label: 'terrain mesh', timestampWrites: this.eng.profiler.pass('terrain mesh', learn) });
       pass.setBindGroup(0, this.eng.bind.frame);
       pass.setBindGroup(3, this.res.bind);
       for (let b = 0; b < batches; b++) {
@@ -261,10 +282,10 @@ export class Mesher {
   }
 
   /** Moves fresh chunks into the pools as far as there is room. Call first in a frame: it changes how chunks are drawn. */
-  adopt(frame: number) {
+  adopt(search: number) {
     this.sized = this.sized.filter((c) => {
       const slot = c.slot;
-      if (frame - c.used > 60) {
+      if (search - c.used > 20) {
         c.state = State.New; // nobody needs it any more
       } else if (c.quads === 0) {
         // Nothing at this resolution. Finer levels may still find something here.

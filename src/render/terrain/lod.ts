@@ -16,6 +16,9 @@
  *  2. The radii of two levels always keep SPACING apart, so that only neighbouring levels ever touch. The morph closes the seam
  *     between those, it cannot bridge more.
  *  3. Coarse chunks are made before the finer ones inside them, and a chunk in use is never given up, not even without memory.
+ *
+ * Which chunks are needed changes slowly, and they are asked for well before that. So the tree is only searched for them every few
+ * frames (update). What to draw depends on the exact position and is looked up every frame, once per view (collect).
  */
 import { boxVisible } from '../../engine/engine';
 import { LEVELS } from '../../engine/world';
@@ -26,7 +29,8 @@ import type { Bounds } from './resources';
 export const GRID = 32;
 export const TOP_LEVEL = 14;
 export const LEVEL_COUNT = TOP_LEVEL + 1;
-export const voxelSize = (level: number) => 2 ** (level - 4);
+const VOXELS = Array.from({ length: LEVEL_COUNT }, (_, level) => 2 ** (level - 4));
+export const voxelSize = (level: number) => VOXELS[level];
 /** How far the visible surface may leave the raster, metres (docs/ARCHITECTURE.md). */
 export const DISPLACE_OUT = 0.5;
 export const DISPLACE_IN = 3;
@@ -49,47 +53,58 @@ export interface Chunk {
   vertex: number; vertices: number;
   quad: number; quads: number;
   /** Quads before each octant, and all of them at the end. */
-  octants: Uint16Array;
+  octants: number[];
+  /** Search that last asked for it, and how badly: small numbers first. */
   used: number;
+  urgency: number;
+  /** Distance to the camera in frame `seen`. */
+  distance: number;
+  seen: number;
 }
 export const ALL_OCTANTS = 255;
 
 /** A place around which chunks are kept ready, none finer than `finest`. */
 export interface Focus { at: Vec3; finest: number }
+/** Chunks to draw and which of their octants. Only the first `count` entries are valid. */
+export interface Cut { chunks: Chunk[]; masks: number[]; count: number }
+export const createCut = (): Cut => ({ chunks: [], masks: [], count: 0 });
 
 /** Smallest distance between the radii of level k and k+1, in voxels of k: child diagonal 55.4, two rims of 8, a little slide. */
 const SPACING = 73;
 /** Chunks are made this much further out than they are drawn. */
 const MARGIN = 1.12;
 const HIDDEN = 100;
+/** Frames between two searches while nothing moves. */
+const REST = 8;
 
 export class ChunkTree {
   readonly roots: Chunk[] = [];
   /** Radius up to which each level is drawn right now, metres. */
   readonly radius = new Float64Array(LEVEL_COUNT);
-  /** Chunks to draw this frame and which of their octants, view culling not applied yet. */
-  readonly visible: Chunk[] = [];
-  readonly masks: number[] = [];
-  /** Chunks that should be meshed, most urgent first after update(). */
-  readonly wanted: { chunk: Chunk; urgency: number }[] = [];
+  /** Chunks that should be meshed, most urgent first. Whoever starts one takes it off the list. */
+  readonly wanted: Chunk[] = [];
   /** Chunks in view that should be drawn and are not ready. */
   missing = 0;
   /** Everything around the camera has been ready since the last cut. Until then only what is in view counts. */
   settled = false;
   /** Share of `range` that every level aims for. Lowered when memory gets short, and for the finest levels at high speed. */
   readonly detail = new Float64Array(LEVEL_COUNT).fill(1);
+  /** Searches so far. */
+  search = 0;
   private limit = new Float64Array(LEVEL_COUNT);
-  frame = 0;
+  private frame = 0;
   private pos: Vec3 = [0, 0, 0];
-  private focus: readonly Focus[] = [];
-  private planes = new Float32Array(20);
+  private planes: Float32Array = new Float32Array(20);
+  /** Places of the last search. */
+  private focus: Focus[] = [];
+  private rest = 0;
 
   constructor(private bounds: (Bounds | null)[], private rasters: ({ data: Uint16Array; samples: number; min: number; max: number } | null)[], readonly range: Float64Array, private cliffs: Float32Array | null = null) {
     const s = GRID * voxelSize(TOP_LEVEL);
     const n = Math.ceil(LEVELS[3].size / 2 / s);
     for (let j = -n; j < n; j++)
       for (let i = -n; i < n; i++) {
-        const c = this.create(TOP_LEVEL, i * s, 0, j * s);
+        const c = this.create(TOP_LEVEL, i * s, 0, j * s, this.elevations(i * s, j * s, s, voxelSize(TOP_LEVEL)));
         if (c) this.roots.push(c);
       }
   }
@@ -102,54 +117,73 @@ export class ChunkTree {
     return [Math.min(inner + (GRID / 2) * Math.sqrt(3) * v + 4 * v, end - 0.01 * v), end];
   }
 
-  /** Lists what is missing, in the order in which it should be made. The camera is focus[0]. */
+  /** Brings the list of what is missing up to date. The camera is focus[0]. */
   update(focus: readonly Focus[], planes: Float32Array, cut: boolean) {
     this.frame++;
     if (cut) this.settled = false;
-    this.focus = focus;
     this.pos = focus[0].at;
-    this.planes.set(planes);
+    if (!cut && this.rest-- > 0 && !this.moved(focus)) return;
+    this.rest = REST;
+    this.search++;
+    this.focus = focus.map((f) => ({ at: [...f.at], finest: f.finest }));
+    this.planes = planes;
     this.wanted.length = 0;
-    for (const c of this.roots) this.require(c, 0);
+    for (const c of this.roots) this.require(c, Infinity);
     this.wanted.sort((a, b) => a.urgency - b.urgency);
   }
 
-  private near(c: Chunk): number {
-    let d = Infinity;
-    for (const f of this.focus) if (c.level >= f.finest) d = Math.min(d, distance(c, f.at));
-    return d;
+  /** Has a place come so far that the margin might not hold much longer? */
+  private moved(focus: readonly Focus[]): boolean {
+    if (focus.length !== this.focus.length) return true;
+    let finest = 0;
+    while (finest < TOP_LEVEL && !this.detail[finest]) finest++;
+    const far = this.range[finest] * this.detail[finest] * (MARGIN - 1) * 0.5;
+    return focus.some(({ at }, i) => {
+      const was = this.focus[i].at;
+      return Math.max(Math.abs(at[0] - was[0]), Math.abs(at[1] - was[1]), Math.abs(at[2] - was[2])) > far;
+    });
   }
 
-  private require(c: Chunk, near: number) {
-    c.used = this.frame;
-    // In view first, then coarse before fine: a chunk is never started before all those above it.
-    if (c.state === State.New) this.wanted.push({ chunk: c, urgency: (inView(c, this.pos, this.planes) ? 0 : HIDDEN) + TOP_LEVEL - c.level + Math.min(near, 1) });
-    if (c.level === 0) return;
-    const r = this.range[c.level - 1] * this.detail[c.level - 1] * MARGIN;
-    if (r === 0) return;
-    let d = Infinity;
-    for (const f of this.focus) if (c.level - 1 >= f.finest) d = Math.min(d, distance(c, f.at));
-    if (d >= r) return;
+  /** Asks for a chunk if a place is closer than `range`, and for the finer ones in it. */
+  private require(c: Chunk, range: number) {
+    const { level } = c;
+    let near = Infinity;
+    let fine = Infinity;
+    for (let i = 0; i < this.focus.length; i++) {
+      const f = this.focus[i];
+      if (level < f.finest) continue;
+      const d = distance(c, f.at);
+      if (d < near) near = d;
+      if (level > f.finest && d < fine) fine = d;
+    }
+    if (near >= range) return;
+    c.used = this.search;
+    if (c.state === State.New) {
+      // In view first, then coarse before fine: a chunk is never started before all those above it.
+      c.urgency = (inView(c, this.pos, this.planes) ? 0 : HIDDEN) + TOP_LEVEL - level + Math.min(near / range, 1);
+      this.wanted.push(c);
+    }
+    if (level === 0) return;
+    const r = this.range[level - 1] * this.detail[level - 1] * MARGIN;
+    if (fine >= r) return;
     c.kids ??= this.split(c);
-    for (const k of c.kids) {
-      if (!k) continue;
-      const n = this.near(k);
-      if (n < r) this.require(k, n / r);
+    for (let o = 0; o < 8; o++) {
+      const k = c.kids[o];
+      if (k) this.require(k, r);
     }
   }
 
-  /** Decides how far every level reaches and picks what to draw. Call after new chunks were given to the mesher. */
+  /** Decides how far every level reaches. Call after new chunks were given to the mesher and before collect(). */
   pick(dt: number) {
     this.limit.fill(Infinity);
     this.missing = 0;
     let late = 0;
-    for (const { chunk: c, urgency } of this.wanted) {
-      if (c.state !== State.New) continue;
+    for (const c of this.wanted) {
       const d = distance(c, this.pos);
       if (c.level < TOP_LEVEL && d >= this.range[c.level] * this.detail[c.level]) continue; // made in advance
       late++;
-      if (urgency < HIDDEN) this.missing++;
-      if ((this.settled || urgency < HIDDEN) && d < this.limit[c.level]) this.limit[c.level] = d;
+      if (c.urgency < HIDDEN) this.missing++;
+      if ((this.settled || c.urgency < HIDDEN) && d < this.limit[c.level]) this.limit[c.level] = d;
     }
     if (!late) this.settled = true;
     let outer = Infinity;
@@ -159,49 +193,66 @@ export class ChunkTree {
       if (this.settled) r = Math.min(r, this.radius[k] + this.range[k] * dt * 1.2); // grows back calmly
       outer = this.radius[k] = r < 6 * v ? 0 : r;
     }
-    this.visible.length = 0;
-    this.masks.length = 0;
-    this.collect(0, this.visible, this.masks);
   }
 
-  /** Appends the chunks that make up the ground, none finer than `finest` where a coarser one exists. For shadow maps. */
-  collect(finest: number, chunks: Chunk[], masks: number[]) {
-    for (const c of this.roots) this.select(c, finest, chunks, masks);
+  /**
+   * Lists the chunks that make up the ground, none finer than `finest` where a coarser one exists. With frustum planes only those
+   * in view. `curved` as in inView().
+   */
+  collect(cut: Cut, finest: number, planes: Float32Array | null, curved: boolean) {
+    cut.count = 0;
+    for (const c of this.roots) this.select(c, cut, finest, planes, curved);
+  }
+
+  private distance(c: Chunk): number {
+    if (c.seen !== this.frame) {
+      c.seen = this.frame;
+      c.distance = distance(c, this.pos);
+    }
+    return c.distance;
   }
 
   /** False when this part of the ground is not available yet, then the parent covers it. */
-  private select(c: Chunk, finest: number, chunks: Chunk[], masks: number[]): boolean {
+  private select(c: Chunk, cut: Cut, finest: number, planes: Float32Array | null, curved: boolean): boolean {
+    if (planes && !inView(c, this.pos, planes, curved)) return c.state !== State.New;
     let mask = ALL_OCTANTS;
     if (c.level > 0 && c.kids && (c.level > finest || c.state === State.New)) {
       const r = this.radius[c.level - 1];
-      if (distance(c, this.pos) < r)
+      if (this.distance(c) < r)
         for (let o = 0; o < 8; o++) {
           const k = c.kids[o];
-          if (k ? distance(k, this.pos) < r && this.select(k, finest, chunks, masks) : octantDistance(c, o, this.pos) < r) mask &= ~(1 << o);
+          if (k ? this.distance(k) < r && this.select(k, cut, finest, planes, curved) : octantDistance(c, o, this.pos) < r) mask &= ~(1 << o);
         }
     }
     if (!mask) return true;
     if (c.state === State.New) return false;
     if (c.state === State.Fresh || c.quads) {
-      chunks.push(c);
-      masks.push(mask);
+      cut.chunks[cut.count] = c;
+      cut.masks[cut.count++] = mask;
     }
     return true;
   }
 
   private split(c: Chunk): (Chunk | null)[] {
     const h = c.size / 2;
-    return Array.from({ length: 8 }, (_, o) => this.create(c.level - 1, c.x + (o & 1) * h, c.y + ((o >> 1) & 1) * h, c.z + (o >> 2) * h));
+    const kids: (Chunk | null)[] = new Array(8).fill(null);
+    for (let i = 0; i < 4; i++) {
+      // Two lie above each other.
+      const x = c.x + (i & 1) * h, z = c.z + (i >> 1) * h, o = (i & 1) + (i >> 1) * 4;
+      const b = this.elevations(x, z, h, voxelSize(c.level - 1));
+      kids[o] = this.create(c.level - 1, x, c.y, z, b);
+      kids[o + 2] = this.create(c.level - 1, x, c.y + h, z, b);
+    }
+    return kids;
   }
 
   /** A chunk, or null when the surface cannot touch it. */
-  private create(level: number, x: number, y: number, z: number): Chunk | null {
+  private create(level: number, x: number, y: number, z: number, b: [number, number] | null): Chunk | null {
     const size = GRID * voxelSize(level);
-    const b = this.elevations(x, z, size, voxelSize(level));
     if (!b || b[0] - DISPLACE_IN > y + size || b[1] + DISPLACE_OUT < y) return null;
     return {
       level, x, y, z, size, lo: Math.max(y, b[0] - DISPLACE_IN), hi: Math.min(y + size, b[1] + DISPLACE_OUT),
-      state: State.New, slot: -1, kids: null, vertex: 0, vertices: 0, quad: 0, quads: 0, octants: new Uint16Array(9), used: this.frame,
+      state: State.New, slot: -1, kids: null, vertex: 0, vertices: 0, quad: 0, quads: 0, octants: [0, 0, 0, 0, 0, 0, 0, 0, 0], used: this.search, urgency: 0, distance: 0, seen: -1,
     };
   }
 
@@ -268,24 +319,26 @@ export class ChunkTree {
     return hi >= lo ? [lo, hi] : null;
   }
 
-  /** Forgets chunks that were not needed for `age` frames. */
-  evict(age: number, free: (c: Chunk) => void) {
-    const drop = (c: Chunk) => {
-      if (c.kids) for (const k of c.kids) if (k) drop(k);
-      if (c.state === State.Stored) free(c);
-    };
-    const visit = (c: Chunk) => {
-      if (!c.kids) return;
-      if (c.kids.every((k) => !k || (this.frame - k.used > age && idle(k)))) {
-        for (const k of c.kids) if (k) drop(k);
-        c.kids = null;
-      } else for (const k of c.kids) if (k) visit(k);
+  /** Forgets chunks that were not needed for more than `age` searches, at most `most` of them at a time. */
+  evict(age: number, most: number, free: (c: Chunk) => void) {
+    // True when nothing in a chunk is worth keeping. Its finer chunks are gone then.
+    const visit = (c: Chunk): boolean => {
+      const idle = c.state !== State.Fresh && this.search - c.used > age;
+      const { kids } = c;
+      if (!kids) return idle;
+      let empty = true;
+      for (let o = 0; o < 8; o++) {
+        const k = kids[o];
+        if (k && !visit(k)) empty = false;
+      }
+      if (!empty || most <= 0) return false;
+      for (let o = 0; o < 8; o++) if (kids[o]?.state === State.Stored) { free(kids[o]!); most--; }
+      c.kids = null;
+      return idle;
     };
     for (const c of this.roots) visit(c);
   }
 }
-
-const idle = (c: Chunk): boolean => c.state !== State.Fresh && (!c.kids || c.kids.every((k) => !k || idle(k)));
 
 /** From a point to the part of the chunk that can contain surface. */
 export function distance(c: Chunk, p: Vec3): number {
