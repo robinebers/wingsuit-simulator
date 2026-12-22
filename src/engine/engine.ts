@@ -162,8 +162,9 @@ export class Engine {
   private lightBuf: GPUBuffer;
   private shadowBuf: GPUBuffer;
   private samplers: GPUSampler[];
-  private blueNoise!: GPUTexture;
-  private noise: Promise<GPUTexture>;
+  private blueNoise: GPUTexture;
+  /** Resolves when it is filled. */
+  private noise: Promise<void>;
   private lightDirty = true;
   private resized = true;
   private index = 0;
@@ -181,6 +182,7 @@ export class Engine {
   constructor(readonly device: GPUDevice, readonly canvas: HTMLCanvasElement) {
     this.queue = device.queue;
     this.profiler = new Profiler(device);
+    this.blueNoise = this.texture('blue noise', [128, 128], 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
     this.noise = this.loadBlueNoise();
     this.context = canvas.getContext('webgpu') as GPUCanvasContext;
     this.configureCanvas({ format: navigator.gpu.getPreferredCanvasFormat() });
@@ -312,10 +314,8 @@ export class Engine {
    */
   init(world: World, loaded: Promise<void> = Promise.resolve()): Map<string, Promise<void>> {
     this.world = world;
-    this.loaded = Promise.all([this.noise, loaded]).then(([noise]) => {
-      this.blueNoise = noise;
-      this.buildFrameGroup();
-    });
+    this.buildFrameGroup(); // still without the rasters
+    this.loaded = Promise.all([this.noise, loaded]).then(() => this.buildFrameGroup());
     this.compile();
     return new Map(this.added.map((m) => [m.name, this.start(m)]));
   }
@@ -626,19 +626,17 @@ export class Engine {
 
   /** public/noise/blue128.png when present, white noise until then. */
   private async loadBlueNoise() {
-    const t = this.texture('blue noise', [128, 128], 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
     try {
       const r = await fetch('/noise/blue128.png');
       if (!r.ok || !r.headers.get('content-type')?.startsWith('image')) throw new Error('missing');
       const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      this.queue.copyExternalImageToTexture({ source: bmp }, { texture: t }, [128, 128]);
+      this.queue.copyExternalImageToTexture({ source: bmp }, { texture: this.blueNoise }, [128, 128]);
     } catch {
       const d = new Uint8Array(128 * 128 * 4);
       let s = 12345;
       for (let i = 0; i < d.length; i++) d[i] = (s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 24;
-      this.queue.writeTexture({ texture: t }, d, { bytesPerRow: 512 }, [128, 128]);
+      this.queue.writeTexture({ texture: this.blueNoise }, d, { bytesPerRow: 512 }, [128, 128]);
     }
-    return t;
   }
 }
 
