@@ -18,7 +18,10 @@ export interface Cliffs {
 export const CLIFF_CELL = 16;
 export const CLIFF_CELLS = 512;
 
-const NO_BRICK = 0xffffffff;
+/** Key and brick are whole numbers in floats: integer textures are a kind of their own, which costs Safari 0.3 s per pipeline. */
+const TABLE_FORMAT = 'rg32float';
+const NO_BRICK = -1;
+const MOST_BRICKS = 65536;
 const PER_SIDE = 102;
 
 export async function loadCliffs(eng: Engine): Promise<Cliffs> {
@@ -26,8 +29,8 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
   const { TEXTURE_BINDING, COPY_DST } = GPUTextureUsage;
   const base = new URLSearchParams(location.search).get('cliffs') ?? undefined;   // another folder, for tests
   const none = (): Cliffs => {
-    const table = device.createTexture({ label: 'terrain cliffs none', size: [1, 1], format: 'rg32uint', usage: TEXTURE_BINDING | COPY_DST });
-    device.queue.writeTexture({ texture: table }, new Uint32Array([NO_BRICK, 0]), { bytesPerRow: 8 }, [1, 1]);
+    const table = device.createTexture({ label: 'terrain cliffs none', size: [1, 1], format: TABLE_FORMAT, usage: TEXTURE_BINDING | COPY_DST });
+    device.queue.writeTexture({ texture: table }, new Float32Array([NO_BRICK, 0]), { bytesPerRow: 8 }, [1, 1]);
     return {
       table, bounds: null,
       bricks: device.createTexture({ label: 'terrain cliffs none', size: [5, 5, 5], dimension: '3d', format: 'r8snorm', usage: TEXTURE_BINDING }),
@@ -36,6 +39,7 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
   };
   const manifest = await loadJSON<Manifest>('cliffs.json', { base }).catch(() => null);
   if (!manifest?.count) return none();
+  if (manifest.count > MOST_BRICKS) console.error(`[terrain] ${manifest.count} laser bricks, only ${MOST_BRICKS} fit`);
 
   try {
     const [files, masks] = await Promise.all([
@@ -46,7 +50,7 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
     const bricks = device.createTexture({ label: 'terrain cliff bricks', size: [PER_SIDE * 5, PER_SIDE * 5, layers * 5], dimension: '3d', format: 'r8snorm', usage: TEXTURE_BINDING | COPY_DST });
     const slots = 2 ** Math.ceil(Math.log2(manifest.count * 1.8));
     const width = 2 ** Math.ceil(Math.log2(slots) / 2);
-    const table = new Uint32Array(slots * 2).fill(NO_BRICK);
+    const table = new Float32Array(slots * 2).fill(NO_BRICK);
     const bounds = new Float32Array(CLIFF_CELLS * CLIFF_CELLS * 2);
     for (let i = 0; i < bounds.length; i += 2) { bounds[i] = Infinity; bounds[i + 1] = -Infinity; }
 
@@ -68,8 +72,8 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
         let h = Math.imul(key, 2654435769) >>> 0;
         h = ((h ^ (h >>> 15)) >>> 0) & (slots - 1);
         while (table[h * 2] !== NO_BRICK) h = (h + 1) & (slots - 1);
-        table[h * 2] = key;
-        table[h * 2 + 1] = index;
+        table[h * 2] = key & 0xffffff;
+        table[h * 2 + 1] = (key >>> 24) * 65536 + index;
         const o = (((z + 1024) >> 2) * CLIFF_CELLS + ((x + 1152) >> 2)) * 2;
         bounds[o] = Math.min(bounds[o], y * 4);
         bounds[o + 1] = Math.max(bounds[o + 1], y * 4 + 4);
@@ -89,7 +93,7 @@ export async function loadCliffs(eng: Engine): Promise<Cliffs> {
       }
     }
     if (index % (PER_SIDE * PER_SIDE)) flush(Math.floor(index / (PER_SIDE * PER_SIDE)));
-    const tableTexture = device.createTexture({ label: 'terrain cliff table', size: [width, slots / width], format: 'rg32uint', usage: TEXTURE_BINDING | COPY_DST });
+    const tableTexture = device.createTexture({ label: 'terrain cliff table', size: [width, slots / width], format: TABLE_FORMAT, usage: TEXTURE_BINDING | COPY_DST });
     device.queue.writeTexture({ texture: tableTexture }, table, { bytesPerRow: width * 8 }, [width, slots / width]);
 
     // Every second sample of the mask is enough, it is smooth.

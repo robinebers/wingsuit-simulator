@@ -43,7 +43,7 @@ export function resourceLayout(device: GPUDevice): GPUBindGroupLayout {
   const flat = (n: number) => Array.from({ length: n }, () => texture());
   const entries = [
     ...flat(8), texture({ viewDimension: '3d' }), texture({ viewDimension: '2d-array' }), texture({ viewDimension: '2d-array' }), ...flat(2), { buffer: {} }, { sampler: {} },
-    ...flat(4), texture({ sampleType: 'uint' }), texture({ viewDimension: '3d' }), texture(),
+    ...flat(4), texture({ sampleType: 'unfilterable-float' }), texture({ viewDimension: '3d' }), texture(),
   ];
   const visibility = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | COMPUTE;
   return device.createBindGroupLayout({ label: 'terrain textures', entries: entries.map((e, binding) => ({ binding, visibility, ...e })) });
@@ -172,6 +172,7 @@ async function createGuides(eng: Engine, compiled: Promise<Pipelines>): Promise<
     cp.dispatchWorkgroups(Math.ceil(n / 8), Math.ceil(n / 8));
     cp.end();
   };
+  const temporary: GPUTexture[] = [];
   const maps = [0, 1].map((l) => {
     const raster = world.rasters[l];
     const n = raster ? 2048 : 8;
@@ -179,6 +180,7 @@ async function createGuides(eng: Engine, compiled: Promise<Pipelines>): Promise<
     const tint = make(`tint ${l}`, n / 2, 'rgba16float');
     if (raster) {
       const weighted = eng.texture('terrain rock colour', [n, n], 'rgba16float', usage);
+      temporary.push(weighted);
       const params = eng.buffer('terrain guide', new Float32Array([LEVELS[l].x0, LEVELS[l].z0, LEVELS[l].size, raster.max - raster.min, LEVELS[1].x0, LEVELS[1].z0, LEVELS[1].size, 0]), GPUBufferUsage.UNIFORM);
       run(guidePipe, { 0: { buffer: params }, 1: world.height[l].createView(), 2: world.color[1].createView(), 3: world.surf[l].createView(), 4: linear, 5: top(guide), 6: weighted.createView() }, n);
       run(tintPipe, { 5: weighted.createView(), 6: top(tint) }, n / 2);
@@ -186,6 +188,7 @@ async function createGuides(eng: Engine, compiled: Promise<Pipelines>): Promise<
     return { guide, tint };
   });
   device.queue.submit([enc.finish()]);
+  for (const t of temporary) t.destroy();
   await Promise.all(maps.flatMap((m) => [m.guide, m.tint]).map((t) => generateMips(device, t, { filter: 'average' })));
   return maps;
 }

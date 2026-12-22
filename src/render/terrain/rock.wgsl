@@ -182,15 +182,17 @@ fn macroHeight(uv: vec2f, index: f32, lod: f32) -> f32 {
   let c = pickPart(MACRO_CLIFF, index, 1.0, 1.0);
   return (textureSampleLevel(macroHeightTex, sLinearRepeat, wallUv(uv, c), lod).r - materials.shape[MACRO_CLIFF].z) * c.relief;
 }
-/** Both: xy slope, z occlusion, w height. */
-fn macroWall(uv: vec2f, f: Footprint, patches: f32) -> vec4f {
-  let i = floor(patches);
-  let t = smoothstep(PATCH_LOW, PATCH_HIGH, patches - i);
+/** Both: xy slope, z occlusion, w height, which is only looked up where something is mixed by it. */
+fn macroWall(uv: vec2f, f: Footprint, r: RockPlace) -> vec4f {
+  let i = floor(r.patches.x);
+  let t = smoothstep(PATCH_LOW, PATCH_HIGH, r.patches.x - i);
+  let mixed = (t > 0.0 && t < 1.0) || (r.wx > 0.0 && r.wx < 1.0);
   let lod = max(0.0, log2(f.metres * 16.0));
   var m = vec4f(0.0);
   for (var k = 0; k < 2; k++) {
     if (unused(k, t)) { continue; }
-    let next = vec4f(macroSurface(uv, f, i + f32(k)), macroHeight(uv, i + f32(k), lod));
+    var next = vec4f(macroSurface(uv, f, i + f32(k)), 0.0);
+    if (mixed) { next.w = macroHeight(uv, i + f32(k), lod); }
     if (k == 0 || t >= 1.0) { m = next; } else { m = mix(m, next, meet(t, m.w, next.w, 3.3)); }
   }
   return m;
@@ -241,7 +243,7 @@ fn rockDepth(p: vec3f, r: RockPlace, metres: f32) -> f32 {
 
 /** The relief and the scans on one projection plane. */
 fn wallScales(uv: vec2f, f: Footprint, r: RockPlace) -> Wall {
-  let m = macroWall(uv, f, r.patches.x);
+  let m = macroWall(uv, f, r);
   var w = Wall(m.w * r.macro_, m.xy * r.macro_, vec3f(1.0), 0.8, mix(1.0, m.z, r.macro_));
   // Beyond a few hundred metres the scans average out to nothing.
   if (f.metres < 1.6) {

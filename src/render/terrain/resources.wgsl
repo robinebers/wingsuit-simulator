@@ -30,7 +30,7 @@ struct MaterialTable {
 @group(3) @binding(17) var cover2: texture_2d<f32>;
 @group(3) @binding(18) var cover3: texture_2d<f32>;
 // Laser-measured walls, see cliff.wgsl.
-@group(3) @binding(19) var cliffTable: texture_2d<u32>;          // key, brick
+@group(3) @binding(19) var cliffTable: texture_2d<f32>;          // lower 24 bits of the key or -1, upper 8 bits and 16 of the brick
 @group(3) @binding(20) var cliffBricks: texture_3d<f32>;         // 5³ samples per brick, distance / 3 m
 @group(3) @binding(21) var cliffMask: texture_2d<f32>;           // level 0, 2 m
 
