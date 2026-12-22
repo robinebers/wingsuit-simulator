@@ -341,7 +341,7 @@ class Pilot implements Module {
   gbuffer(eng: Engine, f: FrameInfo, pass: GPURenderPassEncoder) {
     if (!this.ready || !this.visible) return;
     const dist = v3.length(v3.sub(f.state.pos, f.view.pos));
-    const px = (1.8 / Math.max(dist, 0.1)) / (2 * Math.tan(f.view.fovY / 2)) * eng.renderSize[1];
+    const px = (1.8 / Math.max(dist, 0.1)) / (2 * Math.tan(f.view.fovY / 2)) * eng.displaySize[1] * eng.maxScale; // not of the present render scale: the change would show
     const lod = px > 260 ? 0 : px > 60 ? 1 : 2;
     pass.setPipeline(this.drawPipe);
     pass.setBindGroup(2, this.drawBind[this.flip]);
