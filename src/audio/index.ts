@@ -88,6 +88,8 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
   const start = async (): Promise<void> => {
     ctx ??= new AudioContext({ sampleRate: 48000, latencyHint: 0.02 });
     const live = realtime();
+    // A phone call or another app took the sound.
+    live?.addEventListener('statechange', () => { if (live.state === 'interrupted') window.dispatchEvent(new Event('wing-interrupted')); });
     void live?.resume();
     const g = await Graph.create(ctx, painter);
     if (disposed) return g.dispose();

@@ -110,6 +110,7 @@ async function boot() {
     const wake = () => void audio?.init().catch((e) => console.error('[audio]', e));
     window.addEventListener('keydown', wake, { once: true });
     window.addEventListener('pointerdown', wake, { once: true });
+    window.addEventListener('touchend', wake, { passive: true }); // iOS allows sound only on release, and again after a call
 
     if (sim) {
       // Title screen: left and right pick the exit (inside the sim), up and down the weather.
@@ -202,7 +203,7 @@ async function boot() {
       capture: () => createImageBitmap(canvas),
     };
   } catch (e) {
-    if (e instanceof UnsupportedError) ui?.showError(uiModule!.NO_WEBGPU.title, uiModule!.NO_WEBGPU.detail);
+    if (e instanceof UnsupportedError) ui?.showUnsupported(e.message);
     else ui?.showError('Could not start', String((e as Error)?.message ?? e));
     throw e;
   }
