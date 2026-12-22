@@ -49,6 +49,14 @@ Unused group 1 in a G-buffer pipeline: put an empty bind group layout there. WGS
 (`src/engine/wgsl.ts`); compile with `eng.shader(path, defines)`, errors point at the real file and line.
 Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl`, `shaders/gbuffer.wgsl`.
 
+## Compiling
+
+`src/engine/compile.ts` stands behind `create*PipelineAsync` of the device, nobody has to call it. It takes the modules of the first
+picture first. Safari compiles one pipeline at a time, so there it builds them in six workers with devices of their own and then takes
+them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives every pipeline its own layouts
+without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the pipeline. `?compile=safari` does all
+that in Chrome, for tests.
+
 ## Conventions
 
 - Positions named `rel` are camera-relative in world axes; `abs` = `rel + frame.camPos`. Do the subtraction on the CPU in doubles.
@@ -67,6 +75,11 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 - Never allocate GPU objects per frame when you can keep them, and no large JavaScript objects either: collecting them makes frames late. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
   it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
   `compiled` before it uses a pipeline of its own.
+- Compile time decides how long a first visit takes. In Safari's engine nearly all of it goes into **kinds of textures**: sample type or
+  storage access, plus dimension. Every kind that an entry point uses costs 0.35 s on an M1, code hardly anything. So use few kinds per
+  entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
+  Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
+  Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
 - Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 

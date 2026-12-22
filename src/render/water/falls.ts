@@ -1,5 +1,6 @@
 /** Waterfalls: a table of where the water is right now (compute), then body, clumps and mist in the transparent pass. */
 import { GBUFFER_FORMATS, HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
+import { growerPipelines, growTexture, type Grower } from '../../engine/grown';
 import { smoothstep } from '../../engine/math';
 import { FALL_ROWS, FALL_VECS, loadBytes, type Fall, type Hydro } from './hydro';
 import { off, type WaterClock } from './index';
@@ -53,8 +54,7 @@ export class Falls {
   private mistPipe!: GPURenderPipeline;
   private dropPipe!: GPURenderPipeline;
   private splashPipe!: GPURenderPipeline;
-  private noisePipe!: GPUComputePipeline;
-  private noiseMipPipe!: GPUComputePipeline;
+  private sprayPipes!: Grower;
   private tableLayout!: GPUBindGroupLayout;
   private moveLayout!: GPUBindGroupLayout;
   private tableGroup!: GPUBindGroup;
@@ -85,11 +85,11 @@ export class Falls {
     this.visibleBuf = eng.buffer('falls visible', this.visible.byteLength, S);
     this.swayBuf = eng.buffer('fall sway', (MAX_FALLS * FALL_ROWS + MAX_FALLS) * 16, S | GPUBufferUsage.COPY_SRC);
     this.cometBuf = eng.buffer('fall clumps', (MAX_FALLS * COMETS + SHREDS) * COMET_BYTES, S);
-    this.rows = eng.texture('fall rows', [FALL_ROWS, MAX_FALLS, 4], 'rgba32float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC);
+    this.rows = eng.texture('fall rows', [FALL_ROWS, 4 * MAX_FALLS], 'rgba32float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC);
     const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
     this.tableGroup = d.createBindGroup({
       layout: this.tableLayout,
-      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView({ dimension: '2d-array' }) }, b(5, this.swayBuf)],
+      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView() }, b(5, this.swayBuf)],
     });
     this.moveGroup = d.createBindGroup({
       layout: this.moveLayout,
@@ -107,7 +107,7 @@ export class Falls {
       label: 'fall table',
       entries: [
         buf(0, C, 'uniform'), buf(1, C, 'read-only-storage'), buf(2, C, 'read-only-storage'), buf(3, C, 'read-only-storage'),
-        { binding: 4, visibility: C, storageTexture: { format: 'rgba32float', viewDimension: '2d-array' } }, buf(5, C, 'storage'),
+        { binding: 4, visibility: C, storageTexture: { format: 'rgba32float' } }, buf(5, C, 'storage'),
       ],
     });
     this.moveLayout = d.createBindGroupLayout({
@@ -118,11 +118,11 @@ export class Falls {
       label: 'water draw',
       entries: [
         buf(0, V | F, 'uniform'), buf(1, V | F, 'read-only-storage'), buf(2, V | F, 'read-only-storage'),
-        { binding: 3, visibility: V | F, texture: { viewDimension: '2d-array' } },
+        { binding: 3, visibility: V | F, texture: {} },
         { binding: 4, visibility: V | F, texture: { viewDimension: '3d' } },
         { binding: 5, visibility: V | F, texture: {} },
         { binding: 6, visibility: F, texture: { viewDimension: '2d-array' } },
-        { binding: 7, visibility: F, texture: { sampleType: 'depth' } },
+        { binding: 7, visibility: F, texture: { sampleType: 'unfilterable-float' } },
         buf(8, V | F, 'read-only-storage'), buf(9, V | F, 'read-only-storage'),
       ],
     });
@@ -147,16 +147,14 @@ export class Falls {
     const card: GPUPrimitiveState = { topology: 'triangle-strip', cullMode: 'none' };
     const body = eng.shader('render/water/fall_body.wgsl');
     const rgb = GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE;
-    const noise = (MIP: boolean) =>
-      d.createComputePipelineAsync({ label: 'spray volume', layout: 'auto', compute: { module: eng.shader('render/water/volume_noise.wgsl', { MIP }) } });
     [
-      this.tablePipe, this.movePipe, this.shredPipe, this.noisePipe, this.noiseMipPipe,
+      this.tablePipe, this.movePipe, this.shredPipe, this.sprayPipes,
       this.bodyPipe, this.cometPipe, this.mistPipe, this.dropPipe, this.splashPipe, this.farPipe,
     ] = await Promise.all([
       compute('fall table', eng.shader('render/water/fall_table.wgsl'), 'main', this.tableLayout),
       compute('fall clumps', move, 'main', this.moveLayout),
       compute('fall shreds', move, 'shreds', this.moveLayout),
-      noise(false), noise(true),
+      growerPipelines(eng, 'render/water/volume_noise.wgsl'),
       draw('fall body', body, 'vsBody', 'fsBody', tube),
       draw('fall clumps', eng.shader('render/water/comet_draw.wgsl'), 'vsComet', 'fsComet', card),
       draw('fall mist', eng.shader('render/water/mist.wgsl'), 'vsMist', 'fsMist', box),
@@ -180,7 +178,7 @@ export class Falls {
       label: 'water draw', layout: this.drawLayout,
       entries: [
         b(0, this.uniform), b(1, this.infoBuf), b(2, this.visibleBuf),
-        { binding: 3, resource: this.rows.createView({ dimension: '2d-array' }) },
+        { binding: 3, resource: this.rows.createView() },
         { binding: 4, resource: this.volume.createView() },
         { binding: 5, resource: this.phase.createView() },
         { binding: 6, resource: this.comets.createView({ dimension: '2d-array' }) },
@@ -336,24 +334,7 @@ export class Falls {
   }
 
   private makeVolume() {
-    const { eng } = this;
-    const d = eng.device;
-    const levels = 7;
-    this.volume = eng.texture('spray volume', VOLUME, 'rgba8unorm', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC, { dimension: '3d', mipLevelCount: levels });
-    const view = (baseMipLevel: number) => this.volume.createView({ baseMipLevel, mipLevelCount: 1 });
-    const enc = d.createCommandEncoder();
-    const p = enc.beginComputePass();
-    for (let m = 0; m < levels; m++) {
-      const pipe = m ? this.noiseMipPipe : this.noisePipe;
-      const entries: GPUBindGroupEntry[] = [{ binding: 1, resource: view(m) }];
-      if (m) entries.push({ binding: 0, resource: view(m - 1) });
-      p.setPipeline(pipe);
-      p.setBindGroup(0, d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries }));
-      const n = VOLUME.map((v) => Math.ceil(Math.max(v >> m, 1) / 4));
-      p.dispatchWorkgroups(n[0], n[1], n[2]);
-    }
-    p.end();
-    eng.queue.submit([enc.finish()]);
+    this.volume = growTexture(this.eng, 'spray volume', VOLUME, 7, [4, 4, 4], this.sprayPipes);
   }
 }
 

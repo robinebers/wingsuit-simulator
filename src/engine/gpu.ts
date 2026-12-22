@@ -1,3 +1,5 @@
+import { Compiler } from './compile';
+
 /** Device creation. The target is desktop Chrome on Apple Silicon, so we ask for everything it offers and require the core. */
 
 const REQUIRED: GPUFeatureName[] = ['texture-compression-bc', 'float32-filterable', 'shader-f16'];
@@ -50,6 +52,9 @@ export async function createDevice(): Promise<GPUDevice> {
     if (v !== undefined) requiredLimits[k] = v;
   }
   const device = await adapter.requestDevice({ label: 'main', requiredFeatures, requiredLimits });
+  // Safari's engine, which all browsers on iPhones use. ?compile=safari treats any browser like it.
+  const safari = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).get('compile') === 'safari';
+  new Compiler(device, { requiredFeatures, requiredLimits }, safari);
   device.addEventListener('uncapturederror', (e) => console.error(`[webgpu] ${(e as GPUUncapturedErrorEvent).error.message}`));
   void device.lost.then((info) => {
     if (info.reason !== 'destroyed') console.error(`[webgpu] device lost: ${info.message}`);
