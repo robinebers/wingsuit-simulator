@@ -158,17 +158,20 @@ async function boot() {
     };
 
     // Behind the loading screen nobody minds slow frames, so the ground around the first camera is built as fast as the GPU can.
-    const warmUp = performance.now();
-    let most = 1;
-    do {
-      tick(1e-4, true, true);
-      await device.queue.onSubmittedWorkDone();
-      most = Math.max(most, eng.pending);
-      groundReady = 1 - eng.pending / most;
-    } while (eng.pending && performance.now() - warmUp < WARM_UP);
-    for (let i = 0; i < HIDDEN; i++) {
-      tick(1 / 60, true);
-      if (i & 1) await device.queue.onSubmittedWorkDone();
+    // The tools (?still) do without: every run has to start from the same state.
+    if (!params.has('still')) {
+      const warmUp = performance.now();
+      let most = 1;
+      do {
+        tick(1e-4, true, true);
+        await device.queue.onSubmittedWorkDone();
+        most = Math.max(most, eng.pending);
+        groundReady = 1 - eng.pending / most;
+      } while (eng.pending && performance.now() - warmUp < WARM_UP);
+      for (let i = 0; i < HIDDEN; i++) {
+        tick(1 / 60, true);
+        if (i & 1) await device.queue.onSubmittedWorkDone();
+      }
     }
     loading = false;
 
