@@ -7,6 +7,7 @@
 | Pass | File | What it does | Size |
 |---|---|---|---|
 | prep (hook `shade`) | `prep.wgsl` | motion of the nearest surface in 3x3, sky motion, disocclusion, brightness statistics over time | render |
+| encode | `encode.wgsl` | the finished picture in the working space of the upscaler | render |
 | upscale | `upscale.wgsl` | temporal anti-aliasing and upscaling in one step, directly into lens space | display |
 | blur setup, tiles, fine, wide | `blur*.wgsl` | motion blur over the exposure time | display / 2 above 3.2 MP |
 | bloom | `bloom.wgsl` | seven blur levels, no threshold, energy-conserving | half of that |
@@ -22,6 +23,9 @@
 - **Motion blur** has two stages (6 x 10 samples along the streak) and two layers: the own surface, and faster things that pass in front. Slower
   things in front, like the pilot, never leak into the streaks.
 - **HDR:** `rgba16float`, Display P3, extended tone mapping when `(dynamic-range: high)` matches; otherwise P3 or sRGB. `?hdr=1` and `?hdr=0` force it.
+
+Encode, upscale, blur setup, glare and final are render passes. Apple GPUs keep render targets compressed, but not textures with storage use, and
+these are the largest pictures.
 
 ## For other modules
 
