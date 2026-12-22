@@ -26,6 +26,8 @@ const STILL = params.has('still');
  */
 const CALM = { share: 0.15, least: 1.5 };
 const HURRY = { share: 0.3, least: 8 };
+/** Behind the loading screen. Browsers take the GPU away from pages that keep it busy for too long. */
+const WARM = 40;
 
 export interface TerrainModule extends Module {
   /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
@@ -60,6 +62,7 @@ export default function createTerrain(): TerrainModule {
   let velocity: Vec3 = [0, 0, 0];
   /** Share of the full detail that fits into memory. */
   let thrift = 1;
+  let warm = false;
   /** How many times in a row the memory was full of chunks that are all in use. */
   let tight = 0;
   /** Milliseconds between frames, smoothed. */
@@ -124,7 +127,8 @@ export default function createTerrain(): TerrainModule {
       return probe?.heights(points) ?? null;
     },
     get pending() {
-      return tree.wanted.length + mesher.busy;
+      // The loading screen waits only for what is in view. That can be drawn as soon as it is meshed.
+      return warm ? tree.missing : tree.wanted.length + mesher.busy;
     },
     async pipelines(eng) {
       const { device } = eng;
@@ -199,7 +203,8 @@ export default function createTerrain(): TerrainModule {
       tree.update(focus, f.view.planes, jump);
       interval += (f.dt * 1000 - interval) * 0.1;
       const { share, least } = !tree.settled && tree.missing ? HURRY : CALM;
-      const time = f.warm || STILL ? Infinity : Math.max(least, interval * share);
+      warm = f.warm;
+      const time = warm || STILL ? WARM : Math.max(least, interval * share);
       stats.started = mesher.start(tree.wanted, Math.min(mesher.affords(time, f.dt * 1000), JOBS));
       tree.pick(f.dt);
 

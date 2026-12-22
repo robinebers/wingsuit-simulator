@@ -24,7 +24,7 @@ async function boot() {
   const t0 = performance.now();
   await world.load(new AssetProgress());
   const t1 = performance.now();
-  await eng.init(world);
+  await Promise.all(eng.init(world).values());
   console.log(`world ${(t1 - t0).toFixed(0)} ms, init ${(performance.now() - t1).toFixed(0)} ms`);
   const state: GameState = createGameState();
   const dpr = Number(params.get('dpr') ?? devicePixelRatio);

@@ -87,7 +87,8 @@ const LIST = array<u32, 4>(0u, MAX_BRICKS, 2u * MAX_BRICKS, 2u * MAX_BRICKS + 2u
 const LIST_WORDS = 2u * MAX_BRICKS + 3u * MAX_CELLS;
 const ROOM = array<u32, 5>(MAX_BRICKS, MAX_BRICKS, MAX_CELLS, MAX_CELLS / 2u, MAX_EDGES);
 
-fn voxelSize(level: u32) -> f32 { return exp2(f32(level) - 4.0); }
+/** Not exp2(): that is only nearly right on some GPUs, and levels must agree on every lattice point to the last bit. */
+fn voxelSize(level: u32) -> f32 { return f32(1u << level) / 16.0; }
 fn cube(i: u32, n: u32) -> vec3u { return vec3u(i % n, (i / n) % n, i / (n * n)); }
 fn point(c: vec3i) -> u32 { let q = vec3u(c + 2); return q.x + SIDE * (q.y + SIDE * q.z); }
 fn parentPoint(c: vec3i) -> u32 { let q = vec3u((c + 2) >> vec3u(1u)); return q.x + PARENT_SIDE * (q.y + PARENT_SIDE * q.z); }
