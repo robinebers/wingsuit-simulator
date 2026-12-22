@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { P, S, UserError, dim, fmtBytes, note, parseArgs, run, stamp, table, warn } from './lib/common.mjs';
+import { pipeline } from 'node:stream';
+import { P, S, UserError, dim, fmtBytes, note, parseArgs, run, sleep, stamp, table, warn } from './lib/common.mjs';
 import { devicePage } from './lib/device-page.js';
 
 const USAGE = `
@@ -18,6 +19,7 @@ const o = parseArgs(USAGE, {
   line: { type: 'str', def: 'expert', arg: 'name', help: 'scripted flight to measure' },
   seconds: { type: 'num', def: 60, arg: 's', help: 'how long to measure it' },
   film: { type: 'num', def: 20, arg: 's', help: 'how long to film it afterwards, 0 for no film' },
+  mbit: { type: 'num', arg: 'n', help: 'send no faster than this many megabits per second, all files together, to see how it loads on a slow network' },
   once: { type: 'bool', def: false, help: 'stop after the first device is done' },
   out: { type: 'str', arg: 'dir', help: 'where reports go (default $S/device)' },
 });
@@ -25,6 +27,17 @@ const o = parseArgs(USAGE, {
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', woff2: 'font/woff2', wasm: 'application/wasm', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4' };
 const quant = (l, p) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
 const ms = (x) => x.toFixed(1);
+
+/** When the line is free again, for --mbit. */
+let free = 0;
+async function* slowly(file) {
+  for await (const part of file) {
+    const at = Math.max(free, Date.now());
+    free = at + part.length / (o.mbit * 125);
+    if (at > Date.now()) await sleep(at - Date.now());
+    yield part;
+  }
+}
 
 /** One device: collects its parts and prints what they mean. */
 function createReport(id, dir) {
@@ -94,7 +107,7 @@ await run(() => new Promise((_, fail) => {
     r.setHeader('etag', tag);
     if (q.headers['if-none-match'] === tag) { r.statusCode = 304; r.end(); return; }
     r.setHeader('content-length', stat.size);
-    fs.createReadStream(name).pipe(r);
+    pipeline(fs.createReadStream(name, { highWaterMark: 32768 }), o.mbit ? slowly : (file) => file, r, () => {});
   });
   server.on('error', fail);
   server.listen(o.port, '0.0.0.0', () => note(`open http://localhost:${o.port}/?device, reports go to ${out}`));
