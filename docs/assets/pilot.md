@@ -50,7 +50,7 @@ against exactly these frames.
 
 ## Runtime, `src/render/pilot/`
 
-`anim.ts` pose from the game state (clip layers, head look, buffeting, wind lean, foot IK), `footing.ts` reads `surfaceHeight()` below the shoes,
+`anim.ts` pose from the game state (clip layers, head look, buffeting, wind lean, foot IK), `footing.ts` asks the terrain what it draws below the shoes,
 `skin.wgsl` morphs, flutter, skinning and frames in two compute passes, `canopy.ts` / `canopy.wgsl` opening, brakes, collapse, `lines.wgsl` lines thinner than a
 pixel, `draw.wgsl` G-buffer, `shadow.wgsl` cascades 0 and 1. Positions of the last frame stay in a second buffer, so motion vectors
 include skinning, flutter and unfolding. In the helmet view `wideLens()` bends the body around the rim of the picture like an ultra-wide lens.

@@ -114,7 +114,6 @@ class Pilot implements Module {
     const shadow = eng.shader('render/pilot/shadow.wgsl');
     const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `pilot ${entryPoint}`, layout: eng.pipelineLayout(skinLayout), compute: { module: skinModule, entryPoint } });
     const canopy = this.canopyPipelines(eng, lineLayout, shapeLayout, empty);
-    const footing = this.footing.pipelines(eng);
     [this.skinPipe, this.framePipe, this.drawPipe, this.shadowPipe] = await Promise.all([
       compute('skin'), compute('frames'),
       d.createRenderPipelineAsync({
@@ -128,7 +127,7 @@ class Pilot implements Module {
         depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT },
       }),
     ]);
-    await Promise.all([canopy, footing]);
+    await canopy;
   }
 
   private async canopyPipelines(eng: Engine, lineLayout: GPUBindGroupLayout, shapeLayout: GPUBindGroupLayout, empty: GPUBindGroupLayout) {
@@ -177,7 +176,6 @@ class Pilot implements Module {
       }));
       this.shadowBind.push(d.createBindGroup({ layout: this.layouts.shadow, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
     }
-    this.footing.init(eng);
     this.initCanopy(eng, chuteGlb, chuteColor, chuteNra);
     await compiled;
     this.ready = true;
@@ -334,7 +332,7 @@ class Pilot implements Module {
   prepare(eng: Engine, f: FrameInfo) {
     if (!this.ready || !this.visible) return;
     this.flip ^= 1;
-    if (this.standing) this.footing.ask(eng, f.encoder, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
+    if (this.standing) this.footing.ask(eng, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
     const dispatch = (bind: GPUBindGroup) => {
       const pass = f.encoder.beginComputePass({ label: 'pilot skin', timestampWrites: eng.profiler.pass('pilot skin') });
       pass.setBindGroup(0, bind);

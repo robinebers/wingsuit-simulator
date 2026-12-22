@@ -52,8 +52,8 @@ await run(async () => {
         const u = 2 ** (c.level - 14), m = morph[c.level];
         // Fresh chunks are still in their job slot, with sizes only the GPU knows.
         const slot = c.state === 1, V = slot ? VS : VP, I = slot ? IS : IP;
-        const parts = Array.from({ length: 8 }, (_, a) => (slot ? [AS[(c.slot * 9 + a) * 5 + 2] / 6, AS[(c.slot * 9 + a) * 5] / 6] : [c.quad + c.octants[a], c.octants[a + 1] - c.octants[a]]));
-        const base = slot ? AS[(c.slot * 9 + 8) * 5 + 3] : c.vertex;
+        const parts = Array.from({ length: 8 }, (_, a) => (slot ? [AS[c.slot * 64 + a * 5 + 2] / 6, AS[c.slot * 64 + a * 5] / 6] : [c.quad + c.octants[a], c.octants[a + 1] - c.octants[a]]));
+        const base = slot ? AS[c.slot * 64 + 43] : c.vertex;
         if (slot) freshDrawn++;
         let top = c.vertices;
         if (slot) { top = 0; for (const [at, n] of parts) for (let i = at * 6; i < (at + n) * 6; i++) if (I[i] >= top) top = I[i] + 1; }
