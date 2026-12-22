@@ -152,7 +152,7 @@ class Pilot implements Module {
   async init(eng: Engine, compiled: Promise<void>) {
     const d = eng.device;
     const base = { base: '/pilot/' };
-    const finer: FinerSet = { order: 0, mip: 2 }, chuteFiner: FinerSet = { order: 40, mip: 2 };
+    const finer: FinerSet = { order: 13.5, mip: 2 }, chuteFiner: FinerSet = { order: 40, mip: 2 };
     const [glb, chuteGlb, chuteColor, chuteNra, color, nra] = await Promise.all([
       loadGLB('pilot.glb', base),
       loadGLB('canopy.glb', base),

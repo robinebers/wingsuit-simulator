@@ -105,7 +105,7 @@ async function boot() {
     await world.load(progress);
     if (world.photo) eng.add(world.photo);
     eng.add(finer(device));
-    eng.add(streaming(world.photo, finer(device)));
+    eng.add(streaming(world.photo, finer(device), params.has('still')));
     const started = await eng.init(world);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));

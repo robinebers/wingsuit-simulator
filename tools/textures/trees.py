@@ -17,7 +17,7 @@ import numpy as np
 from pack import encode
 
 # Texture, file name, quality of mip 0, what it holds.
-TEXTURES = [("impostor", "color", 66, "srgb"), ("impostor", "light", 60, "data"), ("detail", "detail", 64, "data")]
+TEXTURES = [("impostor", "color", 62, "srgb"), ("impostor", "light", 54, "data"), ("detail", "detail", 58, "data")]
 TALLEST = 8192
 
 
@@ -55,7 +55,7 @@ if __name__ == "__main__":
                 file = f"{name}_{m}_{layer}.avif"
                 entries.append((key, name, dict(file=file, mip=m, layer=layer, layers=n)))
                 # The coarse mips are tiny and seen everywhere.
-                jobs.append((a[layer * tall:(layer + n) * tall], os.path.join(target, file), min(90, quality + 2 * m), kind))
+                jobs.append((a[layer * tall:(layer + n) * tall], os.path.join(target, file), (min(90, quality + 2 * m),) * 2, kind))
     for t in ("impostor", "detail"):
         for k in ("file", "bytes", "format", "formats"):
             man[t].pop(k, None)

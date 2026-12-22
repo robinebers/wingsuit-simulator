@@ -20,15 +20,19 @@ import numpy as np
 from PIL import Image
 
 SPEED = 3
-# Pattern, mip that the small version is, quality of the image and of the small version, what it holds. The images repeat only among the materials.
+# Pattern, mip that the small version is, quality of the image (colour, alpha) and of the small version, what it holds. A later line wins. The images
+# repeat only among the materials.
 IMAGES = [
-    ("materials/macro_cliff_n.webp", 1, 68, 55, "data"),  # the mesh reads its mip 1
-    ("materials/*_dh.webp", 3, 66, 74, "data"),
-    ("materials/*_nra.webp", 3, 68, 74, "normals"),
-    ("ground/rock_?_*.webp", 3, 72, 74, "data"),
-    ("pilot/*_color.png", 2, 72, 65, "srgb"),
-    ("pilot/*_nra.png", 2, 72, 60, "normals"),
-    ("world/buildings_roofs.webp", 3, 65, 65, "data"),
+    ("materials/macro_cliff_n.webp", 1, (60, 60), (55, 55), "data"),  # the mesh reads its mip 1
+    ("materials/*_dh.webp", 3, (76, 64), (82, 76), "detail"),
+    ("materials/*_nra.webp", 3, (66, 66), (74, 74), "normals"),
+    # Seldom seen up close.
+    *((f"materials/*_{n}_dh.webp", 3, (66, 56), (82, 76), "detail") for n in ("forest", "gravel", "riverbed", "asphalt")),
+    *((f"materials/*_{n}_nra.webp", 3, (57, 57), (74, 74), "normals") for n in ("forest", "gravel", "riverbed", "asphalt")),
+    ("ground/rock_?_*.webp", 3, (62, 62), (74, 74), "data"),
+    ("pilot/*_color.png", 2, (72, 72), (65, 65), "srgb"),
+    ("pilot/*_nra.png", 2, (70, 70), (60, 60), "normals"),
+    ("world/buildings_roofs.webp", 3, (60, 60), (65, 65), "detail"),
 ]
 
 
@@ -87,10 +91,10 @@ def encode(a, path, quality, kind):
         png, back = os.path.join(t, "a.png"), os.path.join(t, "b.png")
         opaque = (a[..., 3] == 255).all()
         Image.fromarray(a[..., :3] if opaque else a).save(png, compress_level=1)
-        # Data channels are kept apart (identity matrix), colours become YCbCr. Always 4:4:4.
-        matrix = "1/13/6" if kind == "srgb" else "1/13/0"
+        # Colours become YCbCr, data channels are kept apart (identity matrix). Always 4:4:4.
+        matrix = "1/13/6" if kind in ("srgb", "detail") else "1/13/0"
         subprocess.run(["avifenc", "-j", "1", "-s", str(SPEED), "-d", "8", "-y", "444", "-r", "full", "--cicp", matrix, "-a", "tune=psnr",
-                        "-q", str(quality), "--qalpha", str(quality), png, path], check=True, capture_output=True)
+                        "-q", str(quality[0]), "--qalpha", str(quality[1]), png, path], check=True, capture_output=True)
         subprocess.run(["avifdec", "-j", "1", "-d", "8", "--png-compress", "0", path, back], check=True, capture_output=True)
         b = np.asarray(Image.open(back).convert("RGBA"))
     mse = ((a.astype(np.float32) - b) ** 2).mean((0, 1))
@@ -102,7 +106,7 @@ def pack(job):
     a = np.asarray(Image.open(os.path.join(source, name)).convert("RGBA"))
     folder, file = os.path.split(os.path.splitext(name)[0] + ".avif")
     s = encode(small(a, mip, kind, name.startswith("materials/")), os.path.join(target, folder, "small", file), quality_small, kind)
-    return name, s, encode(a, os.path.join(target, folder, file), quality, kind) if quality else (0, [])
+    return name, s, encode(a, os.path.join(target, folder, file), quality, kind)
 
 
 def pack_height(source, target):
