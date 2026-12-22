@@ -10,8 +10,8 @@ const CHAIN = 'rgba16float';
 const ROWS = 32;
 /** GPU milliseconds per million texels on an M1. Timestamps say how much faster or slower this device is. */
 const COST = { upload: 2, reduce: 5, compress: { 'bc7-opaque': 0.8, bc7: 4.2, 'bc7-normals': 4.2, bc5: 8, bc4: 4 } };
-/** GPU milliseconds per submit when nobody plays yet. */
-const BURST = 24;
+/** GPU milliseconds per submit when nobody plays yet. Systems reset a GPU that is busy for too long. */
+const BURST = 12;
 
 export interface GradualOptions {
   format: BlockFormat;
