@@ -1,6 +1,6 @@
 /** Loose rock and broken snow: scans in four levels of detail (tools/blender/ground), scattered by stones.wgsl, drawn by rock.wgsl. */
 import { GBUFFER_FORMATS, OPAQUE_DEPTH, type Engine } from '../../engine/engine';
-import { loadLayerArray } from '../../engine/assets';
+import { loadLayerArray, loadPacked } from '../../engine/assets';
 import type { Fields } from './fields';
 
 interface Lod { first: number; count: number; base: number; vertices: number }
@@ -34,7 +34,7 @@ export class Rocks {
   async init() {
     const { eng } = this;
     const d = eng.device;
-    const [file, data] = await Promise.all([fetch('/ground/rocks.json').then((r) => r.json() as Promise<RockFile>), fetch('/ground/rocks.bin').then((r) => r.arrayBuffer())]);
+    const { data, about } = await loadPacked('records', '/ground/rocks.bin.gz'), file: RockFile = about;
     this.file = file;
     const n = file.shapes.length;
     const names = (k: string) => file.shapes.map((_, i) => `rock_${k}_${i}.webp`);
@@ -43,8 +43,8 @@ export class Rocks {
       loadLayerArray(d, names('c'), { kind: 'detail-height', size: 512, wrap: false, base: '/ground/', label: 'rock colours' }),
     ]);
     const S = GPUBufferUsage.STORAGE, I = GPUBufferUsage.INDIRECT;
-    this.vertices = eng.buffer('rock vertices', new Uint8Array(data, 0, file.indexOffset), GPUBufferUsage.VERTEX);
-    this.indices = eng.buffer('rock indices', new Uint8Array(data, file.indexOffset, file.indices * 2), GPUBufferUsage.INDEX);
+    this.vertices = eng.buffer('rock vertices', data.subarray(0, file.indexOffset), GPUBufferUsage.VERTEX);
+    this.indices = eng.buffer('rock indices', data.subarray(file.indexOffset, file.indexOffset + file.indices * 2), GPUBufferUsage.INDEX);
     // Every list is bound as a window of the longest one, so the last window needs room behind it.
     this.rocks = eng.buffer('rock instances', (n * PER_SHAPE + Math.max(...CAPS)) * BYTES, S);
     this.tiles = eng.buffer('rock tiles', 16 + MAX_TILES * 16, S | I);

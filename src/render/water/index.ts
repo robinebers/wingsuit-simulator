@@ -1,10 +1,11 @@
 /** Water and everything that floats in the air. See docs/assets/water.md. */
+import { loadPacked } from '../../engine/assets';
 import type { Engine, Module } from '../../engine/engine';
 import { saturate, smoothstep } from '../../engine/math';
 import { exposureTime, postInputs } from '../post/inputs';
 import { Air } from './air';
 import { Falls } from './falls';
-import { loadHydro } from './hydro';
+import { readHydro } from './hydro';
 import { Lakes } from './lakes';
 import { Streams } from './streams';
 
@@ -40,7 +41,7 @@ export default function createWater(): WaterModule {
     },
     async init(eng: Engine) {
       uniform = eng.buffer('water', data.byteLength, GPUBufferUsage.UNIFORM);
-      const hydro = await loadHydro();
+      const hydro = readHydro(await loadPacked('records', 'hydro.bin.gz', { shared: true }));
       falls = new Falls(eng, hydro, uniform);
       streams = new Streams(eng, hydro.segments, falls, uniform);
       lakes = new Lakes(eng, hydro.lakes, uniform);

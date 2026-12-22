@@ -1,5 +1,6 @@
 /** Flowers, broad leaves and dwarf shrubs: real meshes (tools/blender/ground) scattered by plants.wgsl, drawn by plant.wgsl. */
 import { GBUFFER_FORMATS, OPAQUE_DEPTH, type Engine } from '../../engine/engine';
+import { loadPacked } from '../../engine/assets';
 import type { Fields } from './fields';
 
 interface Lod { first: number; count: number; base: number; vertices: number }
@@ -53,13 +54,10 @@ export class Plants {
   async init(tiles: GPUBuffer) {
     const { eng } = this;
     const d = eng.device;
-    const [file, data] = await Promise.all([
-      fetch('/ground/plants.json').then((r) => r.json() as Promise<PlantFile>),
-      fetch('/ground/plants.bin').then((r) => r.arrayBuffer()),
-    ]);
+    const { data, about } = await loadPacked('records', '/ground/plants.bin.gz'), file: PlantFile = about;
     this.file = file;
-    this.vertices = eng.buffer('plant vertices', new Uint8Array(data, 0, file.indexOffset), GPUBufferUsage.VERTEX);
-    this.indices = eng.buffer('plant indices', new Uint8Array(data, file.indexOffset, file.indices * 2), GPUBufferUsage.INDEX);
+    this.vertices = eng.buffer('plant vertices', data.subarray(0, file.indexOffset), GPUBufferUsage.VERTEX);
+    this.indices = eng.buffer('plant indices', data.subarray(file.indexOffset, file.indexOffset + file.indices * 2), GPUBufferUsage.INDEX);
     let base = 0;
     const add = (name: string, lod: number, cap: number, mesh?: Lod) => { this.bins.push({ name, lod, cap, base, mesh }); base += cap; };
     file.meshes.forEach((m, i) => m.lods.forEach((l, q) => add(m.name, q, (i >= FLOWERS ? ROOM.shrub : i >= 7 ? ROOM.leaves : ROOM.flower)[q], l)));

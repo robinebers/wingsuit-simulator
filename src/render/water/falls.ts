@@ -1,4 +1,5 @@
 /** Waterfalls: a table of where the water is right now (compute), then body, clumps and mist in the transparent pass. */
+import { later } from '../../engine/assets';
 import { GBUFFER_FORMATS, HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
 import { smoothstep } from '../../engine/math';
 import { FALL_ROWS, FALL_VECS, loadBytes, type Fall, type Hydro } from './hydro';
@@ -300,18 +301,19 @@ export class Falls {
 
   private async loadTextures() {
     const { eng } = this;
-    const [comets, phase] = await Promise.all([
-      loadBytes(new URL('./data/comets.bin.gz', import.meta.url).href),
-      loadBytes(new URL('./data/phase.bin', import.meta.url).href),
-    ]);
+    const phase = await loadBytes(new URL('./data/phase.bin', import.meta.url).href);
     const use = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
     this.comets = eng.texture('comets', [128, 512, COMET_LAYERS], 'r8unorm', use, { mipLevelCount: 8 });
-    let at = 0;
-    for (let m = 0; m < 8; m++) {
-      const w = 128 >> m, h = 512 >> m, size = w * h * COMET_LAYERS;
-      eng.queue.writeTexture({ texture: this.comets, mipLevel: m }, comets, { offset: at, bytesPerRow: w, rowsPerImage: h }, [w, h, COMET_LAYERS]);
-      at += size;
-    }
+    // Nobody starts close enough to a fall to see its clumps.
+    later('falling water', async () => {
+      const comets = await loadBytes(new URL('./data/comets.bin.gz', import.meta.url).href);
+      let at = 0;
+      for (let m = 0; m < 8; m++) {
+        const w = 128 >> m, h = 512 >> m, size = w * h * COMET_LAYERS;
+        eng.queue.writeTexture({ texture: this.comets, mipLevel: m }, comets, { offset: at, bytesPerRow: w, rowsPerImage: h }, [w, h, COMET_LAYERS]);
+        at += size;
+      }
+    });
     const rgb = new Float32Array(phase);
     const n = 1801;
     const rgba = new Float32Array(n * 2 * 4);

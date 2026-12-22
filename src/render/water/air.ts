@@ -40,7 +40,7 @@ export class Air {
     const { eng } = this;
     const d = eng.device;
     const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
-    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin', import.meta.url).href)), GPUBufferUsage.STORAGE);
+    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin.gz', import.meta.url).href)), GPUBufferUsage.STORAGE);
     const layout = d.createBindGroupLayout({
       label: 'air', entries: [{ binding: 0, visibility: VF, buffer: {} }, { binding: 1, visibility: VF, buffer: { type: 'read-only-storage' } }],
     });

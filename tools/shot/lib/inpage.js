@@ -249,9 +249,9 @@ export function inpage(opt) {
     if (!cut && window.__wing?.state?.camera) window.__wing.state.camera.cut = false;
   };
 
-  /** Work that is still to be done for the current camera: `pending` of every module (number or function), and the terrain's mesh chunks. */
+  /** Work that is still to be done for the current camera: `pending` of every module (number or function), the terrain's mesh chunks, and what loads after the first picture. */
   T.pending = () => {
-    let n = (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0);
+    let n = (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0) + (window.__pending?.().length ?? 0);
     for (const m of window.__wing?.engine?.modules ?? []) { const p = typeof m.pending === 'function' ? m.pending() : m.pending; if (typeof p === 'number') n += p; }
     return n;
   };

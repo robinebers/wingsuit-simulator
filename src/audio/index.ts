@@ -15,7 +15,7 @@ export interface Audio {
   update(state: GameState): void;
   setMuted(muted: boolean): void;
   readonly muted: boolean;
-  /** Real places of waterfalls, rivers, bells and herds. The parsed hydro.json can be passed as it is. */
+  /** Real places of waterfalls, rivers, bells and herds. The parsed falls.json can be passed as it is. */
   setListenerWorld(data: ListenerWorld): void;
   dispose(): void;
   /** Null until init() has finished. For tests and the mixing page. */
@@ -77,11 +77,11 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
   /** Nobody told us where the water falls, so look it up. Without the file the built-in list has to do. */
   const loadFalls = async (): Promise<void> => {
     try {
-      const { falls } = (await (await fetch(`${import.meta.env.BASE_URL}world/hydro.json`)).json()) as ListenerWorld;
+      const { falls } = (await (await fetch(`${import.meta.env.BASE_URL}world/falls.json`)).json()) as ListenerWorld;
       if (!world.falls && falls) world = { ...world, falls };
       applyWorld();
     } catch (e) {
-      console.warn('[audio] hydro.json:', e);
+      console.warn('[audio] falls.json:', e);
     }
   };
 

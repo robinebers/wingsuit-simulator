@@ -2,6 +2,7 @@
 import { decodeHeights, gunzip } from './decode';
 import { AssetError, fetchBytes, free } from './fetch';
 import { parseGLB, transferables } from './glb';
+import { unpack } from './packed';
 import type { Job, Reply } from './pool';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
@@ -30,6 +31,11 @@ async function run(job: Job, onBytes: (n: number, total: number) => void, signal
       free(data);
       const image = await createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
       return { result: image, transfer: [image] };
+    }
+    case 'packed': {
+      const b = await gunzip(data);
+      if (b.buffer !== data) free(data);
+      return unpack(job.shape, b, job.base);
     }
     case 'glb': {
       const g = parseGLB(data);

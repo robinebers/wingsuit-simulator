@@ -4,6 +4,7 @@
  */
 import { GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, boxVisible, type Engine, type FrameInfo, type Module } from '../../engine/engine';
 import type { Vec3 } from '../../game/state';
+import { startLater } from '../../engine/assets';
 import { GROUPS, loadBuildings, type BuildingData } from './data';
 import { Lines } from './lines';
 
@@ -56,7 +57,7 @@ export default function createBuildings(): Module {
       const d = Math.hypot(dx, dy, dz);
       const r = d < near ? c.near : c.far;
       mesh.add(r[0], r[1]);
-      for (let g = 0; g < GROUPS; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
+      for (let g = 0; g < data.groups; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
     }
   };
 
@@ -126,6 +127,7 @@ export default function createBuildings(): Module {
     },
 
     update(eng: Engine, f: FrameInfo) {
+      startLater();
       const [x, y, z] = f.view.pos;
       data.cells.forEach((c, i) => {
         origins[i * 4] = c.origin[0] - x;

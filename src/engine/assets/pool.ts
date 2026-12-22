@@ -2,6 +2,7 @@
 import { AssetError } from './fetch';
 import { yieldToMain } from './gpu';
 import type { GLB } from './glb';
+import type { Shape } from './packed';
 
 /** What a worker can do. Every job downloads `url` first. */
 export type Job =
@@ -9,9 +10,10 @@ export type Job =
   | { kind: 'gzip'; url: string; size?: number }
   | { kind: 'height'; url: string; samples: number }
   | { kind: 'image'; url: string }
+  | { kind: 'packed'; url: string; shape: Shape; /** What the file builds on, see unpack(). */ base?: unknown }
   | { kind: 'glb'; url: string };
 
-interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; glb: GLB }
+interface Results { bytes: ArrayBuffer; gzip: Uint8Array<ArrayBuffer>; height: Uint16Array<ArrayBuffer>; image: ImageBitmap; packed: any; glb: GLB }
 
 export interface Reply {
   id: number;
