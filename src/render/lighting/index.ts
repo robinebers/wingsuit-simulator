@@ -92,6 +92,8 @@ export default function createLighting(): Module {
       tune.debug = params.get('debug') ?? '';
       shadows.init(floor);
       ground.init(floor);
+      // The horizon map takes half a second on an M1: start before the first frame.
+      void Promise.all([eng.loaded, compiled]).then(() => follow(eng), () => {});
       if (params.has('lighttest')) {
         testObjects = (await import('./testObjects')).default();
         await testObjects.init?.(eng, compiled);
