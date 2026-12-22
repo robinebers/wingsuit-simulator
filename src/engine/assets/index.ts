@@ -22,7 +22,7 @@
  *   `unfilterable-float` and use textureLoad.
  * - Packing of material images, measured quality and the tests are described in docs/assets/assets.md.
  */
-export { ASSET_FEATURES, temporaryMemory } from './gpu';
+export { ASSET_FEATURES, inTurn, temporaryMemory } from './gpu';
 export { AssetError, fetchBytes, type FetchOptions, type ProgressFn } from './fetch';
 export { AssetProgress } from './progress';
 export type { LoadOptions, TileLevel, TileRef } from './tiles';

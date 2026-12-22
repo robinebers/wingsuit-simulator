@@ -149,3 +149,20 @@ export const yieldToMain = () => new Promise<void>((go) => {
   c.port1.onmessage = () => { c.port1.close(); go(); };
   c.port2.postMessage(0);
 });
+
+/** Resolves when the browser has taken over all that the queue was given so far. The GPU need not have done it yet. */
+export async function taken(device: GPUDevice): Promise<void> {
+  device.pushErrorScope('validation');
+  await device.popErrorScope();
+}
+
+const lines = new WeakMap<GPUDevice, Promise<void>>();
+/**
+ * Writes megabytes to the queue, one caller after another. What the browser has not taken over yet fills a small memory, and when there is
+ * no room left, the next write stops the page: in Chrome for up to 4.5 s while it is busy with shaders.
+ */
+export function inTurn(device: GPUDevice, write: () => void): Promise<void> {
+  const turn = (lines.get(device) ?? taken(device)).then(() => { write(); return taken(device); });
+  lines.set(device, turn.catch(() => {}));
+  return turn;
+}

@@ -1,3 +1,4 @@
+import { inTurn } from '../../engine/assets';
 import type { Engine, FrameInfo, Module } from '../../engine/engine';
 import { clamp, lerp, m4, quat, saturate, smoothstep, v3 } from '../../engine/math';
 import { sunDirection, type GameState, type Quat, type Vec3 } from '../../game/state';
@@ -388,7 +389,7 @@ export default function createPost(): PostModule {
       star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
       const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
       worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
-        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
+        void inTurn(eng.device, () => eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]));
         worker.terminate();
       };
       const objects = query.get('posttest');

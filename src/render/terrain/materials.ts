@@ -1,6 +1,6 @@
 /** The detail materials of public/materials (see docs/assets/materials.md): two texture arrays, the wall relief and a table. */
 import { type FinerSet, generateMips, loadJSON, loadLayerArray, loadTexture } from '../../engine/assets';
-import { mipCount } from '../../engine/assets/gpu';
+import { inTurn, mipCount } from '../../engine/assets/gpu';
 import { reducer } from '../../engine/assets/mips';
 import { pool } from '../../engine/assets/pool';
 import { fileUrl } from '../../engine/assets/tiles';
@@ -62,18 +62,18 @@ async function loadMacroHeight({ device }: Engine, file: string, base: string): 
     label: 'terrain wall height', size: [size, size], format: 'r16float', mipLevelCount: mipCount(size, size),
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
   });
-  device.queue.writeTexture({ texture }, halves(data), { bytesPerRow: size * 2 }, [size, size]);
+  toHalves(data);
+  await inTurn(device, () => device.queue.writeTexture({ texture }, data, { bytesPerRow: size * 2 }, [size, size]));
   await generateMips(device, texture, { filter: 'average', wrap: true });
   return texture;
 }
 
-/** Whole numbers as half floats. */
-function halves(data: Uint16Array<ArrayBuffer>) {
+/** Turns whole numbers into half floats. */
+function toHalves(data: Uint16Array<ArrayBuffer>) {
   const table = new Uint16Array(HEIGHT_STEPS + 1);
   for (let i = 1; i <= HEIGHT_STEPS; i++) {
     const e = 31 - Math.clz32(i);
     table[i] = ((e + 15) << 10) | ((i << (10 - e)) & 1023);
   }
   for (let i = 0; i < data.length; i++) data[i] = table[data[i]];
-  return data;
 }
