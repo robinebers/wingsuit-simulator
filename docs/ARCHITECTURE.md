@@ -51,11 +51,11 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 
 ## Compiling
 
-`src/engine/compile.ts` stands behind `create*PipelineAsync` of the device, nobody has to call it. It takes the
-loaders first, then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices of their own and then takes
-them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives every pipeline its own layouts
-without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the pipeline. `?compile=safari` does all
-that in Chrome, for tests.
+`src/engine/compile.ts` stands behind `create*PipelineAsync` of the device, nobody has to call it. It takes the loaders first,
+then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices
+of their own and then takes them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives
+every pipeline its own layouts without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the
+pipeline. `?compile=safari` does all that in Chrome, for tests.
 
 ## Conventions
 
