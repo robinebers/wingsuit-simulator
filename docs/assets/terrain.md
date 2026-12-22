@@ -41,9 +41,7 @@ and edges with a change of sign, the exact crossings on those edges, the vertice
   a cut. `Mesher.affords()` knows from the last frames how many that is. Behind the loading screen it is 40 ms, and the screen goes when
   everything in view is there. What is needed is looked up every 8 frames, or when the camera has moved so far that a level could end too
   early.
-- **Small pictures:** the levels reach shorter when the picture has fewer pixels than 1728 x 1117. Triangles keep their size in pixels.
-- **Memory:** the pools start at half their size and grow once when that gets full. After that, cubes that nobody needs go first. Only
-  when the pools are full of cubes in use, all levels give way a little (`thrift`).
+- **Memory:** cubes that nobody needs go first. Only when the pools are full of cubes in use, all levels give way a little (`thrift`).
 - **Standing on it:** `TerrainModule.heights()` reads the drawn triangles below a few points back (`probe.ts`), for the pilot's shoes.
 
 Rebuild rules if you change something: a new term in `field()` must not depend on the level, must be reflected in the elevation bounds
