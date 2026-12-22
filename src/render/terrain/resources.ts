@@ -179,8 +179,8 @@ async function createGuides(eng: Engine, compiled: Promise<Pipelines>): Promise<
     const tint = make(`tint ${l}`, n / 2, 'rgba16float');
     if (raster) {
       const weighted = eng.texture('terrain rock colour', [n, n], 'rgba16float', usage);
-      const params = eng.buffer('terrain guide', new Float32Array([LEVELS[l].x0, LEVELS[l].z0, LEVELS[l].size, raster.max - raster.min]), GPUBufferUsage.UNIFORM);
-      run(guidePipe, { 0: { buffer: params }, 1: world.height[l].createView(), 2: world.color[l].createView(), 3: world.surf[l].createView(), 4: linear, 5: top(guide), 6: weighted.createView() }, n);
+      const params = eng.buffer('terrain guide', new Float32Array([LEVELS[l].x0, LEVELS[l].z0, LEVELS[l].size, raster.max - raster.min, LEVELS[1].x0, LEVELS[1].z0, LEVELS[1].size, 0]), GPUBufferUsage.UNIFORM);
+      run(guidePipe, { 0: { buffer: params }, 1: world.height[l].createView(), 2: world.color[1].createView(), 3: world.surf[l].createView(), 4: linear, 5: top(guide), 6: weighted.createView() }, n);
       run(tintPipe, { 5: weighted.createView(), 6: top(tint) }, n / 2);
     }
     return { guide, tint };

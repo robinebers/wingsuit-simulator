@@ -3,7 +3,7 @@ import type { Engine } from '../../engine/engine';
 import type { Vec3 } from '../../game/state';
 import type { TerrainModule } from '../terrain';
 
-const terrain = (eng: Engine) => eng.modules.find((m) => m.name === 'terrain') as TerrainModule | undefined;
+const terrain = (eng: Engine) => eng.module('terrain') as TerrainModule | undefined;
 
 export class Footing {
   /** Elevation above sea level: right heel, right ball, left heel, left ball. */

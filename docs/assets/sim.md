@@ -80,19 +80,21 @@ ignored, so one can fly under an overhang. `ground(x, z, y)` gives the first gro
 
 ## Controls
 
-| | Keyboard | Gamepad | Mouse, trackpad (pointer lock) |
-|---|---|---|---|
-| bank, toggles | A D, arrows | left stick | sideways: turns to where it points |
-| pull, flare / dive | S / W, arrows | left stick | pull back or push, springs back |
-| tuck | Shift | triggers | |
-| start, parachute | Space, Enter | A | |
-| camera, restart | C, R | Y or RB, B | |
-| pause, mute | P or Esc, M | Start | |
-| look around | | right stick | right button held |
-| camera distance | + and - | | wheel, two-finger scroll, pinch |
+| | Keyboard | Gamepad | Touch | Mouse, trackpad |
+|---|---|---|---|---|
+| exit, weather | left/right, up/down | D-pad | tap a place or the weather | |
+| bank, toggles | A D, arrows | left stick | drag left or right | |
+| pull, flare / dive | S / W, arrows | left stick | drag down / up | |
+| tuck | Shift | triggers | tap Tuck, then Spread | |
+| start, parachute | Space, Enter | A | tap to jump, then Parachute | |
+| camera, restart | C, R | Y or RB, B | Camera or Restart in pause | |
+| pause, resume | P or Esc | Start | Pause, Resume | click to resume |
+| mute | M | | Sound in pause | |
+| back to the title | T | X | Change spot in pause or after a flight | |
+| camera distance | + and - | | pinch | wheel, two-finger scroll, pinch |
 
-Left and right on the title change the exit, up and down the weather. A tap on a key is a small correction, a held key asks for
-more over two seconds. A swipe of n degrees turns the flight by n degrees without overshoot.
+A tap on a key is a small correction, a held key asks for more over two seconds. On glass each thumb starts from neutral
+where it touches down. At 64 points it asks for everything, beyond that the centre follows it. Lift to let go.
 
 ## Cameras
 

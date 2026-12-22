@@ -63,18 +63,28 @@ async function attempt(url: string, o: FetchOptions): Promise<ArrayBuffer> {
     return data;
   }
   // Reads straight into the final buffer. Collecting chunks would leave twice the file as garbage in every worker.
-  const reader = res.body.getReader({ mode: 'byob' });
+  const reader = bytesReader(res.body);
   let buffer = new ArrayBuffer(total);
   let size = 0;
   while (size < total) {
-    const { done, value } = await reader.read(new Uint8Array(buffer, size, total - size));
-    if (value) buffer = value.buffer;
-    if (done) throw new Error(`body ended after ${size} of ${total} bytes`);
+    const { done, value } = reader ? await reader.read(new Uint8Array(buffer, size, total - size)) : await chunk(res.body);
+    if (done || !value) throw new Error(`body ended after ${size} of ${total} bytes`);
+    if (reader) buffer = value.buffer as ArrayBuffer;
+    else new Uint8Array(buffer).set(value, size);
     size += value.length;
     o.onBytes?.(size, total);
   }
-  await reader.cancel();
+  await reader?.cancel();
   return buffer;
+}
+
+/** Undefined in Safari before 26.4, which hands out chunks of its own. */
+function bytesReader(body: ReadableStream<Uint8Array>) {
+  try { return body.getReader({ mode: 'byob' }); } catch { return undefined; }
+}
+async function chunk(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  try { return await reader.read(); } finally { reader.releaseLock(); }
 }
 
 /** Gives the memory of a buffer back now instead of at some later garbage collection. */

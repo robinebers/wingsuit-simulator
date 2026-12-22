@@ -98,6 +98,9 @@ export default function createTerrain(): TerrainModule {
     get layout() {
       return layout;
     },
+    get pending() {
+      return tree.wanted.filter((w) => w.chunk.state === State.New).length + mesher.busy;
+    },
     async pipelines(eng) {
       const { device } = eng;
       layout = resourceLayout(device);
@@ -166,7 +169,7 @@ export default function createTerrain(): TerrainModule {
       mesher.adopt(tree.frame);
       tree.update(focus, f.view.planes, jump);
       // Flying needs a handful of chunks per frame. After a jump the whole neighbourhood is missing.
-      const budget = jump ? 384 : tree.settled ? 24 : 160;
+      const budget = jump || f.warm ? 384 : tree.settled ? 24 : 160;
       stats.started = mesher.start(tree.wanted, Math.min(budget, JOBS));
       tree.pick(f.dt);
 

@@ -21,6 +21,7 @@ Output goes to `$S/shots`, `$S/clips`, `$S/diff`, `$S/perf`, `$S/inspect` unless
 | measure speed | `node tools/shot/perf.mjs` (views of @perf), `--fly wall`, `--auto <line>` |
 | what does my module cost | `node tools/shot/perf.mjs --cost trees` |
 | before and after | `perf.mjs --save mine`, change, `perf.mjs --against mine` |
+| measure and film on a phone, or any other device | `pnpm build`, `node tools/shot/device.mjs`, an https tunnel to its port, then open the address with `?device` there |
 
 Sets: `@quick` 4 views, `@near` close-ups, `@weather`, `@exits`, `@perf`. Common options: `--off trees,sky`, `--only ...`,
 `--debug <buffer>`, `--weather <id>`, `--query "a=1&b=2"`, `--size`, `--dpr`, `--scale`, `--page /path/to/your-test.html`.
