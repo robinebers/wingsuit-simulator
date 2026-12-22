@@ -34,7 +34,9 @@ What comes later must not cost a frame: download and decode in workers, spread u
 
 `src/app/pace.ts` keeps the rhythm of the display. Frame times are whole beats, so motion stays even when a callback comes late. When the GPU cannot fill every
 beat, the render scale goes down a little, and up again when there is room. Only when that is not enough, every second beat gets a frame.
-So `eng.renderScale` changes at any time during a flight: `resize` of your module must be cheap when only the scale changes, and must keep its history.
+So the render scale changes at any time during a flight. `eng.setScale()` makes no new targets: the picture then fills only the upper left part of them, and
+every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
+your own passes on the targets.
 `?scale=` and `?pace=off` switch it off, and the tools always do.
 
 ## Bind groups
@@ -80,7 +82,8 @@ pipeline. `?compile=safari` does all that in Chrome, for tests.
   entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
   Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
   Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
-- Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
+- Create size-dependent textures in `resize`, as large as `eng.targets.hdr`; it runs again when the display changes, not when the render scale does.
+- The alpha of `eng.targets.hdr` belongs to the sky: 0, or the distance of the cloud in front of an opaque surface, for the motion vectors of post.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 
 ## Who owns what

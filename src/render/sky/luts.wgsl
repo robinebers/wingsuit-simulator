@@ -74,7 +74,7 @@
 #if SKYVIEW
 @group(2) @binding(3) var multiTex: texture_2d<f32>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = id0 + vec3u(skyU.turn.w, 0u, 0u);
+  let id = id0 + vec3u(skyU.turn.z, 0u, 0u);
   let uv = vec2f(id.xy) / (SKY_SIZE - 1.0);
   let h = max(frame.camPos.y * 0.001, 0.0005);
   let r = ATM_GROUND + h;

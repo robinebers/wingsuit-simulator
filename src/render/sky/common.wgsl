@@ -8,7 +8,7 @@ struct SkyU {
   bakeY: vec4f,       // the same for the volume that is being built
   bakeW: vec4f,
   bakeDrift: vec4f,   // xy: air mass offset frozen for this build, z: time
-  turn: vec4u,        // which set of rows this frame computes: shape, light, cloud shadow. w: first column of the sky view
+  turn: vec4u,        // which set of rows this frame computes: light volume, cloud shadow. z: first column of the sky view
   every: vec4u,       // number of such sets, w: first row or column of the transmittance and multiple scattering tables
 }
 @group(2) @binding(0) var<uniform> skyU: SkyU;

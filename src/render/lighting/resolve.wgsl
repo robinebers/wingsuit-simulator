@@ -156,10 +156,14 @@ fn rayTo(px: vec2f) -> vec3f {
   let n = s.normal;
   let rough = clamp(s.roughness, 0.03, 1.0);
 
-  // Face normal from the depth buffer, along the smoother side in each direction.
-  var ng = n;
   let leafy = s.shade == SHADE_FOLIAGE || s.shade == SHADE_CANOPY;
-  if (!leafy) {
+  let through = select(0.0, s.translucency, s.shade == SHADE_FOLIAGE || s.shade == SHADE_CLOTH);
+  let nlRaw = dot(n, l);
+  let sunny = nlRaw > 0.0 || through > 0.0 || s.shade == SHADE_CANOPY;
+
+  // Face normal from the depth buffer, along the smoother side in each direction. Only sunlight and the debug views need it.
+  var ng = n;
+  if (!leafy && (sunny || @{DEBUG})) {
     let c = vec2i(px);
     let zl = viewZ(c - vec2i(1, 0)); let zr = viewZ(c + vec2i(1, 0));
     let zu = viewZ(c - vec2i(0, 1)); let zd = viewZ(c + vec2i(0, 1));
@@ -171,17 +175,15 @@ fn rayTo(px: vec2f) -> vec3f {
     ng = normalize(select(-cr, cr, dot(cr, v) > 0.0) + n * 1e-20);
   }
 
-  let nlRaw = dot(n, l);
   let nl = max(nlRaw, 0.0);
   let nv = max(dot(n, v), 1e-3);
   let h = normalize(v + l);
   let nh = max(dot(n, h), 0.0);
   let lv = dot(l, v);
-  let through = select(0.0, s.translucency, s.shade == SHADE_FOLIAGE || s.shade == SHADE_CLOTH);
 
   // Sun visibility. Light that comes through a leaf or a fabric is tested on its far side.
   var sun = vec3f(0.0);
-  if (nlRaw > 0.0 || through > 0.0 || s.shade == SHADE_CANOPY) {
+  if (sunny) {
     var nb = ng;
     if (leafy) { nb = l * 3.0; } else if (nlRaw < 0.0) { nb = -ng; }
     // Bumps on a face that is turned away from the sun do not catch its light.
