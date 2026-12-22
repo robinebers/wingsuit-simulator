@@ -6,8 +6,8 @@ import { cliffDefines, type CliffFloor } from './cliffFloor';
 import { Slots, store, tex } from './slots';
 
 const SUN_RADIUS = 0.00465;
-/** Texels per side of the maps: 4 m over L1 and 32 m over L2. Below the L1 map lies a tile of half that size for far ridges. */
-const SIZE = { 1: 4096, 2: 2048 };
+/** Texels per side of both maps: 4 m over L1 and 16 m over L2. Below the L1 map lies a tile of half that size for far ridges. */
+const SIZE = 4096;
 /** Ridges nearer than this share of the cascades' reach are left out of the far tile, so that both overlap a little. */
 const FAR_FROM = 0.75;
 const GROUP = 64;
@@ -43,7 +43,7 @@ export class TerrainShadows {
         entries: [
           Slots.layout,
           { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          store(2, 'rg16float'),
+          store(2, 'rg32float'),
           ...(level === 1 ? [tex(3), tex(4, 'unfilterable-float')] : []),
         ],
       });
@@ -61,7 +61,7 @@ export class TerrainShadows {
     const { eng } = this;
     const d = eng.device;
     const make = (level: 1 | 2, parent?: GPUTexture): Map => {
-      const texture = eng.texture(`terrain shadow L${level}`, [SIZE[level], level === 1 ? SIZE[1] * 1.5 : SIZE[2]], 'rg16float');
+      const texture = eng.texture(`terrain shadow L${level}`, [SIZE, level === 1 ? SIZE * 1.5 : SIZE], 'rg32float');
       // Two lines per invocation, and up to twice as many lines as texels when the sun shines along the diagonal.
       const carry = eng.buffer(`terrain shadow carry L${level}`, (LEVELS[level].samples * 2 + 64) * 64, GPUBufferUsage.STORAGE);
       const bind = d.createBindGroup({
@@ -158,8 +158,8 @@ export class TerrainShadows {
     const params = [
       x, z, slope(elevation + SUN_RADIUS), slope(elevation - SUN_RADIUS),
       shift, step, first, lines,
-      size, Math.max(1, Math.round(size / SIZE[level])), alongZ ? 1 : 0, major > 0 ? -1 : 1,
-      row0, row1, SIZE[level], Math.max(4, Math.round((FAR_FROM * REACH * flat) / step)),
+      size, Math.max(1, Math.round(size / SIZE)), alongZ ? 1 : 0, major > 0 ? -1 : 1,
+      row0, row1, SIZE, Math.max(4, Math.round((FAR_FROM * REACH * flat) / step)),
     ];
     return { params, lines };
   }

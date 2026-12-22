@@ -8,7 +8,7 @@ import { APP_OPTIONS, evaluate, open } from './lib.mjs';
 import { parseArgs, run, table } from '../../shot/lib/common.mjs';
 
 const o = parseArgs('node tools/tests/lighting/sweep.mjs', { ...APP_OPTIONS, points: { type: 'num', def: 800, arg: 'n', help: 'random points per sun position' }, part: { type: 'str', def: 'all', arg: 'march|creep|ground|cliffs|all', help: 'which half to run' } });
-const EXPR = 'let s = ltShadowHeights(a.xz); return array<vec4f, 2>(vec4f(s.x, s.x + s.y, terrainSunVisibility(a.xyz), 0.0), vec4f(0.0));';
+const EXPR = 'let s = ltShadowHeights(a.xz); return array<vec4f, 2>(vec4f(s, terrainSunVisibility(a.xyz), 0.0), vec4f(0.0));';
 const q = (l, p) => [...l].sort((a, b) => a - b)[Math.floor(p * (l.length - 1))];
 
 await run(async () => {

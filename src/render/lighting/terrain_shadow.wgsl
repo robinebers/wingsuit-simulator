@@ -1,15 +1,13 @@
 // Sweeps a height raster away from the sun. Every invocation follows one pair of neighbouring lines across the whole
 // raster and carries the highest shadow edge along, so a 65 km region costs one step per texel instead of a ray march.
 //
-// Per texel it stores the elevation below which a point is hidden from the upper edge of the solar disc (r, minus LT_SHADOW_ZERO)
-// and how much higher one has to climb to see its lower edge (g). That gap grows with the distance to the ridge: it is the
-// penumbra. Half floats hold both because the gap has its own channel: the steps in r stay far below its width.
+// Per texel it stores the elevation below which a point is hidden from the upper edge (r) and the lower edge (g) of the
+// solar disc. The gap between the two grows with the distance to the ridge: that is the penumbra.
 //
 // LEVEL 2 starts from the far terrain (L3), LEVEL 1 starts from the finished L2 map. LEVEL 1 also writes a second, coarser
 // tile that leaves out every ridge nearer than `skip` rows: near the camera those are in the shadow cascades, as real
 // geometry instead of a raster.
 #include "shaders/world.wgsl"
-#include "render/lighting/shadow_zero.wgsl"
 
 struct Sweep {
   toSun: vec2f,      // horizontal unit vector towards the sun
@@ -33,7 +31,7 @@ struct Lines { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
 
 @group(1) @binding(0) var<uniform> sw: Sweep;
 @group(1) @binding(1) var<storage, read_write> carry: array<Lines>;
-@group(1) @binding(2) var outTex: texture_storage_2d<rg16float, write>;
+@group(1) @binding(2) var outTex: texture_storage_2d<rg32float, write>;
 #if FROM_L2
 @group(1) @binding(3) var parentTex: texture_2d<f32>;
 @group(1) @binding(4) var cliffTex: texture_2d<f32>;
@@ -61,7 +59,7 @@ fn seed(minor: f32, major: f32) -> vec4f {
 #if FROM_L2
   if (frame.levels[2].valid > 0.5) {
     let e = textureSampleLevel(parentTex, sLinearClamp, levelUv(2u, p), 0.0).rg;
-    s = vec4f(e.x + LT_SHADOW_ZERO, 0.0, e.x + e.y + LT_SHADOW_ZERO, 0.0);
+    s = vec4f(e.x, 0.0, e.y, 0.0);
   }
 #else
   if (frame.levels[3].valid > 0.5) {
@@ -105,7 +103,7 @@ fn emit(a: vec4f, b: vec4f, x: f32, k: i32, major: i32, ratio: i32, size: i32, o
   if (centre >= at + 1.0 || i < 0.0 || i >= f32(size)) { return; }
   let e = mix(a, b, centre - at);
   let up = back * sw.stepLen;
-  textureStore(outTex, origin + coord(i32(i), major / ratio), vec4f(e.x + up * sw.tanUpper - LT_SHADOW_ZERO, e.z - e.x + up * (sw.tanLower - sw.tanUpper), 0.0, 0.0));
+  textureStore(outTex, origin + coord(i32(i), major / ratio), vec4f(e.x + up * sw.tanUpper, e.z + up * sw.tanLower, 0.0, 0.0));
 }
 
 @compute @workgroup_size(64) fn sweep(@builtin(global_invocation_id) id: vec3u) {

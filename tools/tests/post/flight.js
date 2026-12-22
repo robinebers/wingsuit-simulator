@@ -126,7 +126,7 @@ export function inpage() {
         const cut = o.cutAt === frame;
         if (cut) { p = PATHS[o.cutTo ?? 'meadow']; time = 0; }
         apply(time, cut);
-        if (o.rescaleAt === frame) wing.engine.setScale(o.rescaleTo);
+        if (o.rescale?.[frame]) wing.engine.setScale(o.rescale[frame]);
         await step();
       }
       await wing.engine.queue.onSubmittedWorkDone();
