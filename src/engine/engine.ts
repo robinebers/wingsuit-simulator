@@ -306,7 +306,7 @@ export class Engine {
     }
   }
 
-  /** Resolves when the files of the world are there. */
+  /** Resolves when the files of the world are there. The frame uniform then holds the levels, and nothing else before the first frame. */
   loaded!: Promise<void>;
   /**
    * Initialises the modules while the world is still loading. Each joins the frame as soon as both are ready, one that fails is dropped with
@@ -315,7 +315,12 @@ export class Engine {
   init(world: World, loaded: Promise<void> = Promise.resolve()): Map<string, Promise<void>> {
     this.world = world;
     this.buildFrameGroup(); // still without the rasters
-    this.loaded = Promise.all([this.noise, loaded]).then(() => this.buildFrameGroup());
+    this.loaded = Promise.all([this.noise, loaded]).then(() => {
+      this.buildFrameGroup();
+      // For what modules compute from the rasters before the first frame.
+      this.world.writeLevels(this.f32, 144);
+      this.queue.writeBuffer(this.frameBuf, 144 * 4, this.f32, 144, 32);
+    });
     this.compile();
     return new Map(this.added.map((m) => [m.name, this.start(m)]));
   }
