@@ -5,10 +5,9 @@ usage: python pack.py <folder with the lossless originals> <public folder> [name
 The originals are what public/ held before this script, for example from `git archive 217ddc4 public | tar x -C /tmp/originals`.
 Every image becomes two AVIF files: <name>.avif, and small/<name>.avif, which is one of its mips. The game loads the small ones first and keeps
 them for that mip and all coarser ones, so they are filtered here the way mips.wgsl and normals.wgsl do it.
-Needs avifenc and avifdec 1.4 (libaom 3.15) in PATH, numpy and pillow.
+Needs avifenc and avifdec 1.4 (libaom 3.15) in PATH, numpy, numba and pillow.
 """
 import glob
-import gzip
 import json
 import os
 import subprocess
@@ -18,6 +17,9 @@ from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../geo/world"))
+import codec
 
 SPEED = 3
 # Pattern, mip that the small version is, quality of the image (colour, alpha) and of the small version, what it holds. A later line wins. The images
@@ -116,11 +118,9 @@ def pack_height(source, target):
     """The relief of the walls in 2048 steps of 1.6 mm, in the format of the height tiles: decodeHeights() in src/engine/assets/decode.ts."""
     a = np.asarray(Image.open(os.path.join(source, "materials/macro_cliff_h.webp")).convert("RGB")).astype(np.int32)
     v = (a[..., 0] * 256 + a[..., 1] + 16) * 2047 // 65535
-    d = np.diff(v, axis=0, prepend=0)
-    d = np.diff(d, axis=1, prepend=0)
-    z = ((d << 1) ^ (d >> 31)).astype(np.uint16)
-    data = gzip.compress((z & 255).astype(np.uint8).tobytes() + (z >> 8).astype(np.uint8).tobytes(), 9, mtime=0)
-    with open(os.path.join(target, "materials/macro_cliff_h.hz"), "wb") as f:
+    data, back = codec.encode_heights(v, np.zeros([n // codec.BLOCK for n in v.shape], np.int64))
+    assert (back == v).all()
+    with open(os.path.join(target, "materials/macro_cliff_h.bin"), "wb") as f:
         f.write(data)
     return len(data)
 
@@ -132,7 +132,7 @@ def manifest(source, target, sizes):
         keys = ("detailHeight", "normalRoughAo") if "detailHeight" in e else ("height", "normalAo")
         e["bytes"] = [sizes["materials/" + e[k]] for k in keys]
         for k in keys:
-            e[k] = e[k].replace("cliff_h.webp", "cliff_h.hz").replace(".webp", ".avif")
+            e[k] = e[k].replace("cliff_h.webp", "cliff_h.bin").replace(".webp", ".avif")
     man["macro"]["decode"] = ("height: whole numbers from 0 to 2047 in the format of the height tiles, metres = (number / 2047 - heightMid) * heightRange_m, "
                               "outwards positive. normal image: r, g normal as above, b occlusion up to 9 m, opaque.")
     with open(os.path.join(target, "materials/materials.json"), "w") as f:

@@ -13,7 +13,7 @@ Every image is 2048 x 2048 and repeats in both directions.
 | `<id>_<name>_nra.avif` | normal x | normal y | roughness | occlusion |
 | `macro_cliff_n.avif` | normal x | normal y | occlusion | opaque |
 
-`macro_cliff_h.hz` is the height of the relief in the format of the height tiles. `small/` has mip 3 of every image and mip 1 of `macro_cliff_n`, which
+`macro_cliff_h.bin` is the height of the relief in the format of the height tiles. `small/` has mip 3 of every image and mip 1 of `macro_cliff_n`, which
 the game loads first (assets.md, "Small images first").
 
 Load with `loadLayerArray(device, urls, { kind: 'detail-height' })` and `loadLayerArray(..., { kind: 'normal-rough-ao' })`. Layer order = `id`. Ids and

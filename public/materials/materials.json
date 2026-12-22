@@ -417,10 +417,10 @@
  ],
  "macro": {
   "name": "macro_cliff",
-  "height": "macro_cliff_h.hz",
+  "height": "macro_cliff_h.bin",
   "normalAo": "macro_cliff_n.avif",
   "bytes": [
-   2079091,
+   1675154,
    2912035
   ],
   "size_m": 128.0,
