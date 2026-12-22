@@ -44,7 +44,7 @@ export class GroundLight {
   /** Position in the endless round over TILES. */
   private at = { tile: 0, row: 0 };
   private fullIn: number[] = [];
-  /** Rounds left until the light has gone back and forth often enough. */
+  /** Whole rounds left until the light has gone back and forth often enough. In flight only those of refresh() count, the rest comes slice by slice. */
   pending = ROUNDS;
   private floor!: CliffFloor;
 
@@ -180,6 +180,7 @@ export class GroundLight {
   /** `whole` computes a whole round while any are pending, for frames that may take long. */
   encode(f: FrameInfo, slices = 1, whole = false) {
     this.slots.begin();
+    if (!whole) this.pending = Math.min(this.pending, this.fullIn.length);
     this.fullIn = this.fullIn.map((n) => n - 1);
     if (this.fullIn.some((n) => n < 0) || (whole && this.pending)) {
       this.fullIn = this.fullIn.filter((n) => n >= 0);
