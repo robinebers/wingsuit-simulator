@@ -100,10 +100,10 @@ export default function createLighting(): Module {
 
     resize(eng) {
       const d = eng.device;
-      const [w, h] = eng.renderSize;
-      half = [Math.ceil(w / 2), Math.ceil(h / 2)];
+      // Room for the largest render scale, whatever the present one is.
+      const { width: w, height: h } = eng.targets.hdr;
       own.forEach((t) => t.destroy());
-      const mk = (label: string, format: GPUTextureFormat) => eng.texture(label, half, format);
+      const mk = (label: string, format: GPUTextureFormat) => eng.texture(label, [Math.ceil(w / 2), Math.ceil(h / 2)], format);
       const [z, nv, a, b] = (own = [mk('ao depth', 'r32float'), mk('ao normal', 'rgba16float'), mk('ao 0', 'rgba16float'), mk('ao 1', 'rgba16float')]);
       const group = (layout: GPUBindGroupLayout, ...list: (GPUTexture | GPUBuffer)[]) =>
         d.createBindGroup({ layout, entries: list.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t.createView() })) });

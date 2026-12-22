@@ -223,7 +223,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
 
     resize(eng) {
       for (const t of [traceColor, traceDist, ...tiles, ...hist.flatMap((h) => [h.color, h.dist])]) t?.destroy();
-      const [w, h] = eng.renderSize;
+      const { width: w, height: h } = eng.targets.hdr;
       const half: [number, number] = [Math.ceil(w / 2), Math.ceil(h / 2)];
       traceColor = eng.texture('sky trace', half, 'rgba16float');
       traceDist = eng.texture('sky trace distance', half, 'rg16float');

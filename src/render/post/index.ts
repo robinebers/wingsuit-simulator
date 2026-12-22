@@ -185,7 +185,7 @@ export default function createPost(): PostModule {
 
   function createSized(eng: Engine): Sized {
     const [dw, dh] = eng.displaySize;
-    const [rw, rh] = eng.renderSize;
+    const { width: rw, height: rh } = eng.targets.hdr;
     // Motion blur, bloom and glare need no Retina resolution: work at about 2 megapixels.
     const half = dw * dh > 3.2e6 ? 2 : 1;
     const mw = Math.ceil(dw / half);
