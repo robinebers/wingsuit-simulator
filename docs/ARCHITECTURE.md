@@ -34,7 +34,9 @@ What comes later must not cost a frame: download and decode in workers, spread u
 
 `src/app/pace.ts` keeps the rhythm of the display. Frame times are whole beats, so motion stays even when a callback comes late. When the GPU cannot fill every
 beat, the render scale goes down a little, and up again when there is room. Only when that is not enough, every second beat gets a frame.
-So `eng.renderScale` changes at any time during a flight: `resize` of your module must be cheap when only the scale changes, and must keep its history.
+So the render scale changes at any time during a flight. `eng.setScale()` makes no new targets: the picture then fills only the upper left part of them, and
+every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
+your own passes on the targets.
 `?scale=` and `?pace=off` switch it off, and the tools always do.
 
 ## Bind groups
@@ -67,7 +69,8 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 - Never allocate GPU objects per frame when you can keep them, and no large JavaScript objects either: collecting them makes frames late. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
   it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
   `compiled` before it uses a pipeline of its own.
-- Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
+- Create size-dependent textures in `resize`, as large as `eng.targets.hdr`; it runs again when the display changes, not when the render scale does.
+- The alpha of `eng.targets.hdr` belongs to the sky: 0, or the distance of the cloud in front of an opaque surface, for the motion vectors of post.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 
 ## Who owns what

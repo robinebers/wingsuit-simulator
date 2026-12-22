@@ -46,7 +46,8 @@ light, so one small map (about 4 mm per texel) holds both. A pixel takes the fir
 visible sky directions divided by pi (rgb) and the height of the surroundings (a), which opens the sky again for points above ground.
 
 **Bounce light** (`bounce.wgsl`, `groundLight.ts`). A round never ends: light leaving the ground at 8 m (sun, clouds, sky, new snow, wetness),
-then what arrives from it at each spot at 16 m. A slice per frame, one round takes about 3.5 s at 60 fps and adds one more bounce.
+then what arrives from it at each spot at 16 m. A slice per frame, with its mips. One round takes about 3.5 s at 60 fps and adds
+one more bounce. While loading, `pending` counts six whole rounds, one per warm frame.
 
 `bounceTex` is a 2048 x 4096 atlas with mips:
 

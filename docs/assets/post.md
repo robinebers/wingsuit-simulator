@@ -18,7 +18,8 @@
 
 - **Lens.** `source = d / (1 + lambda d^2)` in units of tan(angle), with an exact inverse. History, blur, bloom and everything after live in lens
   space, so the picture is resampled once. The same mapping carries rolling shutter and vibration (17 rows, `lens.ts`).
-- **History** is YCoCg of exposed, range-compressed colour; alpha = frames of samples in it. It survives a change of render scale.
+- **History** is YCoCg of exposed, range-compressed colour; alpha = frames of samples in it. It survives a change of render scale, and so do
+  the statistics of `prep.wgsl`, which look up last frame's size in `post.prevRenderSize`.
 - **Exposed light:** 1 is where a sensor clips, 0.10 is mid grey. The curve is in `look.ts` as control points (stops to display value).
 - **Motion blur** has two stages (6 x 10 samples along the streak) and two layers: the own surface, and faster things that pass in front. Slower
   things in front, like the pilot, never leak into the streaks.
