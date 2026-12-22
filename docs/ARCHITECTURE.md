@@ -30,6 +30,8 @@ The first picture comes as early as it can look finished, and everything else fo
 5. A few hidden frames let the exposure settle, then the loading screen goes.
 
 What comes later must not cost a frame: download and decode in workers, spread uploads and GPU work over frames, compile pipelines beforehand.
+While the game starts, write whatever has megabytes with `inTurn()` from `src/engine/assets`: a write that finds no room in the browser's memory for commands stops
+the page until there is some.
 
 ## Even frames
 
