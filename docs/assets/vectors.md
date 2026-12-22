@@ -2,7 +2,8 @@
 
 Everything man-made plus the course of water. World frame as in `docs/BRIEF.md`. All binaries are little-endian, gzipped,
 and described by the JSON file next to them. The game loads them packed (`assets.md`): `$W` is the folder with the plain files, afterwards run
-`node tools/pack/pack.mjs <plain> water lines buildings`, and copy `overlay_*.gz` as they are and pack `buildings_roofs.webp` with `python tools/textures/pack.py <plain> public world/`. Built by `tools/geo/vectors/` with at most three workers, about 90 s in total without downloads:
+`node tools/pack/pack.mjs <plain> water lines buildings`, put the overlay into the class files with `tools/geo/world/pack.py`, and pack
+`buildings_roofs.webp` with `python tools/textures/pack.py <plain> public world/`. Built by `tools/geo/vectors/` with at most three workers, about 90 s in total without downloads:
 
 ```sh
 PY="nice -n 10 $S/env/geo/bin/python"; T=tools/geo/vectors; R=$S/raw/vectors; W=<plain>/world
@@ -69,11 +70,14 @@ catenary parameter, chord error under 6 cm) and clear the ground everywhere.
 
 ## vectors.json, overlay tiles
 
+For tools only, so the game ships neither: `tools/blender/life` routes traffic along the lines, and `tools/geo/world` puts the overlay into the class
+files. Both stay with the plain files (`docs/assets/heights.md`).
+
 `roads[]` and `rails[]`: `k` kind, `n` name, `w` width, `s` surface class, `b` bridge, `t` tunnel or gallery, `p` flat x, y, z (at most 14 m apart, on the
 ground; bridges are straight between their ends).
 
 `overlay_L0_<tx>_<ty>.gz` and `overlay_L1_<tx>_<ty>.gz`: 2048² u8 on the height grid. 6 dirt or gravel, 7 asphalt, 8 water, 9 building,
-10 riverbed, 255 no override. The shipped `vectors.json` lists only these tiles, without roads and rails. Bare ground between houses, roads and rails that the photo classifier calls rock or scree becomes 7 or 6 (reads
+10 riverbed, 255 no override. Bare ground between houses, roads and rails that the photo classifier calls rock or scree becomes 7 or 6 (reads
 `surf_*` tiles, so rerun `overlay.py` after they change). Bridges and tunnels are left out, so the river under a bridge stays water.
 
 ## buildings.json, buildings.bin.gz, buildings_roofs.avif
@@ -117,7 +121,7 @@ picture. Positions are kept to 2 mm along the axes of the house.
 ## Footprints and checks
 
 `tools/tests/buildings/check_data.py $W $S/raw/shared` checks all plain files in about 10 s: indices, bounds, winding, closed volumes, rope
-clearance, water against the terrain, overlay tiles.
+clearance, water against the terrain. It also checks roads and water in the class files that the game loads.
 
 - `$S/raw/shared/footprints_L0.npy` and `_L1.npy`: u8 8192², 1 inside a building footprint dilated by 1 m.
 - Closed: of 7,460 closed buildings none shows more than 6 % back faces from outside, 21 show more than 1 % (missing parts in the survey).

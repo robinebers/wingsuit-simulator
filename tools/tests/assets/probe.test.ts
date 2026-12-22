@@ -129,8 +129,8 @@ export const tests = {
       };`], { type: 'text/javascript' }));
     const res: Record<string, unknown> = {};
     for (const [mode, files] of [
-      ['gzip', Array.from({ length: 16 }, (_, i) => `${location.origin}${D}height_L0_${i % 4}_${i >> 2}.hz`)],
-      ['gzip2', Array.from({ length: 16 }, (_, i) => `${location.origin}${D}height_L0_${i % 4}_${i >> 2}.hz`)],
+      ['gzip', Array.from({ length: 16 }, (_, i) => `${location.origin}${D}height_L0_${i % 4}_${i >> 2}.bin`)],
+      ['gzip2', Array.from({ length: 16 }, (_, i) => `${location.origin}${D}height_L0_${i % 4}_${i >> 2}.bin`)],
       ['webp', Array.from({ length: 24 }, (_, i) => `${location.origin}${D}color_L0_${1 + (i % 6)}_${2 + ((i / 6) | 0)}.webp`)],
     ] as [string, string[]][]) for (const k of [1, 3, 6]) {
       const ws = Array.from({ length: k }, () => new Worker(url));

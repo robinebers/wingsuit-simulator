@@ -57,7 +57,7 @@ export const materialPipelines = (device: GPUDevice) => reducer(device, 'average
 const HEIGHT_STEPS = 2047;
 async function loadMacroHeight({ device }: Engine, file: string, base: string): Promise<GPUTexture> {
   const size = 2048;
-  const data = await pool.run<'height'>({ kind: 'height', url: fileUrl(file, base), samples: size });
+  const { data } = await pool.run<'height'>({ kind: 'height', url: fileUrl(file, base), samples: size });
   const texture = device.createTexture({
     label: 'terrain wall height', size: [size, size], format: 'r16float', mipLevelCount: mipCount(size, size),
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
