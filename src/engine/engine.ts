@@ -279,6 +279,11 @@ export class Engine {
     this.added.push(m);
   }
 
+  /** A module by name, also while it is still starting. Undefined when it is switched off. */
+  module(name: string): Module | undefined {
+    return this.added.find((m) => m.name === name);
+  }
+
   private compiling = new Map<Module, Promise<void>>();
   /** Starts the pipelines of all modules. init() does it for modules that were added later. */
   compile() {
