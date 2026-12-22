@@ -337,8 +337,9 @@ export class ChunkTree {
     return hi >= lo ? [lo, hi] : null;
   }
 
-  /** Forgets chunks that were not needed for more than `age` searches, at most `most` of them at a time. */
+  /** Forgets chunks that were not needed for more than `age` searches, at most about `most` of them at a time. Returns how many. */
   evict(age: number, most: number, free: (c: Chunk) => void) {
+    let freed = 0;
     // True when nothing in a chunk is worth keeping. Its finer chunks are gone then.
     const visit = (c: Chunk): boolean => {
       const idle = c.state !== State.Fresh && this.search - c.used > age;
@@ -349,12 +350,13 @@ export class ChunkTree {
         const k = kids[o];
         if (k && !visit(k)) empty = false;
       }
-      if (!empty || most <= 0) return false;
-      for (let o = 0; o < 8; o++) if (kids[o]?.state === State.Stored) { free(kids[o]!); most--; }
+      if (!empty || freed >= most) return false;
+      for (let o = 0; o < 8; o++) if (kids[o]?.state === State.Stored) { free(kids[o]!); freed++; }
       c.kids = null;
       return idle;
     };
     for (const c of this.roots) visit(c);
+    return freed;
   }
 }
 
