@@ -221,7 +221,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
         feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
         shape: Kernel.create(eng, vol, { ...NV, SHAPE: true }), mips: Kernel.create(eng, vol, { ...NV, MIPS: true }), occupy: Kernel.create(eng, vol, { ...NV, OCCUPY: true }),
         gap: Kernel.create(eng, vol, { ...NV, GAP: true }),
-        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl'),
+        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl', {}, ['shadowL1', 'shadowL2']),
         dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
         trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
         shapeNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), detailNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }), noiseMip: Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }),
