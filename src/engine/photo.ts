@@ -57,6 +57,12 @@ export class Photo implements Module {
     for (const t of level.tiles) this.tiles[t.ty * SIDE + t.tx].file = fileUrl(t.file);
   }
 
+  /** Loads the tiles for the first picture together with the other files of the world. */
+  expect(place: Readonly<Vec3>) {
+    this.want(place, place, 0, REACH - FIRST_REACH);
+    this.load();
+  }
+
   get pending() {
     if (this.broken >= 8) return 0;
     const reach = this.warm ? FIRST_REACH : REACH;
