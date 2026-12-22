@@ -147,6 +147,7 @@ export class Streams {
       label: 'water on the ground', timestampWrites: eng.profiler.pass('water ground'),
       colorAttachments: [keep(t.albedo), keep(t.normal), keep(t.material), keep(t.velocity)], depthStencilAttachment: { view: t.depth.createView(), depthReadOnly: true },
     });
+    p.setViewport(0, 0, ...eng.renderSize, 0, 1);
     p.setBindGroup(0, eng.bind.frame);
     p.setBindGroup(1, this.group);
     const draw = (kind: Kind, runs: Run[]) => {
