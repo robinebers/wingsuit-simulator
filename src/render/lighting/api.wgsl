@@ -2,15 +2,17 @@
 // Names starting with `lt` are internal to the lighting module; use the four functions at the bottom.
 //
 // Textures behind it (docs/assets/lighting.md):
-//   terrainShadowL1/L2  r = elevation below which even the sun's upper edge is hidden, g = the same for its lower edge.
+//   terrainShadowL1/L2  r = elevation below which even the sun's upper edge is hidden, minus LT_SHADOW_ZERO, g = how much higher
+//                       its lower edge comes out.
 //                       L1 is 4096 x 6144: all ridges at 4 m on top, only those beyond the cascades' reach at 8 m below
 //   horizonTex          rgb = vector sky visibility F: integral of the visible sky directions / pi, |F| = 1 in the open.
 //                       a = sqrt(relief / 3000 m), how high the surroundings rise above this texel
-//                       4096 x 5120: L1 at 4 m on top, L2 at 64 m in the lower left
-//   bounceTex           2048 x 4096 atlas with mips, see LT_* below
+//                       2048 x 3072: L1 at 8 m on top, L2 at 64 m in the lower left
+//   bounceTex           1024 x 2048 atlas with mips, see ltGround() and ltAround()
 
 const LT_HEIGHT_ZERO = 2400.0;   // bounceTex.a stores elevation minus this, to keep half floats precise
 const LT_SUN_TAN = 0.00465;      // tangent of the sun's angular radius
+#include "render/lighting/shadow_zero.wgsl"
 
 // Terrain-scale sun shadow ---------------------------------------------------------------------------------------------
 
@@ -19,17 +21,17 @@ fn ltDisc(t: f32) -> f32 { let x = clamp(t, 0.0, 1.0); return x * x * (3.0 - 2.0
 
 fn ltEdge(uv: vec2f) -> f32 { return min(min(uv.x, uv.y), min(1.0 - uv.x, 1.0 - uv.y)); }
 
-/** Shadow elevations (upper edge, lower edge of the sun) over the ground position p. */
+/** Shadow elevation of the sun's upper edge over the ground position p, and the height of the penumbra above it. */
 fn ltShadowHeights(p: vec2f) -> vec2f {
   let uv1 = (p - frame.levels[1].origin) * frame.levels[1].invSize;
   let e1 = ltEdge(uv1) * 64.0;
-  var s = vec2f(-1e4);
+  var s = vec2f(-1e4, 0.0);
   if (e1 < 1.0) {
     let uv2 = (p - frame.levels[2].origin) * frame.levels[2].invSize;
     if (ltEdge(uv2) > 0.0) { s = textureSampleLevel(terrainShadowL2, sLinearClamp, uv2, 0.0).rg; }
   }
   if (e1 > 0.0) { s = mix(s, textureSampleLevel(terrainShadowL1, sLinearClamp, vec2f(uv1.x, min(uv1.y, 0.99987) * 0.6666667), 0.0).rg, min(e1, 1.0)); }
-  return s;
+  return vec2f(s.x + LT_SHADOW_ZERO, s.y);
 }
 
 /**
@@ -40,7 +42,7 @@ fn ltGroundSunVisibility(abs_: vec3f, n: vec3f) -> f32 {
   let uv1 = (abs_.xz - frame.levels[1].origin) * frame.levels[1].invSize;
   let q = abs_ + n * select(14.0, mix(7.5, 3.5, clamp(n.y * 1.4, 0.0, 1.0)), ltEdge(uv1) > 0.0);
   let s = ltShadowHeights(q.xz);
-  return ltDisc((q.y - s.x) / max(s.y - s.x, 0.05));
+  return ltDisc((q.y - s.x) / max(s.y, 0.05));
 }
 
 /** Sun visibility past all ridges that are too far away for the cascades. 1 where only L2 has data. */
@@ -49,7 +51,7 @@ fn ltFarSunVisibility(abs_: vec3f) -> f32 {
   if (ltEdge(uv1) <= 0.0) { return 1.0; }
   let uv = clamp(uv1, vec2f(0.00025), vec2f(0.99975)) * vec2f(0.5, 0.3333333) + vec2f(0.0, 0.6666667);
   let s = textureSampleLevel(terrainShadowL1, sLinearClamp, uv, 0.0).rg;
-  return ltDisc((abs_.y + 0.5 - s.x) / max(s.y - s.x, 0.05));
+  return ltDisc((abs_.y + 0.5 - LT_SHADOW_ZERO - s.x) / max(s.y, 0.05));
 }
 
 // Cascades -------------------------------------------------------------------------------------------------------------
@@ -151,20 +153,20 @@ fn ltSunVisibility(rel: vec3f, abs_: vec3f, n: vec3f, nb: vec3f, rnd: vec2f) -> 
 
 /**
  * Lit terrain around p averaged over about `foot` metres: rgb = radiance leaving it (kcd/m2), a = elevation (m).
- * Atlas: L1 at 8 m in the upper half, L2 at 64 m in the lower left quarter.
+ * Atlas: L1 at 16 m in the upper half, L2 at 128 m in the lower left quarter.
  */
 fn ltGround(p: vec2f, foot: f32) -> vec4f {
   let uv1 = (p - frame.levels[1].origin) * frame.levels[1].invSize;
   var uv: vec2f;
   var lod: f32;
   if (ltEdge(uv1) > 0.0) {
-    lod = clamp(log2(foot * 0.125), 0.0, 8.0);
-    let pad = exp2(ceil(lod)) * (0.5 / 2048.0);
+    lod = clamp(log2(foot * 0.0625), 0.0, 7.0);
+    let pad = exp2(ceil(lod)) * (0.5 / 1024.0);
     uv = clamp(uv1, vec2f(pad), vec2f(1.0 - pad)) * vec2f(1.0, 0.5);
   } else {
     let uv2 = (p - frame.levels[2].origin) * frame.levels[2].invSize;
-    lod = clamp(log2(foot * 0.015625), 0.0, 7.0);
-    let pad = exp2(ceil(lod)) * (0.5 / 1024.0);
+    lod = clamp(log2(foot * 0.0078125), 0.0, 6.0);
+    let pad = exp2(ceil(lod)) * (0.5 / 512.0);
     uv = clamp(uv2, vec2f(pad), vec2f(1.0 - pad)) * vec2f(0.5, 0.25) + vec2f(0.0, 0.75);
   }
   return textureSampleLevel(bounceTex, sLinearClamp, uv, lod) + vec4f(0.0, 0.0, 0.0, LT_HEIGHT_ZERO);
@@ -183,13 +185,13 @@ fn ltAround(abs_: vec3f, n: vec3f) -> LtAround {
   var guv: vec2f;    // gather tile, mean radiance
   var gdx: f32;      // offset to the directional tile
   if (ltEdge(uv1) > 0.0) {
-    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv1, vec2f(0.00013), vec2f(0.99987)) * vec2f(1.0, 0.8), 0.0);
-    guv = clamp(uv1, vec2f(0.0005), vec2f(0.9995)) * vec2f(0.5, 0.25) + vec2f(0.0, 0.5);
+    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv1, vec2f(0.00025), vec2f(0.99975)) * vec2f(1.0, 0.6666667), 0.0);
+    guv = clamp(uv1, vec2f(0.001), vec2f(0.999)) * vec2f(0.5, 0.25) + vec2f(0.0, 0.5);
     gdx = 0.5;
   } else {
     let uv2 = (abs_.xz - frame.levels[2].origin) * frame.levels[2].invSize;
-    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv2, vec2f(0.0005), vec2f(0.9995)) * vec2f(0.25, 0.2) + vec2f(0.0, 0.8), 0.0);
-    guv = clamp(uv2, vec2f(0.001), vec2f(0.999)) * vec2f(0.25, 0.125) + vec2f(0.5, 0.75);
+    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv2, vec2f(0.0005), vec2f(0.9995)) * vec2f(0.5, 0.3333333) + vec2f(0.0, 0.6666667), 0.0);
+    guv = clamp(uv2, vec2f(0.002), vec2f(0.998)) * vec2f(0.25, 0.125) + vec2f(0.5, 0.75);
     gdx = 0.25;
   }
   let mean = textureSampleLevel(bounceTex, sLinearClamp, guv, 0.0);
@@ -241,7 +243,7 @@ fn sunVisibility(rel: vec3f, n: vec3f, viewDepth: f32) -> f32 {
 /** Sun visibility from the terrain alone, cheap, works for any point in the air (fog, clouds, particles). */
 fn terrainSunVisibility(abs_: vec3f) -> f32 {
   let s = ltShadowHeights(abs_.xz);
-  return ltDisc((abs_.y - s.x) / max(s.y - s.x, 0.05));
+  return ltDisc((abs_.y - s.x) / max(s.y, 0.05));
 }
 
 /** Diffuse irradiance (klux) from sky and lit surroundings, already reduced by large-scale terrain occlusion. */

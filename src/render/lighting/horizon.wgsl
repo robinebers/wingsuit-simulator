@@ -5,7 +5,7 @@ struct Job { level: u32, y0: u32, size: u32, _a: u32 }
 @group(1) @binding(0) var<uniform> job: Job;
 
 #if BASE
-// Pyramid base from a raster: L1 at 8 m (or 4 m for the fine map), L2 at 32 m. Averages the raster samples inside a texel.
+// Pyramid base from a raster: L1 at 4 m, L2 at 32 m. Averages the raster samples inside a texel.
 @group(1) @binding(1) var outTex: texture_storage_2d<r32float, write>;
 @group(1) @binding(2) var cliffTex: texture_2d<f32>;
 #include "render/lighting/cliff_floor.wgsl"
@@ -40,28 +40,23 @@ struct Job { level: u32, y0: u32, size: u32, _a: u32 }
 
 #if HORIZON
 @group(1) @binding(1) var outTex: texture_storage_2d<rgba8unorm, write>;
-@group(1) @binding(2) var pyr1: texture_2d<f32>;   // L1, 8 m, mips
+@group(1) @binding(2) var pyr1: texture_2d<f32>;   // L1, 4 m, mips
 @group(1) @binding(3) var pyr2: texture_2d<f32>;   // L2, 32 m, mips
-@group(1) @binding(4) var fine: texture_2d<f32>;   // L1, 4 m
 
 fn farHeight(p: vec2f, foot: f32) -> f32 {
   let u = levelUv(1u, p);
-  if (all(u > vec2f(0.002)) && all(u < vec2f(0.998))) { return textureSampleLevel(pyr1, sLinearClamp, u, log2(foot * 0.125)).r; }
+  if (all(u > vec2f(0.002)) && all(u < vec2f(0.998))) { return textureSampleLevel(pyr1, sLinearClamp, u, max(log2(foot * 0.25), 1.0)).r; }
   let w = levelUv(2u, p);
   if (all(w > vec2f(0.0)) && all(w < vec2f(1.0))) { return textureSampleLevel(pyr2, sLinearClamp, w, log2(foot * 0.03125)).r; }
   return -1e4;
 }
 
+/** Open sky as seen from a point: vector sum of the visible directions (xyz) and the height of the surroundings (w). */
 const DIRS = 16;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) gid: vec3u) {
-  let id = gid.xy + vec2u(0u, job.y0);
-  if (any(id >= vec2u(job.size))) { return; }
-  let fineLevel = job.level == 1u;
-  let cell = frame.levels[job.level].size / f32(job.size);
-  let p = frame.levels[job.level].origin + (vec2f(id) + 0.5) * cell;
+fn openSky(p: vec2f, cell: f32) -> vec4f {
+  let near = job.level == 1u;
   var h0: f32;
-  if (fineLevel) { h0 = textureLoad(fine, id, 0).r; } else { h0 = farHeight(p, cell); }
-
+  if (near) { h0 = textureSampleLevel(pyr1, sLinearClamp, levelUv(1u, p), 0.0).r; } else { h0 = farHeight(p, cell); }
   var f = vec3f(0.0);
   var relief = 0.0;
   var hidden = 0.0;
@@ -75,7 +70,7 @@ const DIRS = 16;
       let q = p + dir * t;
       let foot = max(t * 0.12, cell);
       var h: f32;
-      if (fineLevel && t < 40.0) { h = textureSampleLevel(fine, sLinearClamp, levelUv(1u, q), 0.0).r; } else { h = farHeight(q, foot); }
+      if (near && t < 40.0) { h = textureSampleLevel(pyr1, sLinearClamp, levelUv(1u, q), 0.0).r; } else { h = farHeight(q, foot); }
       let rise = h - h0 - t * t * CURVE;
       if (rise > best * t) { best = rise / t; top = rise; }
       if (h0 + best * t > 4400.0) { break; }
@@ -91,28 +86,21 @@ const DIRS = 16;
     relief += top * w;
     hidden += w;
   }
-  f *= 2.0 / f32(DIRS);
-  let r = select(3000.0, relief / max(hidden, 1e-4), hidden > 1e-3);
-  let base = select(vec2u(0u, 4096u), vec2u(0u), fineLevel);
-  textureStore(outTex, base + id, vec4f(f.x * 0.5 + 0.5, f.y, f.z * 0.5 + 0.5, sqrt(clamp(r / 3000.0, 0.0, 1.0))));
+  return vec4f(f * (2.0 / f32(DIRS)), select(3000.0, relief / max(hidden, 1e-4), hidden > 1e-3));
 }
-#endif
 
-#if SOFTEN
-// One sample per 4 m texel aliases on steep walls, where neighbouring texels lie at very different heights. A small tent
-// filter inside each tile turns the resulting teeth into even gradients.
-@group(1) @binding(1) var outTex: texture_storage_2d<rgba8unorm, write>;
-@group(1) @binding(2) var inTex: texture_2d<f32>;
+// One point per texel aliases on steep walls, where neighbours lie at very different heights. Four points on a 4 m grid turn the
+// resulting teeth into even gradients.
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) gid: vec3u) {
-  let size = i32(job.size);
-  let c = vec2i(gid.xy);
-  if (any(c >= vec2i(size))) { return; }
-  let base = select(vec2i(0, 4096), vec2i(0), job.level == 1u);
+  let id = gid.xy + vec2u(0u, job.y0);
+  if (any(id >= vec2u(job.size))) { return; }
+  let cell = frame.levels[job.level].size / f32(job.size);
+  let p = frame.levels[job.level].origin + (vec2f(id) + 0.5) * cell;
   var s = vec4f(0.0);
-  for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
-    let w = f32((2 - abs(i)) * (2 - abs(j)));
-    s += w * textureLoad(inTex, base + clamp(c + vec2i(i, j), vec2i(0), vec2i(size - 1)), 0);
-  } }
-  textureStore(outTex, base + c, s / 16.0);
+  for (var i = 0; i < 4; i++) {
+    let o = openSky(p + (vec2f(f32(i & 1), f32(i >> 1)) - 0.5) * (0.5 * cell), 0.5 * cell);
+    s += 0.25 * vec4f(o.x * 0.5 + 0.5, o.y, o.z * 0.5 + 0.5, sqrt(clamp(o.w / 3000.0, 0.0, 1.0)));
+  }
+  textureStore(outTex, select(vec2u(0u, 2048u), vec2u(0u), job.level == 1u) + id, s);
 }
 #endif

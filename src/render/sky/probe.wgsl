@@ -81,7 +81,9 @@ struct Clear { up: vec4f, down: vec4f }
   up += field * 0.045;
   down += field * 0.085;
   let extra = array<f32, 9>(up.r, up.g, up.b, down.r, down.g, down.b, 0.0, 0.0, 0.0);
+  let here = clearSun(transTex, sLinearClamp, frame.camPos.y * 0.001, frame.sunDir.y);   // sunAtCamera() in api.wgsl
   let mixIn = select(0.06, 1.0, frame.cut > 0.5 || sh[0].r <= 0.0);
   for (var i = 0; i < 9; i++) { sh[i] = mix(sh[i], vec4f(c[i] * k * b[i], extra[i]), mixIn); }
+  for (var i = 0; i < 3; i++) { sh[6 + i].w = here[i]; }
 }
 #endif

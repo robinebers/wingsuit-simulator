@@ -146,7 +146,7 @@ export function inpage() {
     async perf(n) {
       for (let i = 0; i < n; i++) await this.advance(1);
       const s = wing.stats();
-      return { passes: s.passes, gpuMs: s.gpuMs, cpuMs: s.cpuMs, mine: ['prep', 'upscale', 'blur setup', 'blur tiles', 'blur fine', 'blur wide', 'bloom', 'exposure', 'glass', 'glare', 'final'] };
+      return { passes: s.passes, gpuMs: s.gpuMs, cpuMs: s.cpuMs, mine: ['prep', 'encode', 'upscale', 'blur setup', 'blur tiles', 'blur fine', 'blur wide', 'bloom', 'exposure', 'glass', 'glare', 'final'] };
     },
   };
 }

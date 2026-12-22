@@ -7,6 +7,7 @@
 | Pass | File | What it does | Size |
 |---|---|---|---|
 | prep (hook `shade`) | `prep.wgsl` | motion of the nearest surface in 3x3, sky motion, disocclusion, brightness statistics over time | render |
+| encode | `encode.wgsl` | the finished picture in the working space of the upscaler | render |
 | upscale | `upscale.wgsl` | temporal anti-aliasing and upscaling in one step, directly into lens space | display |
 | blur setup, tiles, fine, wide | `blur*.wgsl` | motion blur over the exposure time | display / 2 above 3.2 MP |
 | bloom | `bloom.wgsl` | seven blur levels, no threshold, energy-conserving | half of that |
@@ -23,6 +24,9 @@
   things in front, like the pilot, never leak into the streaks.
 - **HDR:** `rgba16float`, Display P3, extended tone mapping when `(dynamic-range: high)` matches; otherwise P3 or sRGB. `?hdr=1` and `?hdr=0` force it.
 
+Encode, upscale, blur setup, glare and final are render passes. Apple GPUs keep render targets compressed, but not textures with storage use, and
+these are the largest pictures.
+
 ## For other modules
 
 `inputs.ts`:
@@ -30,8 +34,6 @@
   `streak = velocity relative to the camera * exposureTime(state)`.
 - `lensProject(x, y)`: rectilinear NDC to screen NDC, for HUD marks that stick to the world.
 - `postInputs.spray` (0..1, owner water): water in the air that is neither rain nor cloud. `postInputs.blurAmount`: for a settings menu.
-
-`quality.ts`: `QualityController`, see the example at its top. Test: `node tools/tests/post/quality.test.mjs`.
 
 **Motion vectors** decide everything. Moving opaque things need `motionVector(rel, prevRel)`. The sky writes the motion of clouds.
 **Transparent things** need nothing: their contribution is found by comparing the image before and after the transparent pass.
