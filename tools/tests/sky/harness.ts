@@ -77,7 +77,7 @@ async function boot() {
   const world = new World(device);
   await (world as any).load(new AssetProgress());
   const state = createGameState();
-  await eng.init(world);
+  await Promise.all(eng.init(world).values());
   eng.resize(canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio, Number(params.get('scale') ?? 1));
 
   // ?weather=<preset> runs the real weather; any field of WeatherState can be pinned through set({ weather: {...} }).
