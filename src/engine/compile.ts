@@ -11,13 +11,15 @@ type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
 interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
 const WORKERS = 6;
-/** The first picture needs these and the loaders in engine/, everything else can come later. */
-const FIRST = /^(?!render\/)|^render\/(terrain|pilot|lighting|sky|post)\//;
+/** The modules without which there is no first picture, see main.ts. */
+const FIRST = /^render\/(terrain|pilot|lighting|sky|post)\//;
+/** 0 loaders, the world data waits for them, 1 the first picture, 2 everything else. */
+const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWith('render/') ? 0 : FIRST.test(label) ? 1 : 2);
 
 /** Replaces the pipeline methods of a device by ones that wait for their turn. */
 export class Compiler {
-  /** Pipelines that were asked for and are not there yet, first those for the first picture, then the others. */
-  readonly open = [0, 0];
+  /** Pipelines that were asked for and are not there yet, per rank. */
+  private open = [0, 0, 0];
   private queue: Request[] = [];
   private lanes: Lane[] = [];
   private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
@@ -47,7 +49,7 @@ export class Compiler {
       const stages = stagesOf(full);
       const r: Request = {
         full, desc: small?.desc ?? full, needs: small?.needs, give, fail,
-        rank: stages.some(([, s]) => FIRST.test(s.module.label)) ? 0 : 1,
+        rank: Math.min(...stages.map(([, s]) => rankOf(s))),
         cost: (small?.kinds ?? 0) + stages.length,
       };
       this.open[r.rank]++;
@@ -61,7 +63,7 @@ export class Compiler {
   private next() {
     if (!this.safari) {
       // The browser takes them in order. What is needed later must not compete with what is needed now.
-      while (this.queue.length && !(this.queue[0].rank && this.open[0])) void this.create(this.queue.shift()!);
+      while (this.queue.length && !(this.queue[0].rank === 2 && (this.open[0] || this.open[1]))) void this.create(this.queue.shift()!);
     } else {
       const most = Math.min(this.workers, navigator.hardwareConcurrency || 4);
       while (this.queue.length) {
