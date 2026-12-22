@@ -58,3 +58,18 @@ export function sortIntoGrid({ x, y, z, height }: { x: ArrayLike<number>; y?: Ar
   }
   return g;
 }
+
+/** The same for buildings, in every cell that the rectangle around their outline touches. */
+export function housesIntoGrid({ points, start, top }: { points: ArrayLike<number>; start: ArrayLike<number>; top: ArrayLike<number> }, half: number): GridData {
+  return buildGrid(top.length, 64, half, (i, b) => {
+    b[0] = b[2] = Infinity;
+    b[1] = b[3] = -Infinity;
+    for (let k = start[i]; k < start[i + 1]; k++) {
+      b[0] = Math.min(b[0], points[k * 2]);
+      b[1] = Math.max(b[1], points[k * 2]);
+      b[2] = Math.min(b[2], points[k * 2 + 1]);
+      b[3] = Math.max(b[3], points[k * 2 + 1]);
+    }
+    b[4] = top[i];
+  });
+}

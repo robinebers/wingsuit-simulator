@@ -1,6 +1,6 @@
 import type { Vec3 } from '../game/state';
 import type { CliffField } from './cliffs';
-import { buildGrid, cellAt, sortIntoGrid, type GridData } from './grid';
+import { buildGrid, cellAt, housesIntoGrid, sortIntoGrid, type GridData } from './grid';
 
 // The world as the physics sees it: ground, trees, buildings and cables, all queried on the CPU.
 // Every query is a pure function of position. Rasters are row 0 north, column 0 west, pixel-is-area.
@@ -46,6 +46,8 @@ export interface BuildingData {
   start: ArrayLike<number>;
   base: ArrayLike<number>;
   top: ArrayLike<number>;
+  /** Result of housesIntoGrid(), when it was already made in a worker. */
+  grid?: GridData;
 }
 /** Ropes, pylons and masts as capsules: ax, ay, az, bx, by, bz, radius per piece. */
 export type CableData = ArrayLike<number>;
@@ -357,17 +359,7 @@ export class SimWorld {
     }
     const h = (this.houses = data.buildings);
     if (h && h.base.length) {
-      this.houseGrid = new Grid(buildGrid(h.base.length, 64, half, (i, b) => {
-        b[0] = b[2] = Infinity;
-        b[1] = b[3] = -Infinity;
-        for (let k = h.start[i]; k < h.start[i + 1]; k++) {
-          b[0] = Math.min(b[0], h.points[k * 2]);
-          b[1] = Math.max(b[1], h.points[k * 2]);
-          b[2] = Math.min(b[2], h.points[k * 2 + 1]);
-          b[3] = Math.max(b[3], h.points[k * 2 + 1]);
-        }
-        b[4] = h.top[i];
-      }));
+      this.houseGrid = new Grid(h.grid ?? housesIntoGrid(h, half));
     }
   }
 
