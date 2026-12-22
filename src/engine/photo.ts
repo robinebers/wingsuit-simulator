@@ -19,14 +19,17 @@ const SIDE = 8;
 export const PHOTO = { texels: 2064, mips: 3 };
 /** A pixel covers 2 m at this distance, metres. */
 const REACH = 1900;
+/** The loading screen waits for tiles this near only: everywhere else the change is hard to see. */
+const FIRST_REACH = 300;
 /** Around the exits that the title screen offers. */
 const HOME_REACH = 700;
 /** Grass takes its colour from the photo this far from the camera, see render/ground/fields.ts. */
 const TURF = 140;
 const PARALLEL = 3;
 const FADE = 0.5;
-/** GPU time per frame for compressing tiles, milliseconds. */
+/** GPU time per frame for compressing tiles, milliseconds, and behind the loading screen. */
 const WORK = 1.2;
+const WARM = 12;
 
 interface Tile { file: string; x: number; z: number; layer: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
 
@@ -41,6 +44,7 @@ export class Photo implements Module {
   private free: number[];
   private loading = 0;
   private broken = 0;
+  private warm = false;
 
   constructor(device: GPUDevice, level: TileLevel, private encoder: GradualEncoder, layers: number) {
     this.texture = createBlockTexture(device, 'photo tiles', 'bc7-rgba-unorm-srgb', PHOTO.texels, PHOTO.texels, layers, PHOTO.mips);
@@ -50,15 +54,17 @@ export class Photo implements Module {
     for (const t of level.tiles) this.tiles[t.ty * SIDE + t.tx].file = fileUrl(t.file);
   }
 
-  /** Tiles that should be there and are not. */
   get pending() {
-    let n = this.loading;
-    for (const t of this.tiles) if (t.state === 'none' && t.file && t.distance < REACH) n++;
-    return this.broken < 8 ? n : 0;
+    if (this.broken >= 8) return 0;
+    const reach = this.warm ? FIRST_REACH : REACH;
+    let n = 0;
+    for (const t of this.tiles) if (t.state !== 'there' && t.file && t.distance < reach) n++;
+    return n;
   }
 
-  update(_: Engine, { state, dt, cut }: FrameInfo) {
+  update(_: Engine, { state, dt, cut, warm }: FrameInfo) {
     const { camera } = state;
+    this.warm = warm;
     for (const t of this.tiles) {
       t.distance = Infinity;
       if (t.state !== 'there' || t.share === 1) continue;
@@ -73,7 +79,7 @@ export class Photo implements Module {
     this.load();
   }
 
-  prepare(_: Engine, f: FrameInfo) { this.encoder.encode(f.encoder, WORK); }
+  prepare(_: Engine, f: FrameInfo) { this.encoder.encode(f.encoder, f.warm ? WARM : WORK); }
 
   /** Counts tiles around a place where something will be in `seconds`, as if they were `extra` metres farther away. */
   private want(pos: Readonly<Vec3>, vel: Readonly<Vec3>, seconds: number, extra: number) {

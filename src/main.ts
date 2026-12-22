@@ -11,10 +11,15 @@ import { createGameState, type Phase } from './game/state';
 const MODULE_ORDER = ['terrain', 'ground', 'trees', 'buildings', 'pilot', 'life', 'water', 'weather', 'lighting', 'sky', 'post'];
 const moduleFiles = import.meta.glob('./render/*/index.ts') as Record<string, () => Promise<{ default: () => Module }>>;
 
+/** The first picture waits for these. The others join it when they are ready, which takes longer only when the browser compiles them for the first time. */
+const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
+
 /** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. */
 const RENDER_PIXELS = 1728 * 1117;
-/** Part of the loading bar that belongs to the world data. The rest is module set-up. */
-const WORLD_SHARE = 0.8;
+/** Parts of the loading bar: files of the world, modules, ground around the first camera. */
+const SHARES = [0.7, 0.2, 0.1];
+/** Longest time to build the ground around the first camera, ms. Whatever is missing then follows on the title screen. */
+const WARM_UP = 5000;
 
 /** Parts that may fail on their own without taking the game down. */
 const parts = {
@@ -36,21 +41,25 @@ const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 
 async function boot() {
+  // Everything that needs nothing else starts at once.
+  const only = params.get('only')?.split(',');
+  const off = params.get('off')?.split(',') ?? [];
+  const wanted = MODULE_ORDER.filter((name) => moduleFiles[`./render/${name}/index.ts`] && !off.includes(name) && !(only && !only.includes(name)));
+  const files = Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
+  const simFile = off.includes('sim') ? null : part<typeof import('./sim')>('./sim/index.ts');
+  const audioFile = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts');
+  const gpu = createDevice();
+  gpu.catch(() => {}); // reported below
   warmUpWorkers();
   const uiModule = params.has('nohud') ? null : await part<typeof import('./ui')>('./ui/index.ts');
   const ui = uiModule?.createUI(document.getElementById('ui')!) ?? null;
   ui?.setLoading(0, 'Starting');
 
   try {
-    const device = await createDevice();
+    const device = await gpu;
     compileLoaders(device);
     const eng = new Engine(device, canvas);
-
-    const only = params.get('only')?.split(',');
-    const off = params.get('off')?.split(',') ?? [];
-    const wanted = MODULE_ORDER.filter((name) => moduleFiles[`./render/${name}/index.ts`] && !off.includes(name) && !(only && !only.includes(name)));
-    const files = await Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
-    files.forEach((file, i) => {
+    (await files).forEach((file, i) => {
       try {
         if (file.status === 'rejected') throw file.reason;
         eng.add(file.value.default());
@@ -60,24 +69,30 @@ async function boot() {
     });
     eng.compile();
 
-    // The bar shows real bytes for the world, then the share of modules that are ready.
     const world = new World(device);
     const progress = new AssetProgress();
     let modulesReady = 0;
+    let groundReady = 0;
     let loading = true;
     let shownAt = performance.now();
     const showProgress = (now: number) => {
       if (!loading) return;
       const p = progress.tick(Math.min((now - shownAt) / 1000, 0.1));
       shownAt = now;
-      ui?.setLoading(WORLD_SHARE * p + (1 - WORLD_SHARE) * modulesReady, p < 1 ? 'Terrain' : 'Preparing');
+      ui?.setLoading(SHARES[0] * p + SHARES[1] * modulesReady + SHARES[2] * groundReady, p < 1 ? 'Terrain' : 'Preparing');
       requestAnimationFrame(showProgress);
     };
     requestAnimationFrame(showProgress);
     await world.load(progress);
-    if (world.photo) eng.modules.unshift(world.photo);
-    await eng.init(world, (done, total) => (modulesReady = done / total));
-    loading = false;
+    if (world.photo) eng.add(world.photo);
+    const started = await eng.init(world);
+    const all = Promise.all(started.values());
+    const first = FIRST.filter((name) => started.has(name));
+    let ready = 0;
+    const [sim] = await Promise.all([
+      simFile?.then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
+      ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
+    ]);
 
     const fit = () => {
       const dpr = Number(params.get('dpr') ?? devicePixelRatio);
@@ -88,13 +103,10 @@ async function boot() {
     fit();
     window.addEventListener('resize', fit);
 
-    const simModule = off.includes('sim') ? null : await part<typeof import('./sim')>('./sim/index.ts');
-    const sim = (await simModule?.createSimFromEngine(world, canvas).catch((e) => void console.error('[sim] failed to start:', e))) ?? null;
     const state = sim?.state ?? createGameState();
     const weather = createWeather(params.get('weather') ?? undefined);
 
-    const audioModule = params.has('nosound') ? null : await part<typeof import('./audio')>('./audio/index.ts');
-    const audio = audioModule?.createAudio() ?? null;
+    const audio = (await audioFile)?.createAudio() ?? null;
     const wake = () => void audio?.init().catch((e) => console.error('[audio]', e));
     window.addEventListener('keydown', wake, { once: true });
     window.addEventListener('pointerdown', wake, { once: true });
@@ -115,7 +127,7 @@ async function boot() {
     }
     const debug = installDebug(state, canvas, sim ? null : { pos: [-2300, 1700, 3600], yaw: -8, pitch: -12 });
 
-    const tick = (dt: number) => {
+    const tick = (dt: number, warm = false) => {
       weather.update(state, dt);
       if (sim) sim.update(dt);
       else {
@@ -124,12 +136,24 @@ async function boot() {
         state.phaseTime += dt;
       }
       debug.update(dt);
-      eng.render(state);
+      eng.render(state, warm);
+      if (warm) return;
       ui?.update(state);
       audio?.update(state);
       state.camera.cut = false;
       state.events.length = 0;
     };
+
+    // Behind the loading screen nobody minds slow frames, so the ground around the first camera is built as fast as the GPU can.
+    const warmUp = performance.now();
+    let most = 1;
+    do {
+      tick(1e-4, true);
+      await device.queue.onSubmittedWorkDone();
+      most = Math.max(most, eng.pending);
+      groundReady = 1 - eng.pending / most;
+    } while (eng.pending && performance.now() - warmUp < WARM_UP);
+    loading = false;
 
     let frozen = false;
     let last = performance.now();
@@ -147,6 +171,8 @@ async function boot() {
     return {
       engine: eng,
       state,
+      /** Resolves when the modules that are not in FIRST have joined, too. */
+      complete: all.then(() => {}),
       setCamera: (c: DebugCamera | null) => debug.setCamera(c),
       setTime(t: { sunAzimuth?: number; sunElevation?: number }) {
         if (t.sunAzimuth !== undefined) state.sunAzimuth = (t.sunAzimuth * Math.PI) / 180;
