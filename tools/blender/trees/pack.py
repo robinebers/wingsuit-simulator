@@ -164,7 +164,7 @@ if __name__ == '__main__':
 
     man = dict(
         about='Trees. Format and shading model: docs/assets/trees.md. Made by tools/blender/trees.',
-        vertex=dict(file='mesh.bin.gz', bytes=int(data.nbytes), stride=16, trianglesPerLevel=COUNT, firstVertex=first),
+        vertex=dict(files=[f'mesh_{i}.bin.gz' for i in range(len(COUNT))], stride=16, trianglesPerLevel=COUNT, firstVertex=first),
         impostor=dict(file='impostor.bin.gz', bytes=len(blob), width=bake.AZIM * bake.CELL_W, height=len(bake.ELEV) * bake.CELL_H, layers=len(ORDER), mips=levels,
                       azimuths=bake.AZIM, elevations=bake.ELEV, cell=[bake.CELL_W, bake.CELL_H], formats=['bc7-rgba-unorm-srgb', 'bc7-rgba-unorm']),
         detail=dict(file='detail.bin.gz', size=detail.N, layers=len(names), mips=len(dl), names=names, format='bc7-rgba-unorm'),

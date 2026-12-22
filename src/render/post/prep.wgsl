@@ -10,15 +10,22 @@
 @group(2) @binding(1) var<storage, read> exposure: Exposure;      // state of the last frame
 @group(2) @binding(2) var gDepth: texture_depth_2d;
 @group(2) @binding(3) var gVelocity: texture_2d<f32>;
-@group(2) @binding(4) var hdr: texture_2d<f32>;
+@group(2) @binding(4) var hdr: texture_2d<f32>;                   // a = distance of a cloud in front of the surface, 0 = none
 @group(2) @binding(5) var prevMoments: texture_2d<f32>;           // mean, mean of squares, frames, view depth
 @group(2) @binding(6) var outMotion: texture_storage_2d<rgba16float, write>;   // velocity uv, sigma over time (-1: no history), luma
 @group(2) @binding(7) var outMoments: texture_storage_2d<rgba16float, write>;
-@group(2) @binding(8) var outNear: texture_storage_2d<r32float, write>;        // view depth of the nearest surface in 3x3
+@group(2) @binding(8) var outNear: texture_storage_2d<r16float, write>;        // view depth of the nearest surface in 3x3
 @group(2) @binding(9) var prevNear: texture_2d<f32>;                           // the same of the last frame
 @group(2) @binding(10) var prevMotion: texture_2d<f32>;                        // outMotion of the last frame
 
 const FAR = 65000.0;
+
+/** Clouds travel with the wind. */
+fn cloudVelocity(uv: vec2f, distance: f32) -> vec2f {
+  let drift = vec3f(frame.weather.windDir.x, 0.0, frame.weather.windDir.y) * (frame.weather.windSpeed * frame.dt);
+  let rel = uncurve(rayDir(uv) * distance);
+  return motionVector(rel, rel + frame.camDelta - drift);
+}
 
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2i(frame.renderSize);
@@ -49,6 +56,8 @@ const FAR = 65000.0;
     let rel = relFromDepth(uvAt, nearest);
     let still = staticVelocity(rel);
     velocity = textureLoad(gVelocity, at, 0).xy;
+    let cloud = textureLoad(hdr, at, 0).a;
+    if (cloud > 0.0) { velocity = cloudVelocity(uvAt, cloud); }
     let off = length((velocity - still) * frame.renderSize);
     let moving = post.staticMotion < 0.5 && off > 0.75 + 0.03 * length(still * frame.renderSize);
     if (post.staticMotion > 0.5) {
@@ -64,7 +73,8 @@ const FAR = 65000.0;
 
   // History of the moments, and the disocclusion test: all four neighbours were clearly nearer than this surface.
   let prevUv = uv - jitterUv - velocity;
-  let st = prevUv * frame.renderSize - 0.5;
+  let st = prevUv * post.prevRenderSize - 0.5;
+  let prevLast = vec2i(post.prevRenderSize) - 1;
   let i = vec2i(floor(st));
   let f = st - floor(st);
   var m = vec4f(0.0);
@@ -75,11 +85,11 @@ const FAR = 65000.0;
   var spoiled = false;
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);
-    let s = textureLoad(prevMoments, clamp(i + o, vec2i(0), size - 1), 0);
+    let q = clamp(i + o, vec2i(0), prevLast);
+    let s = textureLoad(prevMoments, q, 0);
     let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
     m += s * w;
     farthest = max(farthest, s.w);
-    let q = clamp(i + o, vec2i(0), size - 1);
     if (textureLoad(prevNear, q, 0).r < expected * 0.9) {
       let v = textureLoad(prevMotion, q, 0).xy;
       let other = length((v - velocity) * frame.renderSize);

@@ -7,11 +7,11 @@ import type { Photo } from './photo';
 const WORK = 1.5;
 const WARM = 12;
 
-export const streaming = (photo: Photo | undefined, finer: Finer, still: boolean): Module => ({
+export const streaming = (photo: () => Photo | undefined, finer: Finer, still: boolean): Module => ({
   name: 'streaming',
   prepare(_: Engine, f: FrameInfo) {
     const all = f.warm || still ? WARM : WORK;
     let ms = all;
-    for (const s of [photo, finer]) if (s) ms = s.encode(f.encoder, ms, ms === all);
+    for (const s of [photo(), finer]) if (s) ms = s.encode(f.encoder, ms, ms === all);
   },
 });

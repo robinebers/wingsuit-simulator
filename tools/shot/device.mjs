@@ -2,7 +2,8 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { P, S, UserError, dim, fmtBytes, note, parseArgs, run, stamp, table, warn } from './lib/common.mjs';
+import { pipeline } from 'node:stream';
+import { P, S, UserError, dim, fmtBytes, note, parseArgs, run, sleep, stamp, table, warn } from './lib/common.mjs';
 import { devicePage } from './lib/device-page.js';
 
 const USAGE = `
@@ -18,6 +19,7 @@ const o = parseArgs(USAGE, {
   line: { type: 'str', def: 'expert', arg: 'name', help: 'scripted flight to measure' },
   seconds: { type: 'num', def: 60, arg: 's', help: 'how long to measure it' },
   film: { type: 'num', def: 20, arg: 's', help: 'how long to film it afterwards, 0 for no film' },
+  mbit: { type: 'num', arg: 'n', help: 'send no faster than this many megabits per second, all files together, to see how it loads on a slow network' },
   once: { type: 'bool', def: false, help: 'stop after the first device is done' },
   out: { type: 'str', arg: 'dir', help: 'where reports go (default $S/device)' },
 });
@@ -25,6 +27,19 @@ const o = parseArgs(USAGE, {
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json', png: 'image/png', webp: 'image/webp', avif: 'image/avif', jpg: 'image/jpeg', woff2: 'font/woff2', wasm: 'application/wasm', ogg: 'audio/ogg', mp3: 'audio/mpeg', m4a: 'audio/mp4' };
 const quant = (l, p) => { const s = [...l].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : 0; };
 const ms = (x) => x.toFixed(1);
+
+/** Everything sent since a page was last opened. The page itself does not see what its workers download. */
+const sent = { files: 0, bytes: 0 };
+/** When the line is free again, for --mbit. */
+let free = 0;
+async function* slowly(file) {
+  for await (const part of file) {
+    const at = Math.max(free, Date.now());
+    free = at + part.length / (o.mbit * 125);
+    if (at > Date.now()) await sleep(at - Date.now());
+    yield part;
+  }
+}
 
 /** One device: collects its parts and prints what they mean. */
 function createReport(id, dir) {
@@ -39,7 +54,7 @@ function createReport(id, dir) {
   };
   const finish = (how) => {
     clearTimeout(r.timer);
-    console.log(`\n${id}: ${how}\n${tables()}`);
+    console.log(`\n${id}: ${how}, ${sent.files} files, ${fmtBytes(sent.bytes)}\n${tables()}`);
     if (r.problems.length) console.log(`problems:\n  ${[...new Set(r.problems)].slice(0, 20).join('\n  ')}`);
     console.log(`files: ${dir}`);
   };
@@ -51,13 +66,13 @@ function createReport(id, dir) {
         const v = JSON.parse(body.toString());
         fs.appendFileSync(file('report.jsonl'), JSON.stringify({ kind, time: new Date().toISOString(), ...v }) + '\n');
         if (kind === 'start') console.log(`${id}: ${v.agent}\n  ${v.view.join('x')} at ${v.dpr}x${v.hdr ? ', HDR' : ''}, ${v.cores} cores, GPU ${v.gpu ? `${v.gpu.vendor} ${v.gpu.architecture}` : 'missing'}`);
-        if (kind === 'ready') console.log(`${id}: first picture after ${(v.ready / 1000).toFixed(1)} s, ${v.first.files} files, ${fmtBytes(v.first.bytes)}${v.error ? `, FAILED: ${v.error}` : ''}`);
-        if (kind === 'complete') console.log(`${id}: everything there after ${(v.complete / 1000).toFixed(1)} s`);
+        if (kind === 'ready') console.log(`${id}: first picture after ${(v.ready / 1000).toFixed(1)} s, ${sent.files} files, ${fmtBytes(sent.bytes)}${v.error ? `, FAILED: ${v.error}` : ''}\n  ${dim(Object.entries(v.marks ?? {}).map(([k, t]) => `${k} ${(t / 1000).toFixed(1)}`).join(', '))}`);
+        if (kind === 'complete') console.log(`${id}: everything there after ${(v.complete / 1000).toFixed(1)} s, ${sent.files} files, ${fmtBytes(sent.bytes)}`);
         if (kind === 'stats') console.log(`${id}: ${v.stage}, ${v.render?.join('x')} of ${v.size?.join('x')} pixels, GPU ${ms(v.gpuMs ?? 0)} ms, CPU ${ms(v.cpuMs ?? 0)} ms\n  ${dim(Object.entries(v.passes ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 14).map(([k, x]) => `${k} ${x.toFixed(2)}`).join(', '))}`);
         if (kind === 'part') {
           for (const [t, cpu, drawn, scale, wanted] of v.frames) r.frames.push({ name: v.stage === 'start' ? `start, ${v.phase}` : v.stage, t, cpu, drawn, scale, wanted });
           r.problems.push(...v.problems);
-          r.at = `${v.stage}, ${v.phase ?? 'no picture yet'}, ${(v.at / 1000).toFixed(0)} s after the start${v.loaded ? `, ${fmtBytes(v.loaded.bytes)} loaded` : ''}`;
+          r.at = `${v.stage}, ${v.phase ?? 'no picture yet'}, ${(v.at / 1000).toFixed(0)} s after the start, ${fmtBytes(sent.bytes)} sent`;
         }
         if (kind === 'done') { finish('done'); return true; }
       }
@@ -73,6 +88,7 @@ await run(() => new Promise((_, fail) => {
   const script = `<script>(${devicePage})(${JSON.stringify({ line: o.line, seconds: o.seconds, film: o.film })})</script>`;
   const server = http.createServer((q, r) => {
     const url = new URL(q.url, 'http://device');
+    if (url.pathname === '/__device' && q.method === 'GET') { r.end(JSON.stringify(sent)); return; }
     if (url.pathname === '/__device' && q.method === 'POST') {
       const id = (url.searchParams.get('id') ?? '').replace(/\W/g, '').slice(0, 12), parts = [];
       let size = 0;
@@ -90,11 +106,12 @@ await run(() => new Promise((_, fail) => {
     const tag = `"${stat.size}-${Math.round(stat.mtimeMs)}"`, page = name.endsWith('index.html');
     r.setHeader('content-type', TYPES[path.extname(name).slice(1)] ?? 'application/octet-stream');
     r.setHeader('cache-control', 'no-cache');
+    if (page) Object.assign(sent, { files: 0, bytes: 0 });
     if (page && url.searchParams.has('device')) { r.end(fs.readFileSync(name, 'utf8').replace('<head>', () => `<head>${script}`)); return; }
     r.setHeader('etag', tag);
     if (q.headers['if-none-match'] === tag) { r.statusCode = 304; r.end(); return; }
     r.setHeader('content-length', stat.size);
-    fs.createReadStream(name).pipe(r);
+    pipeline(fs.createReadStream(name, { highWaterMark: 32768 }), o.mbit ? slowly : (file) => file, r, () => { sent.files++; sent.bytes += stat.size; });
   });
   server.on('error', fail);
   server.listen(o.port, '0.0.0.0', () => note(`open http://localhost:${o.port}/?device, reports go to ${out}`));

@@ -1,6 +1,6 @@
 import { installDebug, type DebugCamera } from './app/debug';
 import { Pace, type PaceOptions } from './app/pace';
-import { AssetProgress, compileLoaders, finer, warmUpWorkers } from './engine/assets';
+import { AssetProgress, compileLoaders, finer, forgetFiles, startLater, warmUpWorkers } from './engine/assets';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -19,8 +19,8 @@ const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 /** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. A GPU that cannot keep up gets fewer pixels, see app/pace.ts. */
 const RENDER_PIXELS = 1728 * 1117;
 const LEAST_PIXELS = RENDER_PIXELS / 4;
-/** Parts of the loading bar: files of the world, modules, ground around the first camera. */
-const SHARES = [0.7, 0.2, 0.1];
+/** Parts of the loading bar: files of the world, pipelines, modules, ground around the first camera. */
+const SHARES = [0.55, 0.25, 0.1, 0.1];
 /** Longest time to build the ground around the first camera, ms. Whatever is missing then follows on the title screen. */
 const WARM_UP = 5000;
 /** Frames drawn before the loading screen goes: exposure settles, and the GPU time tells which resolution it can keep up with. */
@@ -66,7 +66,9 @@ async function boot() {
   const files = Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
   const simFile = off.includes('sim') ? null : part<typeof import('./sim')>('./sim/index.ts');
   const audioReady = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts').then((m) => m?.createAudio() ?? null).catch((e) => (console.error('[audio]', e), null));
-  const gpu = createDevice();
+  let compiled = 0;
+  // The marks show in the browser's own profiler and in the reports of tools/shot/device.mjs.
+  const gpu = createDevice((share) => { if ((compiled = share) === 1) performance.mark('pipelines'); });
   gpu.catch(() => {}); // reported below
   warmUpWorkers();
   const uiModule = params.has('nohud') ? null : await part<typeof import('./ui')>('./ui/index.ts');
@@ -75,6 +77,7 @@ async function boot() {
 
   try {
     const device = await gpu;
+    performance.mark('gpu');
     void device.lost.then(({ reason }) => reason !== 'destroyed' && restart(() => ui?.showError(uiModule!.GPU_LOST.title, uiModule!.GPU_LOST.detail)));
     compileLoaders(device);
     const eng = new Engine(device, canvas);
@@ -87,32 +90,39 @@ async function boot() {
       }
     });
     eng.compile();
+    performance.mark('code');
 
     const world = new World(device);
     const progress = new AssetProgress();
     let modulesReady = 0;
     let groundReady = 0;
     let loading = true;
+    let shown = 0;
     let shownAt = performance.now();
     const showProgress = (now: number) => {
       if (!loading) return;
       const p = progress.tick(Math.min((now - shownAt) / 1000, 0.1));
       shownAt = now;
-      ui?.setLoading(SHARES[0] * p + SHARES[1] * modulesReady + SHARES[2] * groundReady, p < 1 ? 'Terrain' : 'Preparing');
+      shown = Math.max(shown, SHARES[0] * p + SHARES[1] * compiled + SHARES[2] * modulesReady + SHARES[3] * groundReady);
+      ui?.setLoading(shown, p < 1 ? 'Terrain' : 'Preparing');
       requestAnimationFrame(showProgress);
     };
     requestAnimationFrame(showProgress);
-    await world.load(progress);
-    if (world.photo) eng.add(world.photo);
     eng.add(finer(device));
-    eng.add(streaming(world.photo, finer(device), params.has('still')));
-    const started = await eng.init(world);
+    eng.add(streaming(() => world.photo, finer(device), params.has('still')));
+    const loaded = world.load(progress).then(() => {
+      performance.mark('world');
+      if (world.photo) eng.add(world.photo);
+    });
+    // The files of the world are asked for first, those of the modules follow.
+    await world.asked;
+    const started = eng.init(world, loaded);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));
     let ready = 0;
     const [sim] = await Promise.all([
-      simFile?.then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
-      ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
+      loaded.then(() => simFile).then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
+      loaded, ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
     ]);
 
     let pace: Pace | undefined;
@@ -125,7 +135,8 @@ async function boot() {
       const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
       if (pace) pace.resize(range);
       else pace = new Pace(range);
-      eng.resize(w, h, pace.scale);
+      eng.resize(w, h, full);
+      eng.setScale(pace.scale);
     };
     fit();
     window.addEventListener('resize', fit);
@@ -186,12 +197,14 @@ async function boot() {
         most = Math.max(most, eng.pending);
         groundReady = 1 - eng.pending / most;
       } while (eng.pending && performance.now() - warmUp < WARM_UP);
+      performance.mark('ground');
       for (let i = 0; i < HIDDEN; i++) {
         tick(1 / 60, true);
         if (i & 1) await device.queue.onSubmittedWorkDone();
       }
     }
     loading = false;
+    void all.then(() => { forgetFiles(); startLater(); });
     if (!still) void audio?.prepare();
 
     let frozen = false;
@@ -205,7 +218,7 @@ async function boot() {
       if (!dt) return;
       fps = fps ? fps * 0.95 + (1 / dt) * 0.05 : 1 / dt;
       if (frozen) return;
-      if (paced && pace!.scale !== eng.renderScale) eng.resize(...eng.displaySize, pace!.scale);
+      if (paced) eng.setScale(pace!.scale);
       tick(dt);
     };
     requestAnimationFrame(loop);

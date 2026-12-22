@@ -126,15 +126,23 @@ const PATCH_HIGH = 0.60;
 /** Where two materials meet, whichever stands out further wins: the border follows blocks instead of fading. */
 fn meet(t: f32, ha: f32, hb: f32, relief: f32) -> f32 { return smoothstep(0.3, 0.7, t + (hb - ha) / relief * 0.6); }
 
+// Nearly everywhere one patch, one kind of rock and one projection plane are enough, at the borders two. All functions below go
+// through both in a loop and skip what has no share. Written out as branches the same maths grows to several times the code.
+
+/** Is part 0 or 1 of a pair without a share, when `t` is the share of part 1? */
+fn unused(part: i32, t: f32) -> bool { return select(t >= 1.0, t <= 0.0, part == 1); }
+
 /** A scan without visible repetition: irregular patches of the wall use different parts of it, some mirrored. */
 fn wallPatches(uv: vec2f, f: Footprint, layer: u32, patches: f32, seed: f32, scale: f32) -> Wall {
   let i = floor(patches);
   let t = smoothstep(PATCH_LOW, PATCH_HIGH, patches - i);
-  if (t <= 0.0) { return wallTexel(uv, f, layer, i, seed, scale); }
-  if (t >= 1.0) { return wallTexel(uv, f, layer, i + 1.0, seed, scale); }
-  let a = wallTexel(uv, f, layer, i, seed, scale);
-  let b = wallTexel(uv, f, layer, i + 1.0, seed, scale);
-  return mixWall(a, b, meet(t, a.height, b.height, materials.shape[layer].y * scale));
+  var w: Wall;
+  for (var k = 0; k < 2; k++) {
+    if (unused(k, t)) { continue; }
+    let next = wallTexel(uv, f, layer, i + f32(k), seed, scale);
+    if (k == 0 || t >= 1.0) { w = next; } else { w = mixWall(w, next, meet(t, w.height, next.height, materials.shape[layer].y * scale)); }
+  }
+  return w;
 }
 
 /** The strongest and the second kind of rock at a place, and how much of the second. */
@@ -148,12 +156,14 @@ fn rockKinds(r: RockPlace) -> Kinds {
 
 /** The scans at natural size: one kind of rock, or two where they meet. */
 fn wallRock(uv: vec2f, f: Footprint, r: RockPlace, patches: f32, seed: f32, scale: f32) -> Wall {
-  let k = rockKinds(r);
-  if (k.t <= 0.0) { return wallPatches(uv, f, k.a, patches, seed, scale); }
-  if (k.t >= 1.0) { return wallPatches(uv, f, k.b, patches, seed, scale); }
-  let a = wallPatches(uv, f, k.a, patches, seed, scale);
-  let b = wallPatches(uv, f, k.b, patches, seed, scale);
-  return mixWall(a, b, meet(k.t, a.height, b.height, 0.4 * scale));
+  let kinds = rockKinds(r);
+  var w: Wall;
+  for (var k = 0; k < 2; k++) {
+    if (unused(k, kinds.t)) { continue; }
+    let next = wallPatches(uv, f, select(kinds.a, kinds.b, k == 1), patches, seed, scale);
+    if (k == 0 || kinds.t >= 1.0) { w = next; } else { w = mixWall(w, next, meet(kinds.t, w.height, next.height, 0.4 * scale)); }
+  }
+  return w;
 }
 
 /** The 128 m relief: xy slope, z occlusion. */
@@ -171,15 +181,18 @@ fn macroHeight(uv: vec2f, index: f32, lod: f32) -> f32 {
   let c = pickPart(MACRO_CLIFF, index, 1.0, 1.0);
   return (textureSampleLevel(macroHeightTex, sLinearRepeat, wallUv(uv, c), lod).r - materials.shape[MACRO_CLIFF].z) * c.relief;
 }
+/** Both: xy slope, z occlusion, w height. */
 fn macroWall(uv: vec2f, f: Footprint, patches: f32) -> vec4f {
   let i = floor(patches);
   let t = smoothstep(PATCH_LOW, PATCH_HIGH, patches - i);
   let lod = max(0.0, log2(f.metres * 16.0));
-  if (t <= 0.0) { return vec4f(macroSurface(uv, f, i), macroHeight(uv, i, lod)); }
-  if (t >= 1.0) { return vec4f(macroSurface(uv, f, i + 1.0), macroHeight(uv, i + 1.0, lod)); }
-  let ha = macroHeight(uv, i, lod); let hb = macroHeight(uv, i + 1.0, lod);
-  let w = meet(t, ha, hb, 3.3);
-  return vec4f(mix(macroSurface(uv, f, i), macroSurface(uv, f, i + 1.0), w), mix(ha, hb, w));
+  var m = vec4f(0.0);
+  for (var k = 0; k < 2; k++) {
+    if (unused(k, t)) { continue; }
+    let next = vec4f(macroSurface(uv, f, i + f32(k)), macroHeight(uv, i + f32(k), lod));
+    if (k == 0 || t >= 1.0) { m = next; } else { m = mix(m, next, meet(t, m.w, next.w, 3.3)); }
+  }
+  return m;
 }
 
 fn planeMix(wx: f32, hx: f32, hz: f32) -> f32 { return smoothstep(0.25, 0.75, wx + (hx - hz) * 0.25); }
@@ -188,35 +201,41 @@ fn planeMix(wx: f32, hx: f32, hz: f32) -> f32 { return smoothstep(0.25, 0.75, wx
 fn scanHeight(uv: vec2f, metres: f32, layer: u32, patches: f32) -> f32 {
   let i = floor(patches);
   let t = smoothstep(PATCH_LOW, PATCH_HIGH, patches - i);
-  var h = vec2f(0.0);
+  var h = 0.0;
   for (var k = 0; k < 2; k++) {
-    if (select(t >= 1.0, t <= 0.0, k == 1)) { continue; }
+    if (unused(k, t)) { continue; }
     let c = pickPart(layer, i + f32(k), 2.0, 1.0);
-    h[k] = (textureSampleLevel(detailTex, sLinearRepeat, wallUv(uv, c), layer, log2(metres * 2048.0 / c.size)).a - materials.shape[layer].z) * c.relief;
+    let next = (textureSampleLevel(detailTex, sLinearRepeat, wallUv(uv, c), layer, log2(metres * 2048.0 / c.size)).a - materials.shape[layer].z) * c.relief;
+    if (k == 0 || t >= 1.0) { h = next; } else { h = mix(h, next, meet(t, h, next, materials.shape[layer].y)); }
   }
-  if (t <= 0.0) { return h.x; }
-  if (t >= 1.0) { return h.y; }
-  return mix(h.x, h.y, meet(t, h.x, h.y, materials.shape[layer].y));
+  return h;
 }
 fn wallHeight(uv: vec2f, metres: f32, r: RockPlace) -> f32 {
   let i = floor(r.patches.x);
   let t = smoothstep(PATCH_LOW, PATCH_HIGH, r.patches.x - i);
+  let kinds = rockKinds(r);
   var m = 0.0;
-  if (t < 1.0) { m = macroHeight(uv, i, 0.0); }
-  if (t > 0.0) { let b = macroHeight(uv, i + 1.0, 0.0); m = select(mix(m, b, meet(t, m, b, 3.3)), b, t >= 1.0); }
-  let k = rockKinds(r);
   var s = 0.0;
-  if (k.t < 1.0) { s = scanHeight(uv, metres, k.a, r.patches.y); }
-  if (k.t > 0.0) { let b = scanHeight(uv, metres, k.b, r.patches.y); s = select(mix(s, b, meet(k.t, s, b, 0.4)), b, k.t >= 1.0); }
+  for (var k = 0; k < 2; k++) {
+    if (!unused(k, t)) {
+      let next = macroHeight(uv, i + f32(k), 0.0);
+      if (k == 0 || t >= 1.0) { m = next; } else { m = mix(m, next, meet(t, m, next, 3.3)); }
+    }
+    if (!unused(k, kinds.t)) {
+      let next = scanHeight(uv, metres, select(kinds.a, kinds.b, k == 1), r.patches.y);
+      if (k == 0 || kinds.t >= 1.0) { s = next; } else { s = mix(s, next, meet(kinds.t, s, next, 0.4)); }
+    }
+  }
   return m * r.macro_ + s;
 }
 /** Displacement of the wall in metres, outwards. */
 fn rockDepth(p: vec3f, r: RockPlace, metres: f32) -> f32 {
-  var h = vec2f(0.0);
-  if (r.wx > 0.0) { h.x = wallHeight(vec2f(p.z, r.strata), metres, r); }
-  if (r.wx < 1.0) { h.y = wallHeight(vec2f(p.x, r.strata), metres, r); }
-  let w = select(planeMix(r.wx, h.x, h.y), r.wx, r.wx <= 0.0 || r.wx >= 1.0);
-  return clamp(mix(h.y, h.x, w) + ROCK_FORWARD, ROCK_DEEPEST, ROCK_HIGHEST);
+  var h = vec2f(0.0);   // seen along z, along x
+  for (var k = 0; k < 2; k++) {
+    if (!unused(k, r.wx)) { h[k] = wallHeight(vec2f(select(p.x, p.z, k == 1), r.strata), metres, r); }
+  }
+  let w = select(planeMix(r.wx, h.y, h.x), r.wx, r.wx <= 0.0 || r.wx >= 1.0);
+  return clamp(mix(h.x, h.y, w) + ROCK_FORWARD, ROCK_DEEPEST, ROCK_HIGHEST);
 }
 
 /** The relief and the scans on one projection plane. */
@@ -245,16 +264,19 @@ struct Rock {
 
 /** Rock at an absolute position. dx and dy are the screen derivatives of p; `metres` the size of a pixel or voxel. */
 fn rockAt(p: vec3f, r: RockPlace, dx: vec3f, dy: vec3f, metres: f32) -> Rock {
-  if (r.wx <= 0.0) {
-    let w = wallScales(vec2f(p.x, r.strata), Footprint(dx.xy, dy.xy, metres), r);
-    return Rock(vec3f(w.slope, 0.0), w.detail, w.rough, w.occlusion);
+  var w: Wall;
+  var gradient = vec3f(0.0);
+  for (var k = 0; k < 2; k++) {
+    if (unused(k, r.wx)) { continue; }
+    let x = k == 1;   // seen along x, else along z
+    let next = wallScales(vec2f(select(p.x, p.z, x), r.strata), Footprint(vec2f(select(dx.x, dx.z, x), dx.y), vec2f(select(dy.x, dy.z, x), dy.y), metres), r);
+    let g = select(vec3f(next.slope, 0.0), vec3f(0.0, next.slope.yx), x);
+    if (k == 0 || r.wx >= 1.0) { w = next; gradient = g; continue; }
+    let t = planeMix(r.wx, next.height, w.height);
+    w = mixWall(w, next, t);
+    gradient = mix(gradient, g, t);
   }
-  let u = wallScales(vec2f(p.z, r.strata), Footprint(dx.zy, dy.zy, metres), r);
-  if (r.wx >= 1.0) { return Rock(vec3f(0.0, u.slope.yx), u.detail, u.rough, u.occlusion); }
-  let v = wallScales(vec2f(p.x, r.strata), Footprint(dx.xy, dy.xy, metres), r);
-  let t = planeMix(r.wx, u.height, v.height);
-  let w = mixWall(v, u, t);
-  return Rock(mix(vec3f(v.slope, 0.0), vec3f(0.0, u.slope.yx), t), w.detail, w.rough, w.occlusion);
+  return Rock(gradient, w.detail, w.rough, w.occlusion);
 }
 
 #if MESH
@@ -269,17 +291,15 @@ fn rockSkin(p: vec3f, n: vec3f, r: RockPlace, dx: vec3f, dy: vec3f, metres: f32)
   w /= w.x + w.y + w.z;
   let layer = select(select(LIMESTONE_A, LIMESTONE_B, r.massive > 0.5), GNEISS, r.alpine > 0.5);
   var out = Rock(vec3f(0.0), vec3f(0.0), 0.0, 0.0);
-  if (w.x > 0.01) {
-    let t = wallPatches(vec2f(p.z, p.y), Footprint(dx.zy, dy.zy, metres), layer, patches, 3.0, SKIN);
-    out = Rock(vec3f(0.0, t.slope.yx) * w.x, t.detail * w.x, t.rough * w.x, t.occlusion * w.x);
-  }
-  if (w.z > 0.01) {
-    let t = wallPatches(vec2f(p.x, p.y), Footprint(dx.xy, dy.xy, metres), layer, patches, 4.0, SKIN);
-    out = Rock(out.gradient + vec3f(t.slope, 0.0) * w.z, out.detail + t.detail * w.z, out.rough + t.rough * w.z, out.occlusion + t.occlusion * w.z);
-  }
-  if (w.y > 0.01) {
-    let t = wallPatches(vec2f(p.x, p.z), Footprint(dx.xz, dy.xz, metres), layer, patches, 5.0, SKIN);
-    out = Rock(out.gradient + vec3f(t.slope.x, 0.0, t.slope.y) * w.y, out.detail + t.detail * w.y, out.rough + t.rough * w.y, out.occlusion + t.occlusion * w.y);
+  for (var k = 0; k < 3; k++) {
+    let share = w[k];
+    if (share <= 0.01) { continue; }
+    // The plane that is seen along axis k: right and up in the image.
+    let u = select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), k == 0);
+    let v = select(vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0), k == 1);
+    let f = Footprint(vec2f(dot(dx, u), dot(dx, v)), vec2f(dot(dy, u), dot(dy, v)), metres);
+    let t = wallPatches(vec2f(dot(p, u), dot(p, v)), f, layer, patches, array<f32, 3>(3.0, 5.0, 4.0)[k], SKIN);
+    out = Rock(out.gradient + (u * t.slope.x + v * t.slope.y) * share, out.detail + t.detail * share, out.rough + t.rough * share, out.occlusion + t.occlusion * share);
   }
   return out;
 }

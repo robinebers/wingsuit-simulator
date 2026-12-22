@@ -2,6 +2,7 @@
 import { decodeHeights, gunzip } from './decode';
 import { AssetError, fetchBytes, free } from './fetch';
 import { parseGLB, transferables } from './glb';
+import { unpack } from './packed';
 import type { Job, Reply } from './pool';
 
 /**
@@ -44,6 +45,11 @@ async function run(job: Job, onBytes: (n: number, total: number) => void, signal
       for (let y = 0; y < height; y += rows) strips.push(await createImageBitmap(image, 0, y, width, Math.min(rows, height - y), AS_STORED));
       image.close();
       return { result: { width, height, strips }, transfer: strips };
+    }
+    case 'packed': {
+      const b = await gunzip(data);
+      if (b.buffer !== data) free(data);
+      return unpack(job.shape, b, job.base);
     }
     case 'glb': {
       const g = parseGLB(data);

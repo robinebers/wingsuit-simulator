@@ -1,4 +1,5 @@
 import { HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
+import { growerPipelines, growTexture, type Grower } from '../../engine/grown';
 import { lerp, smoothstep, v3 } from '../../engine/math';
 import { exposureTime } from '../post/inputs';
 
@@ -25,8 +26,7 @@ export class Fall {
   private atlas!: GPUTexture;
   private move!: GPUComputePipeline;
   private draw!: GPURenderPipeline;
-  private grow!: GPUComputePipeline;
-  private shrink!: GPUComputePipeline;
+  private flakes!: Grower;
   private moveLayout!: GPUBindGroupLayout;
   private moveGroup!: GPUBindGroup;
   private drawLayout!: GPUBindGroupLayout;
@@ -67,13 +67,11 @@ export class Fall {
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       ],
     });
     const module = eng.shader('render/weather/fall_draw.wgsl', defines);
-    const atlas = eng.shader('render/weather/fall_atlas.wgsl');
-    const make = (entryPoint: string) => d.createComputePipelineAsync({ label: `snowflakes ${entryPoint}`, layout: 'auto', compute: { module: atlas, entryPoint } });
-    [this.move, this.draw, this.grow, this.shrink] = await Promise.all([
+    [this.move, this.draw, this.flakes] = await Promise.all([
       d.createComputePipelineAsync({
         label: 'fall move', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.moveLayout),
         compute: { module: eng.shader('render/weather/fall_move.wgsl', defines) },
@@ -87,7 +85,7 @@ export class Fall {
         },
         primitive: { topology: 'triangle-strip' }, depthStencil: TRANSPARENT_DEPTH,
       }),
-      make('grow'), make('shrink'),
+      growerPipelines(eng, 'render/weather/fall_atlas.wgsl'),
     ]);
   }
 
@@ -167,22 +165,6 @@ export class Fall {
   }
 
   growAtlas(eng: Engine): void {
-    const { grow, shrink } = this;
-    const d = eng.device;
-    const levels = 5;
-    this.atlas = eng.texture('snowflakes', [512, 256], 'rgba8unorm', 0, { mipLevelCount: levels });
-    const view = (level: number) => this.atlas.createView({ baseMipLevel: level, mipLevelCount: 1 });
-    const e = d.createCommandEncoder({ label: 'snowflakes' });
-    const p = e.beginComputePass();
-    p.setPipeline(grow);
-    p.setBindGroup(0, d.createBindGroup({ layout: grow.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(0) }] }));
-    p.dispatchWorkgroups(64, 32);
-    p.setPipeline(shrink);
-    for (let l = 1; l < levels; l++) {
-      p.setBindGroup(0, d.createBindGroup({ layout: shrink.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(l) }, { binding: 1, resource: view(l - 1) }] }));
-      p.dispatchWorkgroups(64 >> l, 32 >> l);
-    }
-    p.end();
-    d.queue.submit([e.finish()]);
+    this.atlas = growTexture(eng, 'snowflakes', [512, 256], 5, [8, 8, 1], this.flakes);
   }
 }

@@ -61,7 +61,7 @@ export async function render(name: string, { stems = true, keep = stems, seed = 
   const frames = Math.ceil((seconds * RATE) / FRAME);
   const ctx = new OfflineAudioContext(stems ? 2 + 2 * STEMS.length : 2, frames * FRAME, RATE);
   const audio = createAudio({ context: ctx, music: false });
-  const world = await (await fetch('/world/hydro.json')).json().catch(() => ({}));
+  const world = await (await fetch('/world/falls.json')).json().catch(() => ({}));
   audio.setListenerWorld({ falls: world.falls });
   await audio.init();
   const graph = audio.graph;

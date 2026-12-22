@@ -5,7 +5,7 @@
 | File | Does |
 |---|---|
 | `index.ts` | culling per 256 m cell, merged draws, G-buffer and shadow hooks |
-| `data.ts` | loads `buildings.json`, `buildings.bin.gz`, `buildings_roofs.avif` |
+| `data.ts` | loads `buildings.bin.gz`, `buildings_detail.bin.gz`, `buildings_roofs.avif` |
 | `houses.wgsl` | mesh vertex and fragment stage, picks wall, roof, soffit or deck |
 | `facade.wgsl` | walls: 16 finishes, window grid, casements with reveal, shutters, doors, gates, church clock, lamps at dusk and in storms |
 | `roof.wgsl` | tiles, slate, metal, shingles over the real roof photo; decks, soffits, fascias |

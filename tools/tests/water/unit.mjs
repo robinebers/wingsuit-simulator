@@ -1,5 +1,6 @@
-// Fast checks without a GPU: the triangulation of all lakes and the tables of all falls. Exit code 1 on failure.
-//   node tools/tests/water/unit.mjs
+// Fast checks without a GPU: the tables of all falls and streams, and with the plain files also the triangulation of all
+// lakes. Exit code 1 on failure.
+//   node tools/tests/water/unit.mjs [folder with the plain files, laid out like public/]
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -12,11 +13,12 @@ globalThis.GPUShaderStage = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 }; globalThis.G
 const file = (f) => fs.readFileSync(path.join(P, 'public', f));
 globalThis.fetch = async (u) => new Response(file(String(u)), { headers: { 'content-type': 'application/octet-stream' } });
 try {
-  const { triangulate } = await vite.ssrLoadModule('/src/render/water/lakes.ts');
-  const { loadHydro, FALL_ROWS, FALL_VECS } = await vite.ssrLoadModule('/src/render/water/hydro.ts');
-  const h = await loadHydro();
+  const { triangulate } = await vite.ssrLoadModule('/tools/pack/hydro.ts');
+  const { readHydro, FALL_ROWS, FALL_VECS } = await vite.ssrLoadModule('/src/render/water/hydro.ts'), { unpack } = await vite.ssrLoadModule('/src/engine/assets/packed/index.ts');
+  const packed = zlib.gunzipSync(file('world/hydro.bin.gz')), h = readHydro(unpack('records', new Uint8Array(packed), undefined).result);
+  const plain = process.argv[2], lakes = plain ? JSON.parse(fs.readFileSync(path.join(plain, 'world/hydro.json'), 'utf8')).lakes : [];
   const shoelace = (r) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
-  for (const l of h.lakes) {
+  for (const l of lakes) {
     const t = triangulate(l.rings[0].map((p) => [...p]));
     let a = 0;
     for (let i = 0; i < t.length; i += 3) a += shoelace([t[i], t[i + 1], t[i + 2]]);
@@ -53,9 +55,9 @@ try {
     }
   }
   check(folds === 0, `${folds} places where a stream wider than 2 m jumps back on itself`);
-  const size = fs.readFileSync(path.join(P, 'src/render/water/data/ridges.bin')).length;
-  check(size === 4096 * 32, `ridges.bin has ${size} bytes`);
+  const size = zlib.gunzipSync(fs.readFileSync(path.join(P, 'src/render/water/data/ridges.bin.gz'))).length;
+  check(size === 4096 * 32, `ridges.bin.gz has ${size} bytes`);
   check(zlib.gunzipSync(fs.readFileSync(path.join(P, 'src/render/water/data/comets.bin.gz'))).length === 4194240, 'comets.bin.gz has the wrong size');
-  console.log(`${h.falls.length} falls, ${ends} stream chunks with ${fine} fine or ${coarse} coarse pieces, ${h.lakes.length} lakes: ${bad ? bad + ' problems' : 'ok'}`);
+  console.log(`${h.falls.length} falls, ${ends} stream chunks with ${fine} fine or ${coarse} coarse pieces, ${plain ? `${lakes.length} lakes` : 'lakes not checked'}: ${bad ? bad + ' problems' : 'ok'}`);
 } finally { await vite.close(); }
 process.exit(bad ? 1 : 0);

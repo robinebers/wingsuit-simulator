@@ -1,7 +1,7 @@
 # Water, spray, spindrift and small things in the air
 
 Owner: water. Code in `src/render/water/`, tests and offline tools in `tools/tests/water/`.
-Input: `public/world/hydro.json` + `hydro.bin.gz` (see `vectors.md`). Nothing is simulated from frame to frame: every particle and
+Input: `public/world/hydro.bin.gz` (see `vectors.md`). Nothing is simulated from frame to frame: every particle and
 every pattern is a function of its number and the water clock. So there is no warm-up, a camera cut costs nothing, slow motion and
 pause just work, and two runs give the same picture.
 
@@ -10,7 +10,7 @@ pause just work, and two runs give the same picture.
 | File | What it does |
 |---|---|
 | `index.ts` | module, water clock, uniform (`WaterU`), `?waterOff=` switches |
-| `hydro.ts` | loads the hydro data, builds the fall table and the stream pieces |
+| `hydro.ts` | reads the fall table, the stream pieces and the lakes, which `tools/pack/hydro.ts` builds |
 | `falls.ts` | culling, sorting, buffers and pipelines of the falls |
 | `fall_table.wgsl` | compute, per visible fall: where the water is at 128 heights right now, blown by the shared wind, and its light |
 | `fall_body.wgsl` | the body: a tube around the water, ray-marched |
@@ -22,7 +22,7 @@ pause just work, and two runs give the same picture.
 | `river_near.wgsl` | real wave geometry for the river within 75 m |
 | `lakes.ts`, `lake.wgsl` | the 52 small lakes and reservoirs of L1. Thun and Brienz belong to terrain |
 | `air.ts`, `air.wgsl` | snow plumes on ridges, blown grains, ice crystals, dust and pollen, insects, cloud droplets, spray at the camera |
-| `volume_noise.wgsl` | tiling 3D noise (96 x 96 x 256), made on the GPU at start |
+| `volume_noise.wgsl` | tiling 3D noise (96 x 96 x 256), made on the GPU at start (`src/engine/grown.ts`) |
 
 ## How a fall works
 
@@ -46,7 +46,7 @@ pause just work, and two runs give the same picture.
 
 Boxes along the centre line find the ground behind each pixel and change its material, so water always lies on the terrain. Standing
 waves are fixed in space with the length 2 pi v^2 / g, foam and ripples travel through them. Their phases are integrals along the
-stream (`waveLength`, `foamSize` in `hydro.ts` must match `river.wgsl`). White water grows with slope and, on the big rivers, stands
+stream (`waveLength`, `foamSize` in `tools/pack/hydro.ts` must match `river.wgsl`). White water grows with slope and, on the big rivers, stands
 where the aerial photo shows it. The river writes its own motion vectors.
 
 ## What others can use or should know
@@ -64,7 +64,7 @@ where the aerial photo shows it. The river writes its own motion vectors.
 |---|---|---|
 | `comets.bin.gz` | r8, 48 layers of 128 x 512 with 8 mips, mip by mip; value = sqrt(optical depth / 12) for 10 kg | `comet_sim.py` (once per seed), `comet_atlas.py` |
 | `phase.bin` | f32 rgb, 1801 scattering angles x 2 drop sizes (spray, fine mist), per steradian | `phase_mie.py`, `comet_atlas.py` |
-| `ridges.bin` | 4096 x 8 f32: x, y, z, sharpness, direction x, z, exposure, length; strongest first | `ridges.py` from the 2 m terrain |
+| `ridges.bin.gz` | 4096 x 8 f32: x, y, z, sharpness, direction x, z, exposure, length; strongest first | `ridges.py` from the 2 m terrain |
 
 ## Tests
 

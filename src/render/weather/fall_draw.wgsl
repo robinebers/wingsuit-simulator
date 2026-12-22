@@ -4,7 +4,7 @@
 
 @group(2) @binding(0) var<storage, read> drawn: array<Drawn>;
 @group(2) @binding(1) var atlas: texture_2d<f32>;
-@group(2) @binding(2) var gDepth: texture_depth_2d;
+@group(2) @binding(2) var gDepth: texture_2d<f32>;
 
 struct V {
   @builtin(position) pos: vec4f,
@@ -71,7 +71,7 @@ fn below(x: f32) -> f32 { return smoothstep(-2.1, 2.1, x); }
     cover = sum / f32(steps) * min(1.0, 1.6 * in.shape.z / (0.7854 * r2 * r2 + len * r2 * 0.55));
   }
   // Soft where it meets the ground.
-  let scene = linearDepth(textureLoad(gDepth, vec2i(in.pos.xy), 0));
+  let scene = linearDepth(textureLoad(gDepth, vec2i(in.pos.xy), 0).x);
   let a = min(cover, 0.94) * saturate1((scene - in.shape.w) * 3.0);
   return vec4f(in.light_ * a, a);
 }

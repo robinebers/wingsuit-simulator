@@ -1,4 +1,4 @@
-// Deferred lighting: turns the G-buffer into radiance (kcd/m2).
+// Deferred lighting: turns the G-buffer into radiance (kcd/m2). Alpha is free for the sky, see composite.wgsl.
 #include "shaders/light.wgsl"
 #include "shaders/weather.wgsl"
 #include "render/lighting/shading.wgsl"
@@ -25,7 +25,7 @@ fn viewZ(c: vec2i) -> f32 {
  * pixels have collected few frames yet and borrow from a wider ring.
  */
 fn ambientOcclusion(uv: vec2f, z: f32) -> f32 {
-  let size = vec2f(textureDimensions(aoTex));
+  let size = ceil(frame.renderSize * 0.5);
   let st = uv * size - 0.5;
   let b = floor(st);
   let f = st - b;
@@ -156,10 +156,14 @@ fn rayTo(px: vec2f) -> vec3f {
   let n = s.normal;
   let rough = clamp(s.roughness, 0.03, 1.0);
 
-  // Face normal from the depth buffer, along the smoother side in each direction.
-  var ng = n;
   let leafy = s.shade == SHADE_FOLIAGE || s.shade == SHADE_CANOPY;
-  if (!leafy) {
+  let through = select(0.0, s.translucency, s.shade == SHADE_FOLIAGE || s.shade == SHADE_CLOTH);
+  let nlRaw = dot(n, l);
+  let sunny = nlRaw > 0.0 || through > 0.0 || s.shade == SHADE_CANOPY;
+
+  // Face normal from the depth buffer, along the smoother side in each direction. Only sunlight and the debug views need it.
+  var ng = n;
+  if (!leafy && (sunny || @{DEBUG})) {
     let c = vec2i(px);
     let zl = viewZ(c - vec2i(1, 0)); let zr = viewZ(c + vec2i(1, 0));
     let zu = viewZ(c - vec2i(0, 1)); let zd = viewZ(c + vec2i(0, 1));
@@ -171,18 +175,15 @@ fn rayTo(px: vec2f) -> vec3f {
     ng = normalize(select(-cr, cr, dot(cr, v) > 0.0) + n * 1e-20);
   }
 
-  let nlRaw = dot(n, l);
   let nl = max(nlRaw, 0.0);
   let nv = max(dot(n, v), 1e-3);
   let h = normalize(v + l);
   let nh = max(dot(n, h), 0.0);
-  let vh = max(dot(v, h), 0.0);
   let lv = dot(l, v);
-  let through = select(0.0, s.translucency, s.shade == SHADE_FOLIAGE || s.shade == SHADE_CLOTH);
 
   // Sun visibility. Light that comes through a leaf or a fabric is tested on its far side.
   var sun = vec3f(0.0);
-  if (nlRaw > 0.0 || through > 0.0 || s.shade == SHADE_CANOPY) {
+  if (sunny) {
     var nb = ng;
     if (leafy) { nb = l * 3.0; } else if (nlRaw < 0.0) { nb = -ng; }
     // Bumps on a face that is turned away from the sun do not catch its light.
@@ -207,25 +208,41 @@ fn rayTo(px: vec2f) -> vec3f {
     flash.klux *= flashClear(abs_, rnd.x);
   }
 
-  let r = reflect(-v, n);
   let so = specularOcclusion(nv, ao, rough);
+  let creased = bouncedAo(ao, s.albedo);
+  var under = vec3f(0.0);
+  if (through > 0.0) { under = ltAmbient(around, -n); }
+
+  // Every model says what it needs of the expensive terms. They follow once, behind the switch: a copy in every case would make
+  // the shader several times as long.
   var c = vec3f(0.0);
+  var base = s.albedo;            // diffuseEon(): albedo, roughness and factor
+  var matt = rough;
+  var eon = vec3f(0.0);
+  var f0 = vec3f(0.04);           // specularGGX(): reflectance, roughness, factor and limit
+  var gloss = rough;
+  var shine = 1.0;
+  var peak = 1e9;
+  var flashShine = 0.0;           // the same for lightning
+  var flashGloss = 0.1;
+  var mirror = vec3f(0.0);        // factor for environment()
   switch (s.shade) {
     case SHADE_SNOW: {
       // Thin snow answers like any rough ground, so that the edge of a snow patch is never a line. With growing strength grains
       // scatter light deep into the pack: a little brighter and bluer under a low sun, and a forward lobe when looking
       // towards the sun at a flat angle.
       let deep = smoothstep(0.15, 0.9, s.translucency);
-      let f0 = vec3f(mix(0.04, 0.02, deep));
+      f0 = vec3f(mix(0.04, 0.02, deep));
+      gloss = max(rough, 0.35);
       let low = deep * (1.0 - nl) * (1.0 - nl);
       let lobe = 1.0 + 0.12 * low + 1.1 * deep * pow(max(-lv, 0.0), 3.0) * pow(1.0 - nv, 2.0) * (1.0 - nl);
-      c = sun * diffuseEon(s.albedo, mix(rough, 0.3, deep), nl, nv, lv) * mix(vec3f(1.0), vec3f(0.88, 0.95, 1.0), low) * (nl * lobe);
-      c += sun * specularGGX(n, v, l, max(rough, 0.35), f0);
+      matt = mix(rough, 0.3, deep);
+      eon = mix(vec3f(1.0), vec3f(0.88, 0.95, 1.0), low) * (nl * lobe);
       if (dist < 90.0 && s.custom > 0.0) {
         let k = snowSparkle(abs_, h, n, dist * frame.pixelAngle) * s.custom * smoothstep(90.0, 40.0, dist);
         c += sun * (k * 1.6 * smoothstep(0.0, 0.1, nlRaw));
       }
-      c += s.albedo * ambient * bouncedAo(ao, s.albedo) / PI + ambient * envBrdf(f0, rough, nv) * (so / PI);
+      c += s.albedo * ambient * creased / PI + ambient * envBrdf(f0, rough, nv) * (so / PI);
       c += s.albedo * flash.klux * (max(dot(n, flash.dir), 0.0) / PI);
     }
     case SHADE_FOLIAGE: {
@@ -235,15 +252,17 @@ fn rayTo(px: vec2f) -> vec3f {
       let back = clamp((0.4 - nlRaw) / 1.4, 0.0, 1.0);
       let glow = 0.35 + 2.6 * pow(max(-lv, 0.0), 5.0);
       c = sun * (s.albedo * front * front * (1.0 - 0.35 * through) + leaf * (through * back * glow)) / PI;
-      c += sun * specularGGX(n, v, l, max(rough, 0.4), vec3f(0.035)) * 0.6;
-      let under = ltAmbient(around, -n);
-      c += (s.albedo * ambient + leaf * under * (0.5 * through)) * bouncedAo(ao, s.albedo) / PI;
+      f0 = vec3f(0.035);
+      gloss = max(rough, 0.4);
+      shine = 0.6;
+      c += (s.albedo * ambient + leaf * under * (0.5 * through)) * creased / PI;
       c += s.albedo * flash.klux * (max(dot(n, flash.dir) + 0.3, 0.0) / 1.3 / PI);
     }
     case SHADE_CANOPY: {
       // The trees have solved leaf scattering and self-shadowing inside the crown, `custom` is what is left of the sun.
       c = sun * s.albedo * (s.custom / PI);
-      c += s.albedo * ambient * bouncedAo(ao, s.albedo) / PI;
+      shine = 0.0;
+      c += s.albedo * ambient * creased / PI;
       c += s.albedo * flash.klux * ((0.3 + 0.2 * dot(n, flash.dir)) / PI);
     }
     case SHADE_CLOTH: {
@@ -253,40 +272,39 @@ fn rayTo(px: vec2f) -> vec3f {
       c = sun * (s.albedo * front * (1.0 - 0.5 * through) + hue * (through * back)) / PI;
       let fuzz = s.custom * 0.35;
       c += sun * (fuzz * sheenLobe(nh, nl, nv, max(rough, 0.3)) * nl);
-      c += sun * specularGGX(n, v, l, max(rough, 0.2), vec3f(0.04));
-      c += (s.albedo * ambient * (1.0 - 0.4 * through) + hue * ltAmbient(around, -n) * (0.6 * through)) * bouncedAo(ao, s.albedo) / PI;
+      gloss = max(rough, 0.2);
+      c += (s.albedo * ambient * (1.0 - 0.4 * through) + hue * under * (0.6 * through)) * creased / PI;
       c += ambient * (fuzz * 0.5 * pow(1.0 - nv, 3.0) * ao / PI);
-      c += environment(abs_, r, rough) * envBrdf(vec3f(0.04), rough, nv) * so;
+      mirror = envBrdf(f0, rough, nv) * so;
       c += s.albedo * flash.klux * (max(dot(n, flash.dir), 0.0) / PI);
     }
     case SHADE_WATER: {
       let f = 0.02 + 0.98 * pow(1.0 - nv, 5.0) * (1.0 - 0.6 * rough);
-      var up = r;
-      up.y = max(up.y, 0.01);
-      up = normalize(up);
-      var mirror = environment(abs_, up, rough);
-      let hit = screenReflection(relC, up, z, rnd.x);
-      mirror = mix(mirror, hit.rgb, hit.a * (1.0 - smoothstep(0.15, 0.4, rough)));
-      let body = s.albedo * (sun * nl + ambient * ao) / PI;
-      c = body * (1.0 - f) + mirror * f;
-      c += sun * min(specularGGX(n, v, l, max(rough, 0.05), vec3f(0.02)), vec3f(40.0));
-      c += flash.klux * specularGGX(n, v, flash.dir, max(rough, 0.1), vec3f(0.02));
+      c = s.albedo * (sun * nl + ambient * ao) / PI * (1.0 - f);
+      mirror = vec3f(f);
+      f0 = vec3f(0.02);
+      gloss = max(rough, 0.05);
+      peak = 40.0;
+      flashShine = 1.0;
     }
     case SHADE_ICE: {
       // Clear blue depth under a wet, uneven surface.
       let deep = s.translucency;
-      let blue = pow(max(s.albedo, vec3f(0.01)), vec3f(1.0) + deep * vec3f(0.7, 0.2, 0.0));
+      base = pow(max(s.albedo, vec3f(0.01)), vec3f(1.0) + deep * vec3f(0.7, 0.2, 0.0));
       let low = deep * (1.0 - nl) * (1.0 - nl);
-      c = sun * diffuseEon(blue, mix(rough, 0.2, deep), nl, nv, lv) * (nl * (1.0 + 0.15 * low));
-      c += blue * ambient * bouncedAo(ao, s.albedo) / PI;
-      c += sun * specularGGX(n, v, l, max(rough, 0.08), vec3f(0.02));
-      c += environment(abs_, r, rough) * envBrdf(vec3f(0.02), rough, nv) * so;
-      c += blue * flash.klux * (max(dot(n, flash.dir), 0.0) / PI);
+      matt = mix(rough, 0.2, deep);
+      eon = vec3f(nl * (1.0 + 0.15 * low));
+      c = base * ambient * creased / PI;
+      f0 = vec3f(0.02);
+      gloss = max(rough, 0.08);
+      mirror = envBrdf(f0, rough, nv) * so;
+      c += base * flash.klux * (max(dot(n, flash.dir), 0.0) / PI);
     }
     case SHADE_METAL: {
-      c = sun * specularGGX(n, v, l, max(rough, 0.06), s.albedo);
-      c += environment(abs_, r, rough) * envBrdf(s.albedo, rough, nv) * so;
-      c += flash.klux * specularGGX(n, v, flash.dir, max(rough, 0.1), s.albedo);
+      f0 = s.albedo;
+      gloss = max(rough, 0.06);
+      mirror = envBrdf(f0, rough, nv) * so;
+      flashShine = 1.0;
     }
     case SHADE_GLASS: {
       // A pane or a visor: both faces reflect, and albedo is what lies behind it (a curtain, a dark room, a face).
@@ -294,26 +312,47 @@ fn rayTo(px: vec2f) -> vec3f {
       let f = 2.0 * one / (1.0 + one);
       c = s.albedo * (sun * nl + ambient * ao) * (0.85 * (1.0 - f) / PI);
       // Occlusion around a recessed window means the frame is mirrored instead of the sky, not that the pane goes black.
-      c += environment(abs_, r, rough) * (f * mix(1.0, so, 0.35));
-      c += sun * min(specularGGX(n, v, l, max(rough, 0.04), vec3f(0.08)), vec3f(60.0));
-      c += flash.klux * specularGGX(n, v, flash.dir, max(rough, 0.08), vec3f(0.08));
+      mirror = vec3f(f * mix(1.0, so, 0.35));
+      f0 = vec3f(0.08);
+      gloss = max(rough, 0.04);
+      peak = 60.0;
+      flashShine = 1.0;
+      flashGloss = 0.08;
     }
     default: {
-      let f0 = vec3f(0.08 * s.custom);
-      c = sun * diffuseEon(s.albedo, rough, nl, nv, lv) * nl;
-      c += sun * specularGGX(n, v, l, max(rough, 0.05), f0);
-      c += s.albedo * ambient * bouncedAo(ao, s.albedo) / PI;
-      var env = ambient / PI;
-      if (rough < 0.55) { env = mix(environment(abs_, r, rough), env, smoothstep(0.35, 0.55, rough)); }
-      c += env * envBrdf(f0, rough, nv) * so;
-      c += flash.klux * (s.albedo / PI * max(dot(n, flash.dir), 0.0) + specularGGX(n, v, flash.dir, max(rough, 0.15), f0));
+      f0 = vec3f(0.08 * s.custom);
+      eon = vec3f(nl);
+      gloss = max(rough, 0.05);
+      c = s.albedo * ambient * creased / PI;
+      let dull = smoothstep(0.35, 0.55, rough);
+      let k = envBrdf(f0, rough, nv) * so;
+      c += ambient * k * (dull / PI);
+      mirror = k * (1.0 - dull);
+      c += s.albedo * flash.klux * (max(dot(n, flash.dir), 0.0) / PI);
+      flashShine = 1.0;
+      flashGloss = 0.15;
       if (s.shade == SHADE_EMISSIVE) { c += s.albedo * (s.custom * 8.0); }
     }
+  }
+  if (nl > 0.0 && any(sun > vec3f(0.0))) {
+    c += sun * (diffuseEon(base, matt, nl, nv, lv) * eon + min(specularGGX(n, v, l, gloss, f0) * shine, vec3f(peak)));
+  }
+  if (frame.weather.lightning > 0.001 && flashShine > 0.0) { c += flash.klux * specularGGX(n, v, flash.dir, max(rough, flashGloss), f0); }
+  if (any(mirror > vec3f(0.0))) {
+    let water = s.shade == SHADE_WATER;
+    var r = reflect(-v, n);
+    if (water) { r = normalize(vec3f(r.x, max(r.y, 0.01), r.z)); }
+    var seen = environment(abs_, r, rough);
+    if (water && rough < 0.4) {
+      let hit = screenReflection(relC, r, z, rnd.x);
+      seen = mix(seen, hit.rgb, hit.a * (1.0 - smoothstep(0.15, 0.4, rough)));
+    }
+    c += seen * mirror;
   }
 #if DEBUG
   c = debugView(px, c, s, n, ng, sun, ambient, ao, rel, z, around, rnd);
 #endif
-  textureStore(hdrOut, px, vec4f(clamp(c, vec3f(0.0), vec3f(60000.0)), 1.0));
+  textureStore(hdrOut, px, vec4f(clamp(c, vec3f(0.0), vec3f(60000.0)), 0.0));
 }
 
 #if DEBUG

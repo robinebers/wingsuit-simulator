@@ -6,6 +6,9 @@ fn skyClearSun(abs_: vec3f) -> vec3f {
   return clearSun(transmittanceLut, sLinearClamp, abs_.y * 0.001, frame.sunDir.y);
 }
 
+/** The same at the camera, from the probe: one value for the whole frame. */
+fn sunAtCamera() -> vec3f { return vec3f(skySH[6].w, skySH[7].w, skySH[8].w); }
+
 /** 0..1 sunlight left after passing the clouds. */
 fn cloudShadow(abs_: vec3f) -> f32 { return exp(-SHADOW_THIN * cloudShadowDepth(cloudShadowTex, sLinearClamp, abs_)); }
 
@@ -37,14 +40,6 @@ fn airScreen(rel: vec3f) -> vec2f {
 /** Colour of sunlit rain in a view direction per unit of rain on the way: the two rainbows and the bright inside of the bow. */
 fn rainbow(dir: vec3f) -> vec3f { return BOW_LIFT * phaseMie(multiScatterLut, sLinearClamp, dot(dir, frame.sunDir), 1.0); }
 
-/** Reflection of sky, clouds and landscape as seen from the camera (kcd/m2). roughness is perceptual, 0 mirror .. 1 matt. */
-fn skyReflection(dir: vec3f, roughness: f32) -> vec3f {
-  let p = dir.xz / (abs(dir.x) + abs(dir.y) + abs(dir.z));
-  let s = select(vec2f(-1.0), vec2f(1.0), p >= vec2f(0.0));
-  let uv = select((1.0 - abs(p.yx)) * s, p, dir.y >= 0.0) * 0.5 + 0.5;
-  return textureSampleLevel(skySpecular, sLinearClamp, uv, clamp(roughness, 0.0, 1.0) * 6.0).rgb;
-}
-
 /** Adds air, haze, fog, rain and clouds between the camera and rel. */
 fn applyAtmosphere(color: vec3f, rel: vec3f) -> vec3f {
   let d = length(rel);
@@ -52,6 +47,7 @@ fn applyAtmosphere(color: vec3f, rel: vec3f) -> vec3f {
   let s = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, d, 0.0), 0.0);
   let t = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, d, 1.0), 0.0).rgb;
   let c = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, d, 2.0), 0.0);
-  let bow = s.a * rainbow(rel / max(d, 1e-3)) * skyClearSun(frame.camPos);
+  var bow = vec3f(0.0);
+  if (s.a > 0.0) { bow = s.a * rainbow(rel / max(d, 1e-3)) * sunAtCamera(); }
   return (color * t + s.rgb + bow) * c.a + c.rgb;
 }

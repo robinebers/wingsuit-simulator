@@ -22,6 +22,7 @@ Multiply `sunVisibility` with `sunLight(abs)` (sky module), which already contai
 invocation follows two neighbouring lines and carries the highest shadow edge along, so the cost is one step per texel. Stored per texel:
 the elevation below which the sun's upper edge (r) and lower edge (g) are hidden. Between the two lies the penumbra, which is therefore right
 for any distance to the ridge. L3 feeds L2 and L2 feeds L1 at their borders, and the curvature of the earth is included.
+The maps are rg16unorm and hold elevations from 0 to 5000 m; `shadowEdges()` filters them.
 
 - `terrainShadowL2`: 4096² at 16 m. `terrainShadowL1`: 4096 x 6144, all ridges at 4 m on top, and below at 8 m only the ridges beyond the reach
   of the cascades. Inside the cascades that second tile is used, because the visible rock may lie up to 3 m behind the raster and would
@@ -46,7 +47,8 @@ light, so one small map (about 4 mm per texel) holds both. A pixel takes the fir
 visible sky directions divided by pi (rgb) and the height of the surroundings (a), which opens the sky again for points above ground.
 
 **Bounce light** (`bounce.wgsl`, `groundLight.ts`). A round never ends: light leaving the ground at 8 m (sun, clouds, sky, new snow, wetness),
-then what arrives from it at each spot at 16 m. A slice per frame, one round takes about 3.5 s at 60 fps and adds one more bounce.
+then what arrives from it at each spot at 16 m. A slice per frame, with its mips. One round takes about 3.5 s at 60 fps and adds
+one more bounce. While loading, `pending` counts six whole rounds, one per warm frame.
 
 `bounceTex` is a 2048 x 4096 atlas with mips:
 
@@ -87,4 +89,4 @@ boxes of every model on the landing meadow, `?lighttest=x,z,yaw` anywhere else, 
 
 ## Memory
 
-About 0.5 GB: terrain shadows 335 MB, horizon map 84 MB, bounce atlas 89 MB, height pyramids 45 MB.
+About 0.4 GB: terrain shadows 168 MB, horizon map 84 MB, bounce atlas 89 MB, height pyramids 45 MB.

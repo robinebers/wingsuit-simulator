@@ -126,7 +126,7 @@ export function inpage() {
         const cut = o.cutAt === frame;
         if (cut) { p = PATHS[o.cutTo ?? 'meadow']; time = 0; }
         apply(time, cut);
-        if (o.rescaleAt === frame) wing.engine.resize(wing.engine.displaySize[0], wing.engine.displaySize[1], o.rescaleTo);
+        if (o.rescale?.[frame]) wing.engine.setScale(o.rescale[frame]);
         await step();
       }
       await wing.engine.queue.onSubmittedWorkDone();
@@ -146,7 +146,7 @@ export function inpage() {
     async perf(n) {
       for (let i = 0; i < n; i++) await this.advance(1);
       const s = wing.stats();
-      return { passes: s.passes, gpuMs: s.gpuMs, cpuMs: s.cpuMs, mine: ['prep', 'upscale', 'blur setup', 'blur tiles', 'blur fine', 'blur wide', 'bloom', 'exposure', 'glass', 'glare', 'final'] };
+      return { passes: s.passes, gpuMs: s.gpuMs, cpuMs: s.cpuMs, mine: ['prep', 'encode', 'upscale', 'blur setup', 'blur tiles', 'blur fine', 'blur wide', 'bloom', 'exposure', 'glass', 'glare', 'final'] };
     },
   };
 }

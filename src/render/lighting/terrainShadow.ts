@@ -43,8 +43,8 @@ export class TerrainShadows {
         entries: [
           Slots.layout,
           { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          store(2, 'rg32float'),
-          ...(level === 1 ? [tex(3), tex(4, 'unfilterable-float')] : []),
+          store(2, 'rg16unorm'),
+          ...(level === 1 ? [tex(3, 'unfilterable-float'), tex(4, 'unfilterable-float')] : []),
         ],
       });
       const defines = await cliffDefines();
@@ -61,7 +61,7 @@ export class TerrainShadows {
     const { eng } = this;
     const d = eng.device;
     const make = (level: 1 | 2, parent?: GPUTexture): Map => {
-      const texture = eng.texture(`terrain shadow L${level}`, [SIZE, level === 1 ? SIZE * 1.5 : SIZE], 'rg32float');
+      const texture = eng.texture(`terrain shadow L${level}`, [SIZE, level === 1 ? SIZE * 1.5 : SIZE], 'rg16unorm');
       // Two lines per invocation, and up to twice as many lines as texels when the sun shines along the diagonal.
       const carry = eng.buffer(`terrain shadow carry L${level}`, (LEVELS[level].samples * 2 + 64) * 64, GPUBufferUsage.STORAGE);
       const bind = d.createBindGroup({
@@ -79,6 +79,10 @@ export class TerrainShadows {
     this.maps = [far, make(1, far.texture)];
     eng.setShared('terrainShadowL2', far.texture.createView());
     eng.setShared('terrainShadowL1', this.maps[1].texture.createView());
+  }
+
+  get pending() {
+    return this.sun && !this.job ? 0 : 1;
   }
 
   /** Forget the maps, for example after a finer height raster arrived. */

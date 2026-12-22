@@ -15,7 +15,7 @@ audio.setListenerWorld({ falls, surfaceAt, groundAt });
 ```
 
 `update` never throws. `init` may be called again at any time. Without `setListenerWorld` the engine loads
-`world/hydro.json` itself and uses built-in places for rivers, bells, cattle and cableways (`places.ts`).
+`world/falls.json` itself and uses built-in places for rivers, bells, cattle and cableways (`places.ts`).
 
 Worth passing in when the shell has it:
 
@@ -82,5 +82,5 @@ The exit code is 1 when a flight breaks a limit (peaks, loudness, offset, harshn
 ## Sources
 
 Made by our own code: every sound, all impulse responses. Read from data: places and flows of waterfalls from
-`public/world/hydro.json`. Built-in coordinates of rivers, churches and cableways: © OpenStreetMap contributors, ODbL 1.0.
+`public/world/falls.json`. Built-in coordinates of rivers, churches and cableways: © OpenStreetMap contributors, ODbL 1.0.
 Heights and open meadows: Federal Office of Topography swisstopo.

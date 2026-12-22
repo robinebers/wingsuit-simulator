@@ -8,7 +8,7 @@
  *   const [height, color, rock] = await Promise.all([
  *     loadHeightLevel(device, levels.L0, progress.task('heights', levels.L0.bytes)),
  *     loadColorLevel(device, colors.L0, { onProgress: progress.task('aerial', colors.L0.bytes) }),
- *     loadLayerArray(device, ['rock.webp', 'scree.webp'], { kind: 'normal-rough-ao', base: '/materials/', onProgress: progress.task('rock', 9e6) }),
+ *     loadLayerArray(device, ['rock.avif', 'scree.avif'], { kind: 'normal-rough-ao', base: '/materials/', onProgress: progress.task('rock', 9e6) }),
  *   ]);
  *   // meanwhile in every frame: bar.value = progress.tick(dt)
  *   // height.texture, height.minmax for the GPU; height.cpu, height.peaks, height.min, height.max for the simulation
@@ -31,7 +31,8 @@ export { loadColorLevel } from './color';
 export { loadLayerArray, loadStacks, loadTexture, type LayerKind, type LayerOptions, type Stack, type TextureOptions } from './textures';
 export { finer, finerSampler, type Finer, type FinerSet } from './finer';
 export { GradualEncoder, gradualPipelines, type GradualOptions, type Place } from './gradual';
-export { loadBytes, loadGLB, loadGzip, loadJSON } from './files';
+export { forgetFiles, loadBytes, loadGLB, loadGzip, loadJSON, loadPacked } from './files';
+export { later, pending, startLater, uploadSlowly } from './later';
 export { parseGLB, type GLB, type GLBAnimation, type GLBChannel, type GLBImage, type GLBMaterial, type GLBMesh, type GLBMorph, type GLBNode, type GLBPrimitive, type GLBSkin } from './glb';
 export { BlockEncoder, blockTextureFormat, createBlockTexture, type BlockFormat } from './bcn';
 export { generateMips, type MipFilter } from './mips';

@@ -4,25 +4,25 @@ import { Pace } from '../../../src/app/pace.ts';
 let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
 /** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power. */
-function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25 }) {
+function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1 }) {
   const p = new Pace({ full, least }), beat = 1000 / hz, changes = [], steps = [];
-  let now = 0, done = 0, late = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0;
+  let now = 0, done = 0, late = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
   for (let b = 0; now < seconds * 1000; b++) {
     now += beat;
     if (done - now > beat) continue; // the page gets no callback while two frames are still under way
-    const was = p.scale, dt = p.next(now + rand() * 0.2);
+    const was = p.scale, dt = p.next(Math.round((now + rand() * 0.2) / round) * round);
     while (queue.length > 3) p.gpu(timestamps ? queue.shift() : 0);
     if (dt) {
       const t = now / 1000, real = cost(t) * (fixed + (1 - fixed) * (p.scale / full) ** 2) * (0.96 + 0.08 * rand()) + (rand() < 0.01 ? 2 : 0);
       // Clocked down to use about 80 % of the time when there is any to spare.
       queue.push(clock ? Math.max(real, Math.min(0.8 * p.every * beat, real * 1.7)) : real);
       done = Math.max(done, now) + real;
-      if (t > 8) { frames++; scales += p.scale; if (dt * 1000 > (p.every + 0.5) * beat) late++; }
+      if (t > 8) { if (frames) sum += dt; else first = now; frames++; scales += p.scale; if (dt * 1000 > (p.every + 0.5) * beat) late++; else uneven = Math.max(uneven, Math.abs(dt * 1000 / beat - p.every)); }
       steps.push(dt);
     }
     if (p.scale !== was) { const d = Math.sign(p.scale - was); if (now > 8000 && dir && d !== dir) flips++; dir = d; changes.push(`${(now / 1000).toFixed(1)}s ${was.toFixed(2)}>${p.scale.toFixed(2)}/${p.every}`); }
   }
-  return { p, changes, late: late / frames, flips, mean: scales / frames, fps: hz / p.every };
+  return { p, changes, late: late / frames, flips, mean: scales / frames, fps: hz / p.every, drift: sum * 1000 - (now - first), uneven };
 }
 const CASES = [
   ['M5 Max, 120 Hz', { cost: () => 4.2 }, (r) => r.fps === 120 && r.mean > 0.499 && r.late < 0.01],
@@ -35,12 +35,14 @@ const CASES = [
   ['iPhone that gets warm', { cost: (t) => 13 + 8 * Math.min(1, t / 30), hz: 60, full: 0.83, least: 0.5 }, (r) => r.fps === 60 && r.late < 0.04],
   ['cost swings along the flight', { cost: (t) => 6.5 + 1.8 * Math.sin(t / 7), seconds: 180 }, (r) => r.fps === 120 && r.late < 0.04],
   ['sudden forest at 30 s', { cost: (t) => (t < 30 ? 4.4 : 9) }, (r) => r.fps === 120 && r.late < 0.04],
+  ['Safari, whole milliseconds', { cost: () => 12, hz: 60, full: 0.83, least: 0.5, round: 1 }, (r) => r.fps === 60 && r.uneven < 0.03],
+  ['Safari, 120 Hz', { cost: () => 5, round: 1 }, (r) => r.fps === 120 && r.uneven < 0.06],
   ['full clock all the time', { cost: () => 8, clock: false }, (r) => r.fps === 120 && r.mean > 0.38 && r.late < 0.03],
 ];
 let bad = 0;
 for (const [name, o, ok] of CASES) {
-  const r = simulate(o), good = ok(r) && r.flips <= 12;
+  const r = simulate(o), good = ok(r) && r.flips <= 12 && Math.abs(r.drift) < 40;
   if (!good) bad++;
-  console.log(`${good ? 'pass' : 'FAIL'}  ${name.padEnd(30)} ${r.fps} fps, scale ${r.p.scale.toFixed(2)} (mean ${r.mean.toFixed(3)}), late ${(r.late * 100).toFixed(1)}%, turns ${r.flips}, changes ${r.changes.length}: ${r.changes.slice(0, 6).join(', ')}`);
+  console.log(`${good ? 'pass' : 'FAIL'}  ${name.padEnd(30)} ${r.fps} fps, scale ${r.p.scale.toFixed(2)} (mean ${r.mean.toFixed(3)}), late ${(r.late * 100).toFixed(1)}%, turns ${r.flips}, clock ${r.drift.toFixed(0)} ms off, steps within ${(r.uneven * 100).toFixed(1)}% of a beat, changes ${r.changes.length}: ${r.changes.slice(0, 6).join(', ')}`);
 }
 process.exit(bad ? 1 : 0);

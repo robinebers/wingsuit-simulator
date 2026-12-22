@@ -51,8 +51,28 @@ export function resourceLayout(device: GPUDevice): GPUBindGroupLayout {
 
 export async function createResources(eng: Engine, layout: GPUBindGroupLayout, compiled: Promise<Pipelines>): Promise<Resources> {
   const { device } = eng;
-  const [pipes, materials, guides, covers, cliffs] = await Promise.all([compiled, loadMaterials(eng), createGuides(eng, compiled), createCovers(eng, compiled), loadCliffs(eng)]);
+  const derived = eng.loaded.then(() => Promise.all([createNormals(eng, compiled), createGuides(eng, compiled), createCovers(eng, compiled)]));
+  const [materials, cliffs, [{ normals, bounds }, guides, covers]] = await Promise.all([loadMaterials(eng), loadCliffs(eng), derived]);
 
+  const { relief } = materials;
+  const repeat = (mip: number) => finerSampler(device, mip, { addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 4 });
+  const flat = (list: GPUTexture[]) => list.map((t) => t.createView());
+  const views: GPUBindingResource[] = [
+    ...flat([...normals, ...guides.map((g) => g.guide), ...guides.map((g) => g.tint), createNoise(eng)]),
+    materials.detail.createView({ dimension: '2d-array' }), materials.surface.createView({ dimension: '2d-array' }), ...flat([materials.macroHeight, materials.macroSurface]),
+    { buffer: materials.table }, repeat(0),
+    ...flat([...covers, cliffs.table, cliffs.bricks, cliffs.mask]),
+  ];
+  const group = (mip: number) => device.createBindGroup({ label: 'terrain textures', layout, entries: [...views, repeat(mip)].map((resource, binding) => ({ binding, resource })) });
+  const resources = { layout, bind: group(relief.mip), bounds, cliffs };
+  relief.onFiner = (mip) => { resources.bind = group(mip); };
+  return resources;
+}
+
+/** Runs derive.wgsl for all levels: their normal maps, and how high they are where. */
+async function createNormals(eng: Engine, compiled: Promise<Pipelines>): Promise<{ normals: GPUTexture[]; bounds: (Bounds | null)[] }> {
+  const { device } = eng;
+  const pipes = await compiled;
   const enc = device.createCommandEncoder({ label: 'terrain derive' });
   const pass = (p: GPUComputePipeline, params: number[], src: GPUTextureView, out: GPUBuffer, x: number, y: number) => {
     const u = new ArrayBuffer(24);
@@ -118,20 +138,7 @@ export async function createResources(eng: Engine, layout: GPUBindGroupLayout, c
   for (const f of afterSubmit) f();
   await Promise.all(readbacks);
   for (const b of temporary) b.destroy();
-
-  const { relief } = materials;
-  const repeat = (mip: number, maxAnisotropy: number) => finerSampler(device, mip, { addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy });
-  const flat = (list: GPUTexture[]) => list.map((t) => t.createView());
-  const views: GPUBindingResource[] = [
-    ...flat([...normalMaps, ...guides.map((g) => g.guide), ...guides.map((g) => g.tint), createNoise(eng)]),
-    materials.detail.createView({ dimension: '2d-array' }), materials.surface.createView({ dimension: '2d-array' }), ...flat([materials.macroHeight, materials.macroSurface]),
-    { buffer: materials.table }, repeat(0, 4),
-    ...flat([...covers, cliffs.table, cliffs.bricks, cliffs.mask]),
-  ];
-  const group = (mip: number) => device.createBindGroup({ label: 'terrain textures', layout, entries: [...views, repeat(mip, 4)].map((resource, binding) => ({ binding, resource })) });
-  const resources = { layout, bind: group(relief.mip), bounds, cliffs };
-  relief.onFiner = (mip) => { resources.bind = group(mip); };
-  return resources;
+  return { normals: normalMaps, bounds };
 }
 
 function buildBounds(packed: Uint32Array, n: number, cell: number, min: number, scale: number): Bounds {

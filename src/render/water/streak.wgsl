@@ -67,6 +67,6 @@ fn streak(vi: u32, rel: vec3f, velocity: vec3f, size: f32, body: f32, light: vec
   let d = in.uv.y * in.uv.y + e * e;
   // Thinner towards both ends: a drop is a little out of focus for most of its way past the lens.
   let a = max(1.0 - d, 0.0) * (1.0 - 0.75 * in.uv.x * in.uv.x);
-  let gap = linearDepth(textureLoad(sceneDepth, vec2i(in.pos.xy), 0)) - dot(in.rel, frame.camFwd);
+  let gap = linearDepth(textureLoad(sceneDepth, vec2i(in.pos.xy), 0).x) - dot(in.rel, frame.camFwd);
   return in.light * (a * a * clamp(gap * 4.0, 0.0, 1.0));
 }
