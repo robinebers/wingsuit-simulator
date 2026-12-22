@@ -1,4 +1,4 @@
-import { loadGzip, loadJSON, loadTexture } from '../../engine/assets';
+import { type FinerSet, loadGzip, loadJSON, loadTexture } from '../../engine/assets';
 import type { Engine } from '../../engine/engine';
 
 /** public/world/buildings.json, see docs/assets/vectors.md. */
@@ -32,11 +32,13 @@ export interface BuildingData {
   boxes: GPUBuffer;
   /** Aerial photo of the roofs relative to their mean colour. */
   photo: GPUTexture;
+  finer: FinerSet;
 }
 
 export async function loadBuildings(eng: Engine): Promise<BuildingData> {
   const m = await loadJSON<Manifest>('buildings.json');
-  const [raw, photo] = await Promise.all([loadGzip(m.bin, { size: m.rawBytes }), loadTexture(eng.device, 'buildings_roofs.webp', { srgb: false, compress: 'bc7-opaque', label: 'roof photos' })]);
+  const finer: FinerSet = { order: 6, mip: 3 };
+  const [raw, photo] = await Promise.all([loadGzip(m.bin, { size: m.rawBytes }), loadTexture(eng.device, 'buildings_roofs.avif', { srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer })]);
   const part = (name: string) => raw.subarray(m.sections[name].offset, m.sections[name].offset + m.sections[name].bytes);
   const upload = (name: string, usage: number) => eng.buffer(`buildings ${name}`, part(name), usage);
   const V = GPUBufferUsage.VERTEX;
@@ -64,7 +66,7 @@ export async function loadBuildings(eng: Engine): Promise<BuildingData> {
   eng.queue.writeBuffer(indices, 0, part('indices'));
   eng.queue.writeBuffer(indices, near.bytes, part('indicesFar'));
   return {
-    cells, indices, photo,
+    cells, indices, photo, finer,
     positions: upload('positions', V), normals: upload('normals', V), uvs: upload('uvs', V), ids: upload('faceIds', V),
     faces: upload('faces', ST), houses: upload('buildings', ST), boxes: upload('boxes', V),
   };

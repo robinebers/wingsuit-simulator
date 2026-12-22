@@ -72,7 +72,7 @@ ground; bridges are straight between their ends).
 10 riverbed, 255 no override. Bare ground between houses, roads and rails that the photo classifier calls rock or scree becomes 7 or 6 (reads
 `surf_*` tiles, so rerun `overlay.py` after they change). Bridges and tunnels are left out, so the river under a bridge stays water.
 
-## buildings.json, buildings.bin.gz, buildings_roofs.webp
+## buildings.json, buildings.bin.gz, buildings_roofs.avif
 
 `sections` in the JSON gives offset, stride and count of each block. Cells are 256 m, 4096 possible, in an order that keeps neighbours together.
 
@@ -102,7 +102,7 @@ The first eight values are an oriented box, good enough for physics.
 **Box** (8 x u32): f32 centre in the cell, half size in 2 mm (3 x u16), material u8, cylinder flag u8, quaternion snorm16 xyzw, building u16, cell u16.
 Tier 0 is large structure (pylons), tier 1 balconies, purlins and chimneys, tier 2 rafters, flowers, gutters, firewood.
 
-`buildings_roofs.webp` (4096 x 8192): every roof of the valley villages from the 0.2 m aerial photo, unrolled along eave and slope, 5 texels per
+`buildings_roofs.avif` (4096 x 8192, made from the WebP by `tools/textures/pack.py`): every roof of the valley villages from the 0.2 m aerial photo, unrolled along eave and slope, 5 texels per
 metre. A texel is `sqrt(ratio / 4)` against the mean colour of its roof, so 0.5 changes nothing. Tree shadows and foliage are levelled out.
 
 `places[]` lists named buildings with position, for labels or audio.

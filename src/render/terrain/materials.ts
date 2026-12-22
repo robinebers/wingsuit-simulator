@@ -1,10 +1,12 @@
 /** The detail materials of public/materials (see docs/assets/materials.md): two texture arrays, the wall relief and a table. */
-import { generateMips, loadJSON, loadLayerArray, loadTexture } from '../../engine/assets';
-import { fillPipeline } from '../../engine/assets/gpu';
+import { type FinerSet, generateMips, loadJSON, loadLayerArray, loadTexture } from '../../engine/assets';
+import { mipCount } from '../../engine/assets/gpu';
 import { reducer } from '../../engine/assets/mips';
+import { pool } from '../../engine/assets/pool';
+import { fileUrl } from '../../engine/assets/tiles';
 import type { Engine } from '../../engine/engine';
 
-interface Layer { detailHeight: string; normalRoughAo: string; bytes: number[]; size_m: number; meanAlbedo: number[]; heightRange_m: number; heightMid: number }
+interface Layer { detailHeight: string; normalRoughAo: string; size_m: number; meanAlbedo: number[]; heightRange_m: number; heightMid: number }
 interface Manifest {
   layers: Layer[];
   macro: { height: string; normalAo: string; size_m: number; heightRange_m: number; heightMid: number };
@@ -15,6 +17,9 @@ export interface Materials {
   surface: GPUTexture;
   macroHeight: GPUTexture;
   macroSurface: GPUTexture;
+  /** Images that are still on their way: detail and surface, and macroSurface. */
+  scans: FinerSet;
+  relief: FinerSet;
   /** MaterialTable in resources.wgsl. */
   table: GPUBuffer;
 }
@@ -22,10 +27,13 @@ export interface Materials {
 export async function loadMaterials(eng: Engine): Promise<Materials> {
   const base = '/materials/';
   const { layers, macro } = await loadJSON<Manifest>('materials.json', { base });
+  // The mesh reads heights of the scans from mip 3 on and normals of the relief from mip 1 on (rock.wgsl), and it is made only once.
+  const scans: FinerSet = { order: 2, mip: 3 };
+  const relief: FinerSet = { order: 1, mip: 1 };
   const [detail, surface, macroSurface, macroHeight] = await Promise.all([
-    loadLayerArray(eng.device, layers.map((l) => l.detailHeight), { kind: 'detail-height', base, label: 'terrain detail', bytes: layers.map((l) => l.bytes[0]) }),
-    loadLayerArray(eng.device, layers.map((l) => l.normalRoughAo), { kind: 'normal-rough-ao', base, label: 'terrain surface', bytes: layers.map((l) => l.bytes[1]) }),
-    loadTexture(eng.device, macro.normalAo, { base, srgb: false, compress: 'bc7', wrap: true, label: 'terrain wall normal' }),
+    loadLayerArray(eng.device, layers.map((l) => l.detailHeight), { kind: 'detail-height', base, label: 'terrain detail', finer: scans }),
+    loadLayerArray(eng.device, layers.map((l) => l.normalRoughAo), { kind: 'normal-rough-ao', base, label: 'terrain surface', finer: scans }),
+    loadTexture(eng.device, macro.normalAo, { base, srgb: false, compress: 'bc7', wrap: true, label: 'terrain wall normal', size: [2048, 2048], finer: relief }),
     loadMacroHeight(eng, macro.height, base),
   ]);
   const table = new Float32Array(13 * 8);
@@ -33,39 +41,34 @@ export async function loadMaterials(eng: Engine): Promise<Materials> {
     table.set([l.size_m, l.heightRange_m, l.heightMid, 0], i * 4);
     table.set(l.meanAlbedo, 52 + i * 4);
   });
-  table.set([macro.size_m, macro.heightRange_m, macro.heightMid, 0], 12 * 4);
-  return { detail, surface, macroHeight, macroSurface, table: eng.buffer('terrain materials', table, GPUBufferUsage.UNIFORM) };
+  table.set([macro.size_m, macro.heightRange_m / HEIGHT_STEPS, macro.heightMid * HEIGHT_STEPS, 0], 12 * 4);
+  return { detail, surface, macroHeight, macroSurface, scans, relief, table: eng.buffer('terrain materials', table, GPUBufferUsage.UNIFORM) };
 }
 
-const JOIN = /* wgsl */ `
-  @group(0) @binding(0) var src: texture_2d<f32>;
-  @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(vec2f(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0, 0.0, 1.0); }
-  @fragment fn fs(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    let t = textureLoad(src, vec2u(p.xy), 0);
-    return vec4f((t.r * 256.0 + t.g) * 255.0 / 65535.0);
-  }`;
 /** Made once per device, however often they are asked for. */
-export const materialPipelines = (device: GPUDevice) =>
-  Promise.all([fillPipeline(device, 'terrain wall height', JOIN, 'fs', ['r16float']), reducer(device, 'average', 'r16float')]);
+export const materialPipelines = (device: GPUDevice) => reducer(device, 'average', 'r16float');
 
-/** The height arrives as two 8-bit channels. Filtering needs them joined first. */
-async function loadMacroHeight(eng: Engine, file: string, base: string): Promise<GPUTexture> {
-  const { device } = eng;
-  const packed = await loadTexture(device, file, { base, srgb: false, mips: false, label: 'terrain wall height packed' });
-  const n = packed.width;
-  const out = device.createTexture({
-    label: 'terrain wall height', size: [n, n], format: 'r16float', mipLevelCount: Math.log2(n) + 1,
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT,
+/** Whole numbers up to 2047, which half floats hold exactly. */
+const HEIGHT_STEPS = 2047;
+async function loadMacroHeight({ device }: Engine, file: string, base: string): Promise<GPUTexture> {
+  const size = 2048;
+  const data = await pool.run<'height'>({ kind: 'height', url: fileUrl(file, base), samples: size });
+  const texture = device.createTexture({
+    label: 'terrain wall height', size: [size, size], format: 'r16float', mipLevelCount: mipCount(size, size),
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST,
   });
-  const [pipeline] = await materialPipelines(device);
-  const enc = device.createCommandEncoder();
-  const pass = enc.beginRenderPass({ colorAttachments: [{ view: out.createView({ baseMipLevel: 0, mipLevelCount: 1 }), loadOp: 'clear', storeOp: 'store' }] });
-  pass.setPipeline(pipeline);
-  pass.setBindGroup(0, device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: packed.createView() }] }));
-  pass.draw(3);
-  pass.end();
-  device.queue.submit([enc.finish()]);
-  await generateMips(device, out, { filter: 'average', wrap: true });
-  packed.destroy();
-  return out;
+  device.queue.writeTexture({ texture }, halves(data), { bytesPerRow: size * 2 }, [size, size]);
+  await generateMips(device, texture, { filter: 'average', wrap: true });
+  return texture;
+}
+
+/** Whole numbers as half floats. */
+function halves(data: Uint16Array<ArrayBuffer>) {
+  const table = new Uint16Array(HEIGHT_STEPS + 1);
+  for (let i = 1; i <= HEIGHT_STEPS; i++) {
+    const e = 31 - Math.clz32(i);
+    table[i] = ((e + 15) << 10) | ((i << (10 - e)) & 1023);
+  }
+  for (let i = 0; i < data.length; i++) data[i] = table[data[i]];
+  return data;
 }

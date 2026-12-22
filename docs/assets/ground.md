@@ -27,7 +27,7 @@ Little-endian.
   `4 x snorm8` normal and occlusion, `4 x unorm8` sqrt(linear albedo) and translucency.
 - `rocks.bin`, `rocks.json`: vertices of 8 bytes (`4 x snorm16`, divide-by-1.2 of the largest half extent, w unused), then u16 indices.
   Four levels of about 1800, 280, 64 and 20 triangles per shape.
-- `rock_n_<i>.webp` 1024², `rock_c_<i>.webp` 512², lossless: **octahedral maps by direction from the rock's centre**. `n`: object-space normal and
+- `rock_n_<i>.avif` 1024², `rock_c_<i>.avif` 512², in `small/` an eighth of that per side (assets.md, "Small images first"): **octahedral maps by direction from the rock's centre**. `n`: object-space normal and
   occlusion. `c`: colour relative to the rock's mean and roughness. All levels of detail share them, so a change of level is invisible
   in the shading, and nothing needs UVs or tangents. A gutter of 8 / 1024 mirrors the other side of the fold. BC7 on load.
 
@@ -36,8 +36,9 @@ Little-endian.
 ```sh
 blender -t 3 -b --factory-startup -P tools/blender/ground/bake_rock.py -- scan.gltf object_name out.npz 1024   # one scan, a few seconds
 python tools/blender/ground/snow_chunk.py out.npz 1 512
-python tools/blender/ground/pack_rocks.py public/ground BAKES a01:angular ... n06:round r01:round s01:snow s02:snow
+python tools/blender/ground/pack_rocks.py ORIGINALS/ground BAKES a01:angular ... n06:round r01:round s01:snow s02:snow
 python tools/blender/ground/build_plants.py public/ground
+python tools/textures/pack.py ORIGINALS public ground/
 ```
 The shapes in use and their order: a01 a02 a04 a06 b07 b11 b13 n03 (angular), n06 r01 (round), s01 s02 (snow). Needs numpy, scipy, Pillow.
 

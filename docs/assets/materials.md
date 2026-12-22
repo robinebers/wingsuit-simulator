@@ -9,13 +9,18 @@ Every image is 2048 x 2048 and repeats in both directions.
 
 | File | r | g | b | a |
 |---|---|---|---|---|
-| `<id>_<name>_dh.webp` | detail / 2 | detail / 2 | detail / 2 | height |
-| `<id>_<name>_nra.webp` | normal x | normal y | roughness | occlusion |
-| `macro_cliff_h.webp` | height, high byte | height, low byte | 0 | opaque |
-| `macro_cliff_n.webp` | normal x | normal y | occlusion | opaque |
+| `<id>_<name>_dh.avif` | detail / 2 | detail / 2 | detail / 2 | height |
+| `<id>_<name>_nra.avif` | normal x | normal y | roughness | occlusion |
+| `macro_cliff_n.avif` | normal x | normal y | occlusion | opaque |
 
-Load with `loadLayerArray(device, urls, { kind: 'detail-height' })` and `loadNormalLayers(device, urls)` (sharper) or
-`loadLayerArray(..., { kind: 'normal-rough-ao' })` (half the memory). Layer order = `id`. Ids and names do not change.
+`macro_cliff_h.hz` is the height of the relief in the format of the height tiles. `small/` has mip 3 of every image and mip 1 of `macro_cliff_n`, which
+the game loads first (assets.md, "Small images first").
+
+Load with `loadLayerArray(device, urls, { kind: 'detail-height' })` and `loadLayerArray(..., { kind: 'normal-rough-ao' })`. Layer order = `id`. Ids and
+names do not change.
+
+The mesh of the terrain reads heights of the layers from mip 3 on, the height of the relief from mip 0 on and its normals from mip 1 on. It is made only once,
+so these have to be there before.
 
 ## Conventions
 
@@ -64,8 +69,8 @@ once more at `closeUp.scale` of its size, see `classes` in the manifest.
 
 **macro_cliff**: 128 m tile, 3.3 m relief, upright like the wall layers. Beds with recessed partings, joint-bounded pillars and slabs,
 rockfall scars, gullies. Around the mean it reaches 1.0 m forwards and 2.3 m back, so shift it back by
-0.5 m to stay inside the collision limits. `value = (r * 256 + g) * 255 / 65535`, 12 bits, lossless. Join the two channels before
-filtering, and store the result as r16float or r32float.
+0.5 m to stay inside the collision limits. The file has whole numbers from 0 to 2047, steps of 1.6 mm, which r16float holds exactly:
+`metres = (number / 2047 - heightMid) * heightRange_m`.
 
 ## Suggested use
 
@@ -103,10 +108,10 @@ If a wall layer is multiplied at several scales, its hue variation adds up. It i
   and asphalt the crop shows another surface, which tests colour but not contrast. Local brightness of every detail image varies by 0.8 % at most.
 - **Contrast** at the scale just below a photo pixel lies between 0.5 and 1.7 times the real one. Wall and scree are stronger than the photo,
   dry pasture is weaker. Ledges has 2.3 times the real contrast, which is why `classes` uses its colour at 0.7.
-- **Bit exact**: all files reach a WebGPU texture byte for byte in Chrome with the options of our asset loader, also under alpha 0
+- **Bit exact**: the originals reach a WebGPU texture byte for byte in Chrome with the options of our asset loader, also under alpha 0
   (`verify_gpu.mjs`). Stored alpha never goes below 8 all the same.
-- **Encoding**: near-lossless WebP, at most 4/255 off per channel. Asphalt, forest, gravel and riverbed at most 8/255.
-  `macro_cliff_h` is lossless.
+- **Encoding**: `pack.py` writes near-lossless WebP, at most 4/255 off per channel. Asphalt, forest, gravel and riverbed at most 8/255.
+  The game gets them as AVIF.
 
 ## Known limits
 
@@ -124,8 +129,9 @@ Needs Python 3.12 with numpy, scipy, numba, pillow, imagecodecs and PyMaxflow, a
 python -I tools/materials/fetch.py ph RAW 4k <ids>         # scans, ids are in docs/credits/materials.md
 python -I tools/materials/fetch.py acg RAW 4K-PNG <ids>
 tools/materials/run.sh SCRATCH layers_rock:limestone_a layers_snowice:snow      # build and preview, 3 threads at most
-python -I tools/materials/pack.py RAW public/materials 40 limestone_a snow
-python -I tools/materials/manifest.py RAW public/materials
+python -I tools/materials/pack.py RAW ORIGINALS/materials 40 limestone_a snow
+python -I tools/materials/manifest.py RAW ORIGINALS/materials
+python tools/textures/pack.py ORIGINALS public              # originals of today: git archive 217ddc4 public
 ```
 
 | Script | Layers |

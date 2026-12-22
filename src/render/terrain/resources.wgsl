@@ -23,7 +23,8 @@ struct MaterialTable {
   mean: array<vec4f, 13>,   // mean albedo
 }
 @group(3) @binding(13) var<uniform> materials: MaterialTable;
-@group(3) @binding(14) var rockSampler: sampler;                 // repeat, trilinear, 4x anisotropic
+// Repeat, trilinear, 4x anisotropic. Their finest mip falls to 0 when the full images are there, see engine/assets/finer.ts.
+@group(3) @binding(14) var rockSampler: sampler;
 // What covers the ground, see cover.wgsl.
 @group(3) @binding(15) var cover0: texture_2d<f32>;
 @group(3) @binding(16) var cover1: texture_2d<f32>;
@@ -33,6 +34,9 @@ struct MaterialTable {
 @group(3) @binding(19) var cliffTable: texture_2d<u32>;          // key, brick
 @group(3) @binding(20) var cliffBricks: texture_3d<f32>;         // 5³ samples per brick, distance / 3 m
 @group(3) @binding(21) var cliffMask: texture_2d<f32>;           // level 0, 2 m
+// Like rockSampler: for the materials with 8x, and for the relief of the wall.
+@group(3) @binding(22) var groundSampler: sampler;
+@group(3) @binding(23) var macroSampler: sampler;
 
 const LIMESTONE_A = 0u;  // blocky, bedded
 const LIMESTONE_B = 1u;  // massive, with water streaks

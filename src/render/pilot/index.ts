@@ -4,7 +4,7 @@
  * public/pilot/pilot.glb   meshes suit, gear, head, visor (+ _lod1, _lod2), clips, morph targets. See docs/assets/pilot.md
  * public/pilot/*_color.png albedo + sheen, *_nra.png tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
  */
-import { loadGLB, loadLayerArray, type GLB, type GLBPrimitive } from '../../engine/assets';
+import { type FinerSet, finerSampler, loadGLB, loadLayerArray, type GLB, type GLBPrimitive } from '../../engine/assets';
 import { DEPTH_FORMAT, type Engine, type FrameInfo, GBUFFER_FORMATS, type Module, OPAQUE_DEPTH, SHADOW_FORMAT } from '../../engine/engine';
 import { quat, smoothstep, v3 } from '../../engine/math';
 import type { GameState, Quat, Vec3 } from '../../game/state';
@@ -102,6 +102,7 @@ class Pilot implements Module {
         { binding: 0, visibility: V, buffer: {} },
         ...[1, 2, 3, 4].map((binding) => ({ binding, visibility: V, buffer: ro })),
         ...[5, 6].map((binding) => ({ binding, visibility: F, texture: { viewDimension: '2d-array' as const } })),
+        { binding: 7, visibility: F, sampler: {} },
       ],
     });
     const shadowLayout = d.createBindGroupLayout({ label: 'pilot shadow', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
@@ -151,13 +152,14 @@ class Pilot implements Module {
   async init(eng: Engine, compiled: Promise<void>) {
     const d = eng.device;
     const base = { base: '/pilot/' };
+    const finer: FinerSet = { order: 0, mip: 2 }, chuteFiner: FinerSet = { order: 5, mip: 2 };
     const [glb, chuteGlb, chuteColor, chuteNra, color, nra] = await Promise.all([
       loadGLB('pilot.glb', base),
       loadGLB('canopy.glb', base),
-      loadLayerArray(d, ['canopy_color.png'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour' }),
-      loadLayerArray(d, ['canopy_nra.png'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals' }),
-      loadLayerArray(d, ['suit_color.png', 'gear_color.png'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour' }),
-      loadLayerArray(d, ['suit_nra.png', 'gear_nra.png'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals' }),
+      loadLayerArray(d, ['canopy_color.avif'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour', finer: chuteFiner }),
+      loadLayerArray(d, ['canopy_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals', finer: chuteFiner }),
+      loadLayerArray(d, ['suit_color.avif', 'gear_color.avif'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour', finer }),
+      loadLayerArray(d, ['suit_nra.avif', 'gear_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals', finer }),
     ]);
     this.anim = new Animator(glb);
     const mesh = this.upload(eng, glb);
@@ -171,19 +173,30 @@ class Pilot implements Module {
     const b = (buffer: GPUBuffer) => ({ buffer });
     for (const i of [0, 1]) {
       this.skinBind.push(d.createBindGroup({ layout: this.layouts.skin, entries: [this.params, mesh.verts, mesh.morphs, mesh.links, this.bones, pos[i], frames].map((x, binding) => ({ binding, resource: b(x) })) }));
-      this.drawBind.push(d.createBindGroup({
-        layout: this.layouts.draw,
-        entries: [...[this.root, mesh.verts, pos[i], pos[1 - i], frames].map((x, binding) => ({ binding, resource: b(x) })), { binding: 5, resource: color.createView() }, { binding: 6, resource: nra.createView() }],
-      }));
       this.shadowBind.push(d.createBindGroup({ layout: this.layouts.shadow, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
     }
+    this.drawBind = this.drawGroups(eng, finer, [this.root, mesh.verts, pos, frames, color, nra], (g) => { this.drawBind = g; });
     this.footing.init(eng);
-    this.initCanopy(eng, chuteGlb, chuteColor, chuteNra);
+    this.initCanopy(eng, chuteGlb, chuteColor, chuteNra, chuteFiner);
     await compiled;
     this.ready = true;
   }
 
-  private initCanopy(eng: Engine, glb: GLB, color: GPUTexture, nra: GPUTexture) {
+  /** The bind groups for both sets of positions, now and whenever finer mips may be used. */
+  private drawGroups(eng: Engine, finer: FinerSet, [root, verts, pos, frames, color, nra]: [GPUBuffer, GPUBuffer, GPUBuffer[], GPUBuffer, GPUTexture, GPUTexture], changed: (g: GPUBindGroup[]) => void) {
+    const { device } = eng;
+    const make = (mip: number) => [0, 1].map((i) => device.createBindGroup({
+      layout: this.layouts.draw,
+      entries: [
+        ...[root, verts, pos[i], pos[1 - i], frames].map((buffer) => ({ buffer })),
+        ...[color, nra].map((t) => t.createView({ dimension: '2d-array' })), finerSampler(device, mip, { maxAnisotropy: 8 }),
+      ].map((resource, binding) => ({ binding, resource })),
+    }));
+    finer.onFiner = (mip) => changed(make(mip));
+    return make(finer.mip);
+  }
+
+  private initCanopy(eng: Engine, glb: GLB, color: GPUTexture, nra: GPUTexture, finer: FinerSet) {
     const d = eng.device, st = GPUBufferUsage.STORAGE, mesh = glb.meshes.find((m) => m.name === 'canopy')!.primitives[0], n = mesh.positions.length / 3;
     this.canopy = new CanopyState(glb, n);
     const verts = eng.buffer('canopy vertices', packVertices([['canopy', mesh]], n), st), links = eng.buffer('canopy links', packLinks(glb.meshes.find((m) => m.name === 'canopy_links')!.primitives[0], n), st);
@@ -196,9 +209,9 @@ class Pilot implements Module {
     const group = (l: GPUBindGroupLayout, list: (GPUBuffer | GPUTextureView)[]) => d.createBindGroup({ layout: l, entries: list.map((x, binding) => ({ binding, resource: x instanceof GPUBuffer ? { buffer: x } : x })) });
     for (const i of [0, 1]) {
       this.shapeBind.push(group(this.layouts.shape, [this.canopyParams, verts, shapes, links, pos[i], frames]));
-      this.canopyBind.push(group(this.layouts.draw, [this.canopyRoot, verts, pos[i], pos[1 - i], frames, color.createView({ dimension: '2d-array' }), nra.createView({ dimension: '2d-array' })]));
       this.canopyShadow.push(group(this.layouts.shadow, [this.canopyRoot, pos[i]]));
     }
+    this.canopyBind = this.drawGroups(eng, finer, [this.canopyRoot, verts, pos, frames, color, nra], (g) => { this.canopyBind = g; });
     this.lineBind = group(this.layouts.line, [this.canopyRoot, this.segments]);
   }
 

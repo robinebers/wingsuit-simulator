@@ -161,9 +161,9 @@ fn wallRock(uv: vec2f, f: Footprint, r: RockPlace, patches: f32, seed: f32, scal
 fn macroSurface(uv: vec2f, f: Footprint, index: f32) -> vec3f {
   let c = pickPart(MACRO_CLIFF, index, 1.0, 1.0);
 #if MESH
-  let s = textureSampleLevel(macroSurfaceTex, sLinearRepeat, wallUv(uv, c), log2(f.metres * 16.0));
+  let s = textureSampleLevel(macroSurfaceTex, sLinearRepeat, wallUv(uv, c), max(1.0, log2(f.metres * 16.0))); // mip 0 may not be there yet
 #else
-  let s = textureSampleGrad(macroSurfaceTex, rockSampler, wallUv(uv, c), vec2f(f.dx.x * c.flip, -f.dx.y) / c.size, vec2f(f.dy.x * c.flip, -f.dy.y) / c.size);
+  let s = textureSampleGrad(macroSurfaceTex, macroSampler, wallUv(uv, c), vec2f(f.dx.x * c.flip, -f.dx.y) / c.size, vec2f(f.dy.x * c.flip, -f.dy.y) / c.size);
 #endif
   return vec3f(slopeOf(s.rg, c.flip), s.b);
 }

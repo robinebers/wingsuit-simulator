@@ -85,8 +85,8 @@ fn groundTexel(p: vec2f, dx: vec2f, dy: vec2f, layer: u32, index: f32, angle: f3
   // East and south to right and down in the image.
   let m = mat2x2f(c, -s, s, c);
   let st = m * p / size + r.wx * 7.0;
-  let d = textureSampleGrad(detailTex, sLinearRepeat, st, layer, m * dx / size, m * dy / size);
-  let q = textureSampleGrad(surfaceTex, sLinearRepeat, st, layer, m * dx / size, m * dy / size);
+  let d = textureSampleGrad(detailTex, groundSampler, st, layer, m * dx / size, m * dy / size);
+  let q = textureSampleGrad(surfaceTex, groundSampler, st, layer, m * dx / size, m * dy / size);
   let g = slopeOf(q.rg, 1.0) * vec2f(1.0, -1.0);   // along image right and down
   let w = g * m;                                   // back to east and south
   return Ground((d.a - materials.shape[layer].z) * materials.shape[layer].y, vec3f(w.x, 0.0, w.y), d.rgb * 2.0, q.b, q.a);

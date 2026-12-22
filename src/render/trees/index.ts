@@ -2,6 +2,7 @@
 import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, type Engine, type FrameInfo, type Module } from '../../engine/engine';
 import { loadCliffField, standOnCliffs, TERRAIN_DRAWS_CLIFFS, type CliffField } from './cliffs';
 import { loadManifest, loadTrees, type TreeData } from './data';
+import { finerSampler } from '../../engine/assets';
 import { yieldToMain } from '../../engine/assets/gpu';
 import { cleanSurvey } from './survey';
 
@@ -111,7 +112,7 @@ export default function createTrees(): Module {
       placeLayout = device.createBindGroupLayout({ label: 'place trees', entries: [ro(0, C), ro(1, C), rw(2), rw(3), uni(4, C), ro(5, C)] });
       cullLayout = device.createBindGroupLayout({ label: 'cull trees', entries: [uni(0, C), ro(1, C), ro(2, C), ro(3, C), rw(4), rw(5), rw(6), rw(7)] });
       const tex = (binding: number) => ({ binding, visibility: F, texture: { viewDimension: '2d-array' as const } });
-      drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6)] });
+      drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6), ...[7, 8].map((binding) => ({ binding, visibility: F, sampler: {} }))] });
 
       const compute = (path: string, entryPoint: string, layout: GPUBindGroupLayout) =>
         device.createComputePipelineAsync({ label: `${path} ${entryPoint}`, layout: eng.pipelineLayout(eng.layouts.frame, none, layout), compute: { module: eng.shader(`render/trees/${path}`), entryPoint } });
@@ -169,10 +170,13 @@ export default function createTrees(): Module {
       const buf = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
       cullGroup = device.createBindGroup({ label: 'cull trees', layout: cullLayout, entries: [buf(0, view), buf(1, data.variants), buf(2, data.cells), buf(3, data.trees), buf(4, chunks), buf(5, dispatch), buf(6, args), buf(7, instances)] });
       const all = (t: GPUTexture) => t.createView({ dimension: '2d-array' });
-      drawGroup = device.createBindGroup({
+      const draw = (mip: number) => device.createBindGroup({
         label: 'draw trees', layout: drawLayout,
-        entries: [buf(0, view), buf(1, data.variants), buf(2, data.verts), buf(3, instances), { binding: 4, resource: all(data.detail) }, { binding: 5, resource: all(data.color) }, { binding: 6, resource: all(data.light) }],
+        entries: [buf(0, view), buf(1, data.variants), buf(2, data.verts), buf(3, instances), { binding: 4, resource: all(data.detail) }, { binding: 5, resource: all(data.color) }, { binding: 6, resource: all(data.light) },
+          { binding: 7, resource: finerSampler(device, mip, { addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 }) }, { binding: 8, resource: finerSampler(device, mip) }],
       });
+      drawGroup = draw(data.finer.mip);
+      data.finer.onFiner = (mip) => { drawGroup = draw(mip); };
       for (let l = 0; l < LISTS; l++) template.set([4, 0, 0, firsts[l]], l * 4);
       for (let l = 0; l < 6; l++) template[l * 4] = tris[l % 3] * 3;
       template[NEAR_LIST * 4] = tris[4] * 3;

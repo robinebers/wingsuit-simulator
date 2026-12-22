@@ -8,6 +8,7 @@
 #include "shaders/noise.wgsl"
 @group(2) @binding(1) var normalMaps: texture_2d_array<f32>;
 @group(2) @binding(2) var colorMaps: texture_2d_array<f32>;
+@group(2) @binding(4) var scans: sampler;
 override FADES: bool = false;
 #endif
 
@@ -53,8 +54,8 @@ fn octUv(d: vec3f) -> vec2f {
   let d = length(in.rel);
   // The mip follows from size and distance: derivatives of uv jump at the folds of the map.
   let lod = max(log2(d * frame.pixelAngle * 1024.0 / (half * 3.4)) + frame.mipBias + 0.35, 0.0);
-  let nt = textureSampleLevel(normalMaps, sLinearClamp, uv, shape.x, lod);
-  let ct = textureSampleLevel(colorMaps, sLinearClamp, uv, shape.x, max(lod - 1.0, 0.0));
+  let nt = textureSampleLevel(normalMaps, scans, uv, shape.x, lod);
+  let ct = textureSampleLevel(colorMaps, scans, uv, shape.x, max(lod - 1.0, 0.0));
   let tint = unpack4x8unorm(r.tint);
   let g = info.xy * 2.0 - 1.0;
   let gn = vec3f(g.x, sqrt(max(1.0 - dot(g, g), 0.0)), g.y);

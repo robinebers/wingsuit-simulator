@@ -6,8 +6,10 @@
 |---|---|
 | `pilot.glb` | skeleton, suit, harness, gear, helmet, visor, 13 clips, 14 morph targets |
 | `canopy.glb` | parachute with 12 morph targets for the opening, slider, ribs, pilot chute; line topology in the mesh `extras` |
-| `suit_color.png`, `gear_color.png` 4096², `canopy_color.png` 2048² | sRGB albedo, alpha = sheen (cloth) or F0 scale (hard gear) |
-| `suit_nra.png`, `gear_nra.png` 4096², `canopy_nra.png` 2048² | tangent normal x, y (0.5 = 0, y along +v, down in the image), roughness, occlusion. The layout of `loadLayerArray('normal-rough-ao')` |
+| `suit_color.avif`, `gear_color.avif` 4096², `canopy_color.avif` 2048² | sRGB albedo, alpha = sheen (cloth) or F0 scale (hard gear) |
+| `suit_nra.avif`, `gear_nra.avif` 4096², `canopy_nra.avif` 2048² | tangent normal x, y (0.5 = 0, y along +v, down in the image), roughness, occlusion. The layout of `loadLayerArray('normal-rough-ao')` |
+
+The images are made from PNG originals by `tools/textures/pack.py`, `small/` has a quarter of the pixels per side (assets.md, "Small images first").
 
 ## Frame and skeleton
 

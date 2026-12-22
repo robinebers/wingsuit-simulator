@@ -10,20 +10,20 @@ Code in `src/engine/assets/`, usage example at the top of its `index.ts`. It dep
 | `surf_*.gz`, `overlay_*.gz` | `loadSurfaceLevel(device, level, onProgress)` | `texture` r8uint, `cpu` classes |
 | `color_*.webp` | `loadColorLevel(device, level, { onProgress })` | bc7-rgba-unorm-srgb with all mips, alpha has no meaning |
 | material colour + height | `loadLayerArray(device, urls, { kind: 'detail-height' })` | bc7-rgba-unorm array, with `srgb: true` bc7-rgba-unorm-srgb |
-| material normal, roughness, occlusion | `loadNormalLayers(device, urls)` | two bc5-rg-unorm arrays: `normal` (x, y) and `roughAo` (roughness, occlusion) |
-| the same at half the memory | `loadLayerArray(device, urls, { kind: 'normal-rough-ao' })` | one bc7-rgba-unorm array |
+| material normal, roughness, occlusion | `loadLayerArray(device, urls, { kind: 'normal-rough-ao' })` | bc7-rgba-unorm array |
+| mips made offline, several layers per image | `loadStacks(device, stacks, { size, layers, ... })` | bc7-rgba-unorm(-srgb) array |
 | any single image | `loadTexture(device, url, { srgb, compress, wrap })` | rgba8unorm(-srgb) or compressed, with mips |
 | `.glb` | `loadGLB(url)` | typed arrays: meshes, morph targets, skins, nodes, animations, materials, embedded images |
 | anything else | `loadBytes`, `loadGzip`, `loadJSON` | |
 
 ## Packing of material images
 
-Lossless WebP or PNG, 2048², one file per layer, the images repeat.
+One file per layer, in any format the browser decodes. The shipped ones are AVIF, see below.
 
 - **Colour and height:** detail colour in rgb, height 0..1 in alpha.
 - **Normal, roughness, occlusion:** r = x * 0.5 + 0.5, g = y * 0.5 + 0.5, b = perceptual roughness (alpha = roughness²),
   a = ambient occlusion. z is positive and not stored: `z = sqrt(max(0, 1 - x*x - y*y))`. The loader does not flip green.
-- Alpha is data here. Everything arrives bit for bit, also under alpha 0, as long as the file itself is lossless.
+- Alpha is data here. Everything arrives as the file has it, also under alpha 0.
 - Mips keep normals at length 1. The length that averaging took away goes into the roughness (Toksvig), so distant rock
   does not start to glitter: `alpha'² = mean(alpha²) + 2 (1 - r) / r`, r = length of the mean normal.
 
@@ -36,11 +36,26 @@ PSNR in dB, decoded by the GPU's own hardware. Material values are from four sca
 | Aerial image, bc7 | 8 | 48.1, worst tile 44.6, mips 1 to 9 between 42.5 and 46.6 |
 | De-lit albedo L2 and L3, bc7 | 8 | 48.0 and 46.2 |
 | Colour + height, bc7 | 8 | 39 to 50 |
-| Normals in `loadNormalLayers` | 16 for all four channels | 34.6 to 44.8, roughness 48 to 53, occlusion 37 to 52 |
 | Normals in `normal-rough-ao` | 8 for all four channels | 26.9 to 40.3, roughness 31 to 38, occlusion 25 to 39 |
 
-Four channels that have nothing to do with each other are the worst case for BC7, and the encoder is at the limit of the
-format there. Use `loadNormalLayers` for everything that is seen up close.
+Four channels that have nothing to do with each other are the worst case for BC7, and the encoder is close to the limit of the
+format there.
+
+## Small images first
+
+The images of the materials, the rocks, the pilot, the trees and the roofs are not there for the first picture. Their loaders wait only for small
+versions, which are one of the mips and stay in use for it and all coarser ones. The images follow while the game runs (`finer.ts`):
+
+1. A `FinerSet` names the mip of the small versions and the place in the queue. Pass it to `loadLayerArray`, `loadTexture` or `loadStacks` as `finer`.
+2. Look the texture up with `finerSampler(device, set.mip)`: nothing finer than that mip is read. The finest mips are empty until the images are in them.
+3. Set `set.onFiner` when the bind groups are made. When every image of the set is there, it gets a mip that falls to 0 within a second or two.
+   Make the sampler and the bind group again each time.
+
+Workers download, decode and cut the images into strips. `GradualEncoder` uploads and compresses them on the GPU in slices of about
+1.5 ms per frame. Its costs per texel are from an M1, and timestamps tell how much faster or slower the device is.
+
+`tools/textures/pack.py` makes the files from the lossless originals, `tools/textures/trees.py` those of the trees. AVIF with 8 bits and full colour resolution,
+data channels without colour transform. The files are a little better than what BC7 leaves of them.
 
 ## Tests
 
@@ -56,8 +71,8 @@ node tools/tests/assets/run.mjs glb textures --built      # the production bundl
 node tools/tests/assets/startup.mjs --time                # where the time goes until the game is ready
 ```
 
-- `bc7exact`: the encoder predicts the error of every block, the hardware must agree on 1.8 million blocks. All partitions
-  and rotations are used.
+- `bc7exact`: the encoder predicts the error of every block, the hardware must agree on 1.8 million blocks. All
+  rotations are used.
 - `seams`: the same picture as 1, 4 and 16 tiles gives identical texels in every mip.
 - `height`: samples against the producer's checksums, mips and bounds against brute force, `peaks` against `src/sim/world.ts`.
 - `layers`: mips against a reference in double precision. `bc4best`: BC4 against all 65536 pairs of end points.
