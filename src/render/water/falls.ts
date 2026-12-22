@@ -122,7 +122,7 @@ export class Falls {
         { binding: 4, visibility: V | F, texture: { viewDimension: '3d' } },
         { binding: 5, visibility: V | F, texture: {} },
         { binding: 6, visibility: F, texture: { viewDimension: '2d-array' } },
-        { binding: 7, visibility: F, texture: { sampleType: 'depth' } },
+        { binding: 7, visibility: F, texture: { sampleType: 'unfilterable-float' } },
         buf(8, V | F, 'read-only-storage'), buf(9, V | F, 'read-only-storage'),
       ],
     });

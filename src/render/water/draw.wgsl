@@ -9,7 +9,7 @@
 @group(2) @binding(4) var spray3: texture_3d<f32>;           // see volume_noise.wgsl
 @group(2) @binding(5) var phaseTex: texture_2d<f32>;         // Mie scattering: x angle 0..180 deg, row 0 spray, row 1 fine mist
 @group(2) @binding(6) var cometTex: texture_2d_array<f32>;   // clump * 6 + age
-@group(2) @binding(7) var sceneDepth: texture_depth_2d;
+@group(2) @binding(7) var sceneDepth: texture_2d<f32>;
 @group(2) @binding(8) var<storage, read> comets: array<Comet>;
 @group(2) @binding(9) var<storage, read> sway: array<vec4f>;  // see fall_table.wgsl
 
@@ -37,7 +37,7 @@ fn sprayPhase(dir: vec3f, fine: f32) -> vec3f {
 
 /** Metres along the view ray to the opaque scene. */
 fn sceneDistance(px: vec2f, dir: vec3f) -> f32 {
-  let d = textureLoad(sceneDepth, vec2i(px), 0);
+  let d = textureLoad(sceneDepth, vec2i(px), 0).x;
   return linearDepth(d) / max(dot(dir, frame.camFwd), 1e-3);
 }
 

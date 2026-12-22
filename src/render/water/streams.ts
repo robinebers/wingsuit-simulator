@@ -47,7 +47,7 @@ export class Streams {
       label: 'water layer',
       entries: [
         { binding: 0, visibility: VF, buffer: {} },
-        { binding: 1, visibility: VF, texture: { sampleType: 'depth' } },
+        { binding: 1, visibility: VF, texture: { sampleType: 'unfilterable-float' } },
         { binding: 2, visibility: VF, texture: { viewDimension: '3d' } },
         store(3), store(4), store(5), store(6),
       ],
