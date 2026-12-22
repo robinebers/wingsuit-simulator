@@ -4,6 +4,14 @@ import { AssetError, fetchBytes, free } from './fetch';
 import { parseGLB, transferables } from './glb';
 import type { Job, Reply } from './pool';
 
+/**
+ * Texels per strip. Chrome's GPU process needs 4 ms for a whole picture of 2048² and less than 1 ms for this much. Safari copies the whole
+ * bitmap for every part of it that is uploaded (6 to 11 ms on the main thread), so the cutting has to happen here.
+ */
+const STRIP = 1 << 19;
+/** These two options keep every channel exactly as stored, also under alpha 0. WebCodecs' ImageDecoder does not. */
+const AS_STORED: ImageBitmapOptions = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' };
+
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const running = new Map<number, AbortController>();
 
@@ -24,12 +32,18 @@ async function run(job: Job, onBytes: (n: number, total: number) => void, signal
       if (data.byteLength) free(data);
       return { result: h, transfer: [h.buffer] };
     }
-    case 'image': {
-      // These two options keep every channel exactly as stored, also under alpha 0. WebCodecs' ImageDecoder does not.
+    case 'image':
+    case 'strips': {
       const file = new Blob([data]);
       free(data);
-      const image = await createImageBitmap(file, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      return { result: image, transfer: [image] };
+      const image = await createImageBitmap(file, AS_STORED);
+      if (job.kind === 'image') return { result: image, transfer: [image] };
+      const { width, height } = image;
+      const rows = Math.max(4, Math.floor(STRIP / width));
+      const strips: ImageBitmap[] = [];
+      for (let y = 0; y < height; y += rows) strips.push(await createImageBitmap(image, 0, y, width, Math.min(rows, height - y), AS_STORED));
+      image.close();
+      return { result: { width, height, strips }, transfer: strips };
     }
     case 'glb': {
       const g = parseGLB(data);

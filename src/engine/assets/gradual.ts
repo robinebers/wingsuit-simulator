@@ -2,15 +2,14 @@ import { type BlockFormat, BlockEncoder } from './bcn';
 import { fillPipeline, mipSize } from './gpu';
 import { reduce, reducer } from './mips';
 import normals from './normals.wgsl?raw';
+import type { Strips } from './pool';
 
 /** Intermediate mips. Colour stays sRGB encoded in them, which spends the precision evenly. */
 const CHAIN = 'rgba16float';
 /** Rows per piece of GPU work: one workgroup, which is 8 blocks high. */
 const ROWS = 32;
-/** Texels per upload. A whole picture of 2048² keeps the GPU process of Chrome busy for 4 ms, this for less than 1 ms. */
-const UPLOAD = 1 << 19;
 /** GPU milliseconds per million texels on an M1. Timestamps say how much faster or slower this device is. */
-const COST = { upload: 0.5, reduce: 5, compress: { 'bc7-opaque': 9, bc7: 30, 'bc7-normals': 32, bc5: 8, 'bc5-ba': 8, bc4: 4 } };
+const COST = { upload: 2, reduce: 5, compress: { 'bc7-opaque': 9, bc7: 30, 'bc7-normals': 32, bc5: 8, 'bc5-ba': 8, bc4: 4 } };
 
 export interface GradualOptions {
   format: BlockFormat;
@@ -23,7 +22,7 @@ export interface GradualOptions {
   wrap?: boolean;
 }
 
-interface Job { picture: ImageBitmap; texture: GPUTexture; layer: number; first: number; done: () => void }
+interface Job { picture: Strips; texture: GPUTexture; layer: number; first: number; done: () => void }
 
 /** Compresses pictures while the game runs, a slice per frame. */
 export class GradualEncoder {
@@ -68,10 +67,10 @@ export class GradualEncoder {
   get pending() { return this.jobs.length; }
 
   /**
-   * Resolves when every mip of the picture is in `layer` of `texture`, from its mip `first` on. Closes the picture. One picture at a time,
+   * Resolves when every mip of the picture is in `layer` of `texture`, from its mip `first` on. Closes the strips. One picture at a time,
    * the others queue.
    */
-  add(picture: ImageBitmap, texture: GPUTexture, layer: number, first = 0): Promise<void> {
+  add(picture: Strips, texture: GPUTexture, layer: number, first = 0): Promise<void> {
     return new Promise((done) => this.jobs.push({ picture, texture, layer, first, done }));
   }
 
@@ -90,7 +89,7 @@ export class GradualEncoder {
   }
 
   destroy() {
-    for (const j of this.jobs) j.picture.close();
+    for (const j of this.jobs) for (const s of j.picture.strips) s.close();
     this.jobs = [];
     for (const r of [this.image, this.chain, ...this.means, this.blocks, ...this.used]) r?.destroy();
     this.clock?.destroy();
@@ -103,7 +102,7 @@ export class GradualEncoder {
     const n = mipSize(size, mip);
     const perRow = (cost: number) => (cost * (this.phase === 'upload' ? 1 : (this.clock?.pace ?? 1.5)) * n) / 1e6;
     const row = perRow(this.phase === 'compress' ? COST.compress[this.o.format] : COST[this.phase]);
-    const unit = this.phase === 'upload' ? Math.ceil(UPLOAD / n) : ROWS;
+    const unit = this.phase === 'upload' ? j.picture.strips[0].height : ROWS;
     const units = Math.max(must ? 1 : 0, Math.floor(ms / (row * unit)));
     if (!units) return 0;
     const y = this.row;
@@ -111,8 +110,12 @@ export class GradualEncoder {
     this.row += h;
     const last = this.row >= n;
     if (this.phase === 'upload') {
-      device.queue.copyExternalImageToTexture({ source: j.picture, origin: [0, y] }, { texture: this.image, origin: [0, y] }, [n, h]);
-      if (last) { j.picture.close(); this.next('compress'); }
+      for (let k = y; k < y + h; k += unit) {
+        const source = j.picture.strips.shift()!;
+        device.queue.copyExternalImageToTexture({ source }, { texture: this.image, origin: [0, k] }, [n, source.height]);
+        source.close();
+      }
+      if (last) this.next('compress');
     } else if (this.phase === 'reduce') {
       this.reduce(encoder, y, h);
       if (last) this.next('compress');
