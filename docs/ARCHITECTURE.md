@@ -57,6 +57,7 @@ that in Chrome, for tests.
 - Compile time decides how long a first visit takes. In Safari's engine nearly all of it goes into **kinds of textures**: sample type or
   storage access, plus dimension. Every kind that an entry point uses costs 0.35 s on an M1, code hardly anything. So use few kinds per
   entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
+  Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
   Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
 - Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.

@@ -22,7 +22,7 @@ pause just work, and two runs give the same picture.
 | `river_near.wgsl` | real wave geometry for the river within 75 m |
 | `lakes.ts`, `lake.wgsl` | the 52 small lakes and reservoirs of L1. Thun and Brienz belong to terrain |
 | `air.ts`, `air.wgsl` | snow plumes on ridges, blown grains, ice crystals, dust and pollen, insects, cloud droplets, spray at the camera |
-| `volume_noise.wgsl` | tiling 3D noise (96 x 96 x 256), made on the GPU at start |
+| `volume_noise.wgsl` | tiling 3D noise (96 x 96 x 256), made on the GPU at start (`src/engine/grown.ts`) |
 
 ## How a fall works
 
