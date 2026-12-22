@@ -44,6 +44,19 @@ async function part<T>(path: string): Promise<T | null> {
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 
+/** Phones take the GPU away from pages in the background. Starting again helps, unless it has just been tried: then the memory is too small. */
+function restart(giveUp: () => void) {
+  const key = 'wing.gpu-lost';
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(key)) < 120e3) return giveUp();
+    sessionStorage.setItem(key, String(Date.now()));
+  } catch {
+    return giveUp(); // private window: we could not tell that we are going in circles
+  }
+  if (document.hidden) document.addEventListener('visibilitychange', () => location.reload(), { once: true });
+  else location.reload();
+}
+
 async function boot() {
   // Everything that needs nothing else starts at once.
   const only = params.get('only')?.split(',');
@@ -51,7 +64,7 @@ async function boot() {
   const wanted = MODULE_ORDER.filter((name) => moduleFiles[`./render/${name}/index.ts`] && !off.includes(name) && !(only && !only.includes(name)));
   const files = Promise.allSettled(wanted.map((name) => moduleFiles[`./render/${name}/index.ts`]()));
   const simFile = off.includes('sim') ? null : part<typeof import('./sim')>('./sim/index.ts');
-  const audioFile = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts');
+  const audioReady = params.has('nosound') ? null : part<typeof import('./audio')>('./audio/index.ts').then((m) => m?.createAudio() ?? null).catch((e) => (console.error('[audio]', e), null));
   const gpu = createDevice();
   gpu.catch(() => {}); // reported below
   warmUpWorkers();
@@ -61,6 +74,7 @@ async function boot() {
 
   try {
     const device = await gpu;
+    void device.lost.then(({ reason }) => reason !== 'destroyed' && restart(() => ui?.showError(uiModule!.GPU_LOST.title, uiModule!.GPU_LOST.detail)));
     compileLoaders(device);
     const eng = new Engine(device, canvas);
     (await files).forEach((file, i) => {
@@ -116,7 +130,7 @@ async function boot() {
     const state = sim?.state ?? createGameState();
     const weather = createWeather(params.get('weather') ?? undefined);
 
-    const audio = (await audioFile)?.createAudio() ?? null;
+    const audio = await audioReady;
     const wake = () => void audio?.init().catch((e) => console.error('[audio]', e));
     window.addEventListener('keydown', wake, { once: true });
     window.addEventListener('pointerdown', wake, { once: true });
@@ -159,7 +173,8 @@ async function boot() {
 
     // Behind the loading screen nobody minds slow frames, so the ground around the first camera is built as fast as the GPU can.
     // The tools (?still) do without: every run has to start from the same state.
-    if (!params.has('still')) {
+    const still = params.has('still');
+    if (!still) {
       const warmUp = performance.now();
       let most = 1;
       do {
@@ -174,6 +189,7 @@ async function boot() {
       }
     }
     loading = false;
+    if (!still) void audio?.prepare();
 
     let frozen = false;
     let last = performance.now();
