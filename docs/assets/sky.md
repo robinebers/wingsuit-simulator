@@ -17,7 +17,7 @@ moment. Public functions are in `api.wgsl` (through `shaders/light.wgsl`), units
 
 ## Frame
 
-`prepare`: tables → light volume of the clouds (a slice per frame) → cloud shadow map (32 rows per frame) → sky light probe → air volume → camera
+`prepare`: tables → light volume of the clouds (a step of `BUILD` in `index.ts` per frame) → cloud shadow map (32 rows per frame) → sky light probe → air volume → camera
 probe. `shade`: tiles → cloud rays → composite. The composite leaves the distance of a cloud that covers a surface in the alpha of the lit image; the
 post module's `prep.wgsl` moves such a pixel with the wind.
 
@@ -52,7 +52,9 @@ Published values for a clear sky are met as well: zenith 1.7 kcd/m² at 36° sun
   (-560, 800). Clear air 260 m around the exit. Thick cloud over every shower (`showerAt`). Storm cells grow up to 5 km above the deck.
 - **Light.** Direct beam with the exact droplet phase function, a broad lobe for the next few scatterings, and radiative diffusion in closed form for the rest (see
   `cloudRadiance`). Sunlit tops come out at 20 to 25 kcd/m², undersides at 4 to 7, storm bases below 1.
-- **Light volume.** 384 x 384 x 48 texels on a warped grid (43 m in the middle, coarser outside, 65 km each way), rebuilt over 14 frames into a second copy and swapped.
+- **Light volume.** 384 x 384 x 48 texels on a warped grid (43 m in the middle, coarser outside, 65 km each way), rebuilt over 21 frames into a second copy and swapped. Nothing here may be
+  computed completely in one frame of a flight: a frame takes every n-th group of rows (`spreadRow`), so that each costs about the same. Only a cut, new
+  terrain or a sudden change of haze computes everything at once.
 - **Drawing.** One ray per 3 x 3 pixels, another pixel each frame; one per 4 x 4 inside a cloud. The history follows the clouds, a depth-aware upsample fills in
   what the history cannot. A coarse pass finds the parts of each ray that can hit cloud first.
 

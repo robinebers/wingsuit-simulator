@@ -117,7 +117,7 @@ fn coneDepth(p: vec3f, dir: vec3f, first: f32, steps: i32, grow: f32) -> f32 {
   return tau;
 }
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = vec3u(id0.x, spreadRow(id0.y, 4u, skyU.turn.y, skyU.every.y), id0.z);
+  let id = vec3u(id0.x, spreadRow(id0.y, 4u, skyU.turn.x, skyU.every.x), id0.z);
   let p = voxel(vec3f(id), SIZE);
   let uvw = (vec3f(id) + 0.5) / SIZE;
   let gap = max(0.0, textureSampleLevel(gapTex, sLinearClamp, uvw, 0.0).r - 12.0);

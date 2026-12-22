@@ -11,12 +11,10 @@ const SKYVIEW = [160, 160] as const;
 const MULTI = [1024, 38] as const;
 /** Linear sRGB illuminance of the sun outside the atmosphere in klux: solar spectrum ASTM G-173, CIE 1931 observer. */
 const TRUE_SUN = [144.8, 129.4, 127.2] as const;
-/**
- * The clouds' light volume is rebuilt over 15 frames of similar cost: map of the places, shape, mips and occupancy, distances, light.
- */
-const SHAPE_FRAMES = 4, LIGHT_FRAMES = 8;
-const MIP_FRAME = SHAPE_FRAMES + 1, GAP_FRAME = MIP_FRAME + 1;
-const BUILD_FRAMES = GAP_FRAME + 1 + LIGHT_FRAMES;
+/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same. */
+const BUILD = { env: 2, shape: 6, mips: 1, occupy: 1, gap: 3, light: 8 };
+type Step = keyof typeof BUILD;
+const STEPS = (Object.keys(BUILD) as Step[]).flatMap((name) => Array.from({ length: BUILD[name] }, (_, part) => ({ name, part })));
 /** The cloud shadow map and the sky view follow over this many frames, the tables behind them over TABLE_FRAMES when the haze has changed. */
 const SHADOW_FRAMES = 32, VIEW_FRAMES = 4, TABLE_FRAMES = 8;
 const U_BYTES = 16 * 9;
@@ -277,11 +275,10 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       const allView = full || jump || f.cut || Math.abs(f.state.sunElevation - elevation) > 0.004;
       const turn = f.index % VIEW_FRAMES;
       if (allView || turn === 0) elevation = f.state.sunElevation;
-      const turns = [Math.max(0, step - 1), Math.max(0, step - GAP_FRAME - 1), f.index % SHADOW_FRAMES, (turn * SKYVIEW[0]) / VIEW_FRAMES];
-      const every = [SHAPE_FRAMES, LIGHT_FRAMES, SHADOW_FRAMES];
       // Two parts for the transmittance, then six for the multiple scattering.
       const first = jump ? 0 : table < 2 ? table * 32 : (table - 2) * 8;
-      ui.set(full ? [0, 0, 0, 0, 1, 1, 1, first] : [turns[0], turns[1], turns[2], allView ? 0 : turns[3], ...every, first], 28);
+      const { name, part } = STEPS[step];
+      ui.set(full ? [0, 0, 0, 0, 1, 1, 0, first] : [part, f.index % SHADOW_FRAMES, allView ? 0 : (turn * SKYVIEW[0]) / VIEW_FRAMES, 0, BUILD[name], SHADOW_FRAMES, 0, first], 28);
       eng.queue.writeBuffer(uniform, 0, u);
 
       if (jump) {
@@ -296,24 +293,18 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       run('skyview', pass, [allView ? SKYVIEW[0] : SKYVIEW[0] / VIEW_FRAMES, SKYVIEW[1]], g.skyview);
 
       if (w.cloudCover > 0 || full) {
-        const at = (i: number) => full || step === i;
-        const wg = [4, 4, 4];
-        if (at(0)) run('env', pass, [MAP, MAP], g[`env${back}`]);
-        if (full || (step > 0 && step <= SHAPE_FRAMES)) run('shape', pass, [NX, full ? NX : NX / SHAPE_FRAMES, NZ], g.shape, g[`build${back}`], wg);
-        const half = [NX / 2, NX / 2, NZ / 2];
-        if (at(MIP_FRAME)) {
-          for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
-          run('occupy', pass, half, g.occupy, undefined, wg);
-        }
-        if (at(GAP_FRAME)) {
-          run('gap', pass, half, g.gap0, undefined, [GAP_RUN, 1, 1]);
-          run('gap', pass, half, g.gap1, undefined, [GAP_RUN, 1, 1]);
-          run('gap', pass, [half[2], half[0], half[1]], g.gap2, undefined, [GAP_RUN, 1, 1]);
-        }
-        if (full || step > GAP_FRAME) run('light', pass, [NX, full ? NX : NX / LIGHT_FRAMES, NZ], g[`light${back}`], undefined, wg);
+        const at = (step: Step) => full || name === step;
+        const share = (step: Step) => (full ? 1 : BUILD[step]);
+        const wg = [4, 4, 4], half = [NX / 2, NX / 2, NZ / 2];
+        if (at('env')) run('env', pass, [MAP, MAP / share('env')], g[`env${back}`]);
+        if (at('shape')) run('shape', pass, [NX, NX / share('shape'), NZ], g.shape, g[`build${back}`], wg);
+        if (at('mips')) for (let m = 1; m < 4; m++) run('mips', pass, [NX >> m, NX >> m, NZ >> m], g[`mips${m}`], undefined, wg);
+        if (at('occupy')) run('occupy', pass, half, g.occupy, undefined, wg);
+        if (at('gap')) for (let i = 0; i < 3; i++) if (full || part === i) run('gap', pass, i < 2 ? half : [half[2], half[0], half[1]], g[`gap${i}`], undefined, [GAP_RUN, 1, 1]);
+        if (at('light')) run('light', pass, [NX, NX / share('light'), NZ], g[`light${back}`], undefined, wg);
       }
       phase = full ? 0 : phase + 1;
-      if (full || phase >= BUILD_FRAMES) {
+      if (full || phase >= STEPS.length) {
         phase = 0;
         front = back;
         readY[front] = buildY;

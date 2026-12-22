@@ -6,7 +6,7 @@
 @group(2) @binding(1) var srcTex: texture_2d<f32>;
 @group(2) @binding(2) var outTex: texture_storage_2d<rgba16float, write>;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = vec2u(id0.x, id0.y + skyU.turn.z % 8u * (textureDimensions(outTex).y / 8u));
+  let id = vec2u(id0.x, id0.y + skyU.turn.y % 8u * (textureDimensions(outTex).y / 8u));
   var s = 0.0;
   for (var i = 0u; i < 16u; i++) { s += exp(-SHADOW_THIN * textureLoad(srcTex, id * 8u + vec2u(i & 3u, i >> 2u) * 2u + 1u, 0).r); }
   textureStore(outTex, id, vec4f(s / 16.0, 0.0, 0.0, 1.0));
@@ -17,7 +17,7 @@
 @group(2) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
 
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = vec2u(id0.x, spreadRow(id0.y, 8u, skyU.turn.z, skyU.every.z));
+  let id = vec2u(id0.x, spreadRow(id0.y, 8u, skyU.turn.y, skyU.every.y));
   let size = vec2f(textureDimensions(outTex));
   let q = unwarp((vec2f(id) + 0.5) / size);
   let slope = sunSlope();
