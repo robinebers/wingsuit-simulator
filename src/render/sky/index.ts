@@ -32,7 +32,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   let trans: GPUTexture, multi: GPUTexture, skyview: GPUTexture, air: GPUTexture, skyFix: GPUTexture, shadow: GPUTexture, shadowMean: GPUTexture, cirrus: GPUTexture;
   let shapeNoise: GPUTexture, detailNoise: GPUTexture, feat: GPUTexture, meanVol: GPUTexture;
   let gap: GPUTexture[], volA: GPUTexture[], volB: GPUTexture[], env: GPUTexture[];
-  let sh: GPUBuffer, rays: GPUBuffer, camBuf: GPUBuffer, axes: GPUBuffer[];
+  let sh: GPUBuffer, rays: GPUBuffer, camBuf: GPUBuffer, numbers: GPUBuffer[];
   let tile: GPUSampler;
   let g: Record<string, GPUBindGroup> = {};
   let cloudGroup: GPUBindGroup[] = [];
@@ -93,7 +93,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     tile = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
     sh = eng.buffer('sky irradiance', 144, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     rays = eng.buffer('sky probe rays', 256 * 32, GPUBufferUsage.STORAGE);
-    axes = [0, 1, 2].map((i) => eng.buffer(`sky gap axis ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
+    numbers = Array.from({ length: 8 }, (_, i) => eng.buffer(`sky number ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
     camBuf = eng.buffer('sky camera probe', 16, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     for (let i = 0; i < 3; i++) reads.push({ buf: d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false });
     uniform = eng.buffer('sky uniform', U_BYTES, GPUBufferUsage.UNIFORM);
@@ -122,11 +122,12 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   /** Tiling noise and its mips, once. */
   const bakeNoise = (eng: Engine) => {
     const { noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
-    for (const [bake, t] of [[k.shapeNoise, shapeNoise], [k.detailNoise, detailNoise]] as const)
-      alone(eng, 'sky noise', (pass) => {
-        bake.run(pass, [128, 128, 128], bake.group({ dst: view(t, 0) }), undefined, [4, 4, 4]);
+    for (const [bake, t] of [[k.shapeNoise, shapeNoise], [k.detailNoise, detailNoise]] as const) {
+      for (const part of numbers) alone(eng, 'sky noise', (pass) => bake.run(pass, [128, 128, 16], bake.group({ dst: view(t, 0), part }), undefined, [4, 4, 4]));
+      alone(eng, 'sky noise mips', (pass) => {
         for (let m = 1; m < 7; m++) km.run(pass, [128 >> m, 128 >> m, 128 >> m], km.group({ src: view(t, m - 1), dst: view(t, m) }), undefined, [4, 4, 4]);
       });
+    }
     alone(eng, 'sky cirrus', (pass) => {
       kc.run(pass, [1024, 1024], kc.group({ dst: view(cirrus, 0) }));
       for (let m = 1; m < 8; m++) kcm.run(pass, [1024 >> m, 1024 >> m], kcm.group({ src: view(cirrus, m - 1), dst: view(cirrus, m) }));
@@ -153,7 +154,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       g[`light${i}`] = k.light.group({ ...base, volTex: view(meanVol), gapTex: view(gap[1]), outA: view(volA[i]), outB: view(volB[i]) });
       g[`mips${i + 1}`] = k.mips.group({ ...base, srcTex: view(meanVol, i), dstTex: view(meanVol, i + 1) });
     }
-    for (let i = 0; i < 3; i++) g[`gap${i}`] = k.gap.group({ ...base, inTex: view(gap[i % 2]), outTex: view(gap[1 - (i % 2)]), axis: axes[i] });
+    for (let i = 0; i < 3; i++) g[`gap${i}`] = k.gap.group({ ...base, inTex: view(gap[i % 2]), outTex: view(gap[1 - (i % 2)]), axis: numbers[i] });
     g.mips3 = k.mips.group({ ...base, srcTex: view(meanVol, 2), dstTex: view(meanVol, 3) });
     const noise = { shapeTex: view(shapeNoise), detailTex: view(detailNoise), sTile: tile };
     cloudGroup = [0, 1].map((i) => k.trace.group({ ...noise, envTex: view(env[i]), lightA: view(volA[i]), lightB: view(volB[i]) }, 3));

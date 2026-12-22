@@ -150,8 +150,8 @@ export class GroundLight {
       p.end();
       eng.queue.submit([e.finish()]);
     };
-    for (let y = 0; y < 4096; y += 128) slice(1, 4096, y, 128);
-    for (let y = 0; y < 1024; y += 512) slice(2, 1024, y, 512);
+    for (let y = 0; y < 4096; y += 64) slice(1, 4096, y, 64);
+    for (let y = 0; y < 1024; y += 256) slice(2, 1024, y, 256);
 
     const soften = d.createCommandEncoder({ label: 'horizon soften' });
     const p = soften.beginComputePass();
