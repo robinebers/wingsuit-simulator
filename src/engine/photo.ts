@@ -82,7 +82,8 @@ export class Photo implements Module {
     this.want(camera.pos, camera.vel, 3, 200);
     // Tools look at places far from the pilot.
     if (Math.hypot(state.pos[0] - camera.pos[0], state.pos[2] - camera.pos[2]) < FIRST_REACH) this.want(state.pos, state.vel, 5, 300);
-    if (state.phase === 'title') for (const h of this.homes) this.want(h, h, 0, REACH - HOME_REACH);
+    // The exits get what places are left.
+    if (state.phase === 'title') for (const h of this.homes) for (const t of this.tiles) if (away(t, h[0], h[2]) < HOME_REACH) t.distance = Math.min(t.distance, REACH);
     this.load();
   }
 
@@ -101,13 +102,13 @@ export class Photo implements Module {
       let next: Tile | undefined;
       let last: Tile | undefined;
       for (const t of this.tiles) {
-        if (t.state === 'none' && t.file && t.distance < REACH && (!next || t.distance < next.distance)) next = t;
+        if (t.state === 'none' && t.file && t.distance <= REACH && (!next || t.distance < next.distance)) next = t;
         if (t.state === 'there' && (!last || t.distance > last.distance)) last = t;
       }
       if (!next) return;
       let slot = this.free.pop();
       if (slot === undefined) {
-        if (!last || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
+        if (!last || last.distance === next.distance || last.distance < Math.min(REACH, next.distance + LEVELS[0].size / SIDE / 2)) return;
         slot = last.slot;
         last.state = 'none';
       }
