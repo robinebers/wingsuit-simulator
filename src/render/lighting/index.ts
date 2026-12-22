@@ -59,7 +59,7 @@ export default function createLighting(): Module {
 
   return {
     name: 'lighting',
-    async init(eng) {
+    async pipelines(eng) {
       const d = eng.device;
       const { frame, light } = eng.layouts;
       const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
@@ -71,19 +71,24 @@ export default function createLighting(): Module {
 
       shadows = new TerrainShadows(eng);
       ground = new GroundLight(eng);
-      fit = new CascadeFit(eng, tune);
-      const floor = (fit.floor = await CliffFloor.load(eng));
-      tune.debug = params.get('debug') ?? '';
       [prep, gtao, resolve] = await Promise.all([
         pipe('ao prep', 'ao', { PREP: true }, frame, prepLayout),
         pipe('gtao', 'ao', { GTAO: true }, frame, gtaoLayout),
         pipe('resolve', 'resolve', { DEBUG: params.has('debug') }, frame, light, resolveLayout),
-        shadows.init(floor),
-        ground.init(floor),
+        shadows.pipelines(),
+        ground.pipelines(),
       ]);
+    },
+
+    async init(eng, compiled) {
+      fit = new CascadeFit(eng, tune);
+      const floor = (fit.floor = await CliffFloor.load(eng));
+      tune.debug = params.get('debug') ?? '';
+      shadows.init(floor);
+      ground.init(floor);
       if (params.has('lighttest')) {
         testObjects = (await import('./testObjects')).default();
-        await testObjects.init?.(eng);
+        await testObjects.init?.(eng, compiled);
       }
     },
 

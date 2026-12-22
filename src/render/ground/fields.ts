@@ -50,6 +50,7 @@ export class Fields {
 
   private origins: ([number, number] | null)[] = CELLS.map(() => null);
   private seenFrameGroup?: GPUBindGroup;
+  private seenPhoto = 0;
   private queue: { rect: Rect; layer: number }[] = [];
   private wash = 0;
   private pressIndex = 0;
@@ -104,6 +105,10 @@ export class Fields {
     } catch {
       // No exits, no stage.
     }
+  }
+
+  async pipelines() {
+    const { eng } = this;
     const empty = eng.device.createBindGroupLayout({ entries: [] });
     const make = (label: string, path: string, entryPoint: string, layout: GPUPipelineLayout) =>
       eng.device.createComputePipelineAsync({ label, layout, compute: { module: eng.shader(path), entryPoint } });
@@ -126,6 +131,12 @@ export class Fields {
     if (this.seenFrameGroup !== eng.bind.frame) {
       this.seenFrameGroup = eng.bind.frame;
       this.origins = CELLS.map(() => null);
+    }
+    // Sharper photo next to the camera. Cells of 4 m show none of it.
+    const { photo } = eng.world;
+    if (photo && photo.version !== this.seenPhoto) {
+      this.seenPhoto = photo.version;
+      this.origins[0] = this.origins[1] = null;
     }
     this.queue.length = 0;
     CELLS.forEach((cell, layer) => {

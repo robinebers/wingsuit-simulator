@@ -92,6 +92,19 @@ class Pool {
   }
 }
 
+export interface MesherPipelines { layout: GPUBindGroupLayout; listLayout: GPUBindGroupLayout; pipelines: Map<string, GPUComputePipeline> }
+export async function mesherPipelines(eng: Engine, ground: GPUBindGroupLayout, firstInstance: number): Promise<MesherPipelines> {
+  const { device, layouts } = eng;
+  const buffer = (binding: number, type: GPUBufferBindingType, hasDynamicOffset = false) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type, hasDynamicOffset } });
+  const layout = device.createBindGroupLayout({ label: 'terrain mesher', entries: [buffer(0, 'uniform', true), ...[1, 2, 3, 4, 5, 6].map((i) => buffer(i, 'storage'))] });
+  const listLayout = device.createBindGroupLayout({ label: 'terrain lists', entries: [buffer(0, 'storage'), buffer(1, 'uniform')] });
+  const module = eng.shader('render/terrain/mesh.wgsl', { MESH: true, BATCH, BATCHES, MAX_VERTICES, MAX_QUADS, MAX_EDGES, FIRST_INSTANCE: firstInstance });
+  const all = eng.pipelineLayout(layouts.frame, listLayout, layout, ground);
+  const names = [...new Set(PASSES.map(([entryPoint]) => entryPoint))];
+  const pipelines = await Promise.all(names.map((entryPoint) => device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout: all, compute: { module, entryPoint } })));
+  return { layout, listLayout, pipelines: new Map(names.map((name, i) => [name, pipelines[i]])) };
+}
+
 export class Mesher {
   readonly vertexBuffer: GPUBuffer;
   readonly indexBuffer: GPUBuffer;
@@ -104,11 +117,9 @@ export class Mesher {
   /** Largest mesh so far, to see how close the slot limits are. */
   largest = [0, 0];
 
-  private pipelines = new Map<string, GPUComputePipeline>();
+  private pipelines: Map<string, GPUComputePipeline>;
   private bind: GPUBindGroup;
-  private layout: GPUBindGroupLayout;
-  private listLayout: GPUBindGroupLayout;
-  private listBinds: GPUBindGroup[];
+  private lists: GPUBindGroup[];
   private batches: GPUBuffer;
   /** Lengths of the lists, the lists and the lattices, see mesh.wgsl. */
   private work: GPUBuffer;
@@ -129,7 +140,8 @@ export class Mesher {
   private calm = 0;
   private quiet = 0;
 
-  constructor(private eng: Engine, private res: Resources, private firstInstance: number) {
+  constructor(private eng: Engine, private res: Resources, { layout, listLayout, pipelines }: MesherPipelines) {
+    this.pipelines = pipelines;
     const { device } = eng;
     const { STORAGE, COPY_SRC, COPY_DST, VERTEX, INDEX, INDIRECT } = GPUBufferUsage;
     const make = (label: string, size: number, usage: GPUBufferUsageFlags = STORAGE) => device.createBuffer({ label: `terrain ${label}`, size, usage });
@@ -143,31 +155,19 @@ export class Mesher {
     this.work = make('mesher', (BATCHES * LISTS + BATCH * (LIST_WORDS + GRID_WORDS)) * 4, STORAGE | COPY_DST);
     this.dispatches = [0, 1].map(() => make('dispatches', BATCHES * LISTS * 16, STORAGE | INDIRECT | COPY_DST));
 
-    const compute = (binding: number, type: GPUBufferBindingType, hasDynamicOffset = false) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type, hasDynamicOffset } });
     const buffers = [
       make('columns', BATCH * COLUMNS * 40),
       this.work,
       make('edges', MAX_EDGES * 16),
       this.slotArguments, this.slotVertices, this.slotIndices,
     ];
-    this.layout = device.createBindGroupLayout({ label: 'terrain mesher', entries: [compute(0, 'uniform', true), ...buffers.map((_, i) => compute(i + 1, 'storage'))] });
     this.bind = device.createBindGroup({
-      label: 'terrain mesher', layout: this.layout,
+      label: 'terrain mesher', layout,
       entries: [{ binding: 0, resource: { buffer: this.batches, size: BATCH_BYTES } }, ...buffers.map((buffer, i) => ({ binding: i + 1, resource: { buffer } }))],
     });
-    this.listLayout = device.createBindGroupLayout({ label: 'terrain lists', entries: [compute(0, 'storage'), compute(1, 'uniform')] });
-    this.listBinds = [[0, 0], [1, 0], [0, 1]].map(([second, parents]) => device.createBindGroup({
-      label: 'terrain lists', layout: this.listLayout,
+    this.lists = [[0, 0], [1, 0], [0, 1]].map(([second, parents]) => device.createBindGroup({
+      label: 'terrain lists', layout: listLayout,
       entries: [{ binding: 0, resource: { buffer: this.dispatches[second] } }, { binding: 1, resource: { buffer: eng.buffer('terrain parents', new Uint32Array([parents, 0, 0, 0]), GPUBufferUsage.UNIFORM) } }],
-    }));
-  }
-
-  async init() {
-    const { device, layouts } = this.eng;
-    const module = this.eng.shader('render/terrain/mesh.wgsl', { MESH: true, BATCH, BATCHES, MAX_VERTICES, MAX_QUADS, MAX_EDGES, FIRST_INSTANCE: this.firstInstance });
-    const layout = this.eng.pipelineLayout(layouts.frame, this.listLayout, this.layout, this.res.layout);
-    await Promise.all([...new Set(PASSES.map(([entryPoint]) => entryPoint))].map(async (entryPoint) => {
-      this.pipelines.set(entryPoint, await device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout, compute: { module, entryPoint } }));
     }));
   }
 
@@ -241,7 +241,7 @@ export class Mesher {
         pass.setBindGroup(2, this.bind, [b * BATCH_BYTES]);
         for (const [entryPoint, lists, over] of PASSES) {
           pass.setPipeline(this.pipelines.get(entryPoint)!);
-          pass.setBindGroup(1, this.listBinds[lists]);
+          pass.setBindGroup(1, this.lists[lists]);
           if (typeof over === 'number') pass.dispatchWorkgroupsIndirect(this.dispatches[over < 2 ? 0 : 1], (b * LISTS + over) * 16);
           else pass.dispatchWorkgroups(...over(Math.min(BATCH, n - b * BATCH)));
         }

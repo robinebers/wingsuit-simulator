@@ -2,7 +2,7 @@ import type { Strike, Thunder } from './thunder';
 import type { Bank, Delivery, Order } from './worker';
 
 /**
- * Orders sounds from the worker that paints them. The bank is ordered at once, so it is ready before the first click
+ * Orders sounds from the worker that paints them. The bank is ordered at once, so it is usually ready before the first click
  * allows any sound. Thunder is painted per flash: its own sound needs seconds to arrive, which is plenty of time.
  */
 export class Painter {

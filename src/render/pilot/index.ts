@@ -46,6 +46,7 @@ class Pilot implements Module {
   private params!: GPUBuffer;
   private root!: GPUBuffer;
   private bones!: GPUBuffer;
+  private layouts!: Record<'skin' | 'draw' | 'shadow' | 'shape' | 'line', GPUBindGroupLayout>;
   private skinPipe!: GPUComputePipeline;
   private framePipe!: GPUComputePipeline;
   private drawPipe!: GPURenderPipeline;
@@ -84,20 +85,8 @@ class Pilot implements Module {
   private clock = 0;
   private standing = false;
 
-  async init(eng: Engine) {
+  async pipelines(eng: Engine) {
     const d = eng.device;
-    const base = { base: '/pilot/' };
-    const [glb, chuteGlb, chuteColor, chuteNra, color, nra] = await Promise.all([
-      loadGLB('pilot.glb', base),
-      loadGLB('canopy.glb', base),
-      loadLayerArray(d, ['canopy_color.png'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour' }),
-      loadLayerArray(d, ['canopy_nra.png'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals' }),
-      loadLayerArray(d, ['suit_color.png', 'gear_color.png'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour' }),
-      loadLayerArray(d, ['suit_nra.png', 'gear_nra.png'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals' }),
-    ]);
-    this.anim = new Animator(glb);
-    const mesh = this.upload(eng, glb);
-
     const ro: GPUBufferBindingLayout = { type: 'read-only-storage' };
     const skinLayout = d.createBindGroupLayout({
       label: 'pilot skin',
@@ -116,11 +105,15 @@ class Pilot implements Module {
       ],
     });
     const shadowLayout = d.createBindGroupLayout({ label: 'pilot shadow', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+    const shapeLayout = d.createBindGroupLayout({ label: 'canopy shape', entries: [{ binding: 0, visibility: C, buffer: {} }, ...[1, 2, 3].map((binding) => ({ binding, visibility: C, buffer: ro })), ...[4, 5].map((binding) => ({ binding, visibility: C, buffer: { type: 'storage' as const } }))] });
+    const lineLayout = d.createBindGroupLayout({ label: 'canopy lines', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+    this.layouts = { skin: skinLayout, draw: drawLayout, shadow: shadowLayout, shape: shapeLayout, line: lineLayout };
     const empty = d.createBindGroupLayout({ entries: [] });
     const skinModule = eng.shader('render/pilot/skin.wgsl');
     const draw = eng.shader('render/pilot/draw.wgsl');
     const shadow = eng.shader('render/pilot/shadow.wgsl');
     const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `pilot ${entryPoint}`, layout: eng.pipelineLayout(skinLayout), compute: { module: skinModule, entryPoint } });
+    const canopy = this.canopyPipelines(eng, lineLayout, shapeLayout, empty);
     [this.skinPipe, this.framePipe, this.drawPipe, this.shadowPipe] = await Promise.all([
       compute('skin'), compute('frames'),
       d.createRenderPipelineAsync({
@@ -134,41 +127,13 @@ class Pilot implements Module {
         depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT },
       }),
     ]);
-
-    const st = GPUBufferUsage.STORAGE;
-    const pos = [0, 1].map((i) => eng.buffer(`pilot positions ${i}`, this.total * 16, st));
-    const frames = eng.buffer('pilot frames', this.total * 8, st);
-    this.params = eng.buffer('pilot params', this.p.byteLength, GPUBufferUsage.UNIFORM);
-    this.root = eng.buffer('pilot root', 160, GPUBufferUsage.UNIFORM);
-    this.bones = eng.buffer('pilot bones', this.anim.skin, st);
-    const b = (buffer: GPUBuffer) => ({ buffer });
-    for (const i of [0, 1]) {
-      this.skinBind.push(d.createBindGroup({ layout: skinLayout, entries: [this.params, mesh.verts, mesh.morphs, mesh.links, this.bones, pos[i], frames].map((x, binding) => ({ binding, resource: b(x) })) }));
-      this.drawBind.push(d.createBindGroup({
-        layout: drawLayout,
-        entries: [...[this.root, mesh.verts, pos[i], pos[1 - i], frames].map((x, binding) => ({ binding, resource: b(x) })), { binding: 5, resource: color.createView() }, { binding: 6, resource: nra.createView() }],
-      }));
-      this.shadowBind.push(d.createBindGroup({ layout: shadowLayout, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
-    }
-    await this.initCanopy(eng, chuteGlb, chuteColor, chuteNra, drawLayout, shadowLayout, empty);
-    this.ready = true;
+    await canopy;
   }
 
-  private async initCanopy(eng: Engine, glb: GLB, color: GPUTexture, nra: GPUTexture, drawLayout: GPUBindGroupLayout, shadowLayout: GPUBindGroupLayout, empty: GPUBindGroupLayout) {
-    const d = eng.device, st = GPUBufferUsage.STORAGE, mesh = glb.meshes.find((m) => m.name === 'canopy')!.primitives[0], n = mesh.positions.length / 3;
-    this.canopy = new CanopyState(glb, n);
-    const verts = eng.buffer('canopy vertices', packVertices([['canopy', mesh]], n), st), links = eng.buffer('canopy links', packLinks(glb.meshes.find((m) => m.name === 'canopy_links')!.primitives[0], n), st);
-    const shapes = packShapes(eng, glb), pos = [0, 1].map((i) => eng.buffer(`canopy positions ${i}`, n * 16, st)), frames = eng.buffer('canopy frames', n * 8, st);
-    this.canopyParams = eng.buffer('canopy params', this.canopy.params.byteLength, GPUBufferUsage.UNIFORM);
-    this.canopyRoot = eng.buffer('canopy root', 160, GPUBufferUsage.UNIFORM);
-    this.segments = eng.buffer('canopy lines', MAX_SEGMENTS * SEGMENT_WORDS * 4, st);
-    this.canopyIndex = eng.buffer('canopy indices', mesh.indices!, GPUBufferUsage.INDEX);
-    this.canopyCount = mesh.indices!.length;
-    const ro: GPUBufferBindingLayout = { type: 'read-only-storage' };
-    const layout = d.createBindGroupLayout({ label: 'canopy shape', entries: [{ binding: 0, visibility: C, buffer: {} }, ...[1, 2, 3].map((binding) => ({ binding, visibility: C, buffer: ro })), ...[4, 5].map((binding) => ({ binding, visibility: C, buffer: { type: 'storage' as const } }))] });
-    const lineLayout = d.createBindGroupLayout({ label: 'canopy lines', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+  private async canopyPipelines(eng: Engine, lineLayout: GPUBindGroupLayout, shapeLayout: GPUBindGroupLayout, empty: GPUBindGroupLayout) {
+    const d = eng.device;
     const module = eng.shader('render/pilot/canopy.wgsl'), lines = eng.shader('render/pilot/lines.wgsl', { SHADOW: false }), lineShadow = eng.shader('render/pilot/lines.wgsl', { SHADOW: true });
-    const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `canopy ${entryPoint}`, layout: eng.pipelineLayout(layout), compute: { module, entryPoint } });
+    const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `canopy ${entryPoint}`, layout: eng.pipelineLayout(shapeLayout), compute: { module, entryPoint } });
     [this.shapePipe, this.canopyFrames, this.linePipe, this.lineShadow] = await Promise.all([
       compute('shape'), compute('frames'),
       d.createRenderPipelineAsync({
@@ -180,13 +145,59 @@ class Pilot implements Module {
         primitive: { topology: 'triangle-list' }, depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT },
       }),
     ]);
+  }
+
+  async init(eng: Engine, compiled: Promise<void>) {
+    const d = eng.device;
+    const base = { base: '/pilot/' };
+    const [glb, chuteGlb, chuteColor, chuteNra, color, nra] = await Promise.all([
+      loadGLB('pilot.glb', base),
+      loadGLB('canopy.glb', base),
+      loadLayerArray(d, ['canopy_color.png'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour' }),
+      loadLayerArray(d, ['canopy_nra.png'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals' }),
+      loadLayerArray(d, ['suit_color.png', 'gear_color.png'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour' }),
+      loadLayerArray(d, ['suit_nra.png', 'gear_nra.png'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals' }),
+    ]);
+    this.anim = new Animator(glb);
+    const mesh = this.upload(eng, glb);
+
+    const st = GPUBufferUsage.STORAGE;
+    const pos = [0, 1].map((i) => eng.buffer(`pilot positions ${i}`, this.total * 16, st));
+    const frames = eng.buffer('pilot frames', this.total * 8, st);
+    this.params = eng.buffer('pilot params', this.p.byteLength, GPUBufferUsage.UNIFORM);
+    this.root = eng.buffer('pilot root', 160, GPUBufferUsage.UNIFORM);
+    this.bones = eng.buffer('pilot bones', this.anim.skin, st);
+    const b = (buffer: GPUBuffer) => ({ buffer });
+    for (const i of [0, 1]) {
+      this.skinBind.push(d.createBindGroup({ layout: this.layouts.skin, entries: [this.params, mesh.verts, mesh.morphs, mesh.links, this.bones, pos[i], frames].map((x, binding) => ({ binding, resource: b(x) })) }));
+      this.drawBind.push(d.createBindGroup({
+        layout: this.layouts.draw,
+        entries: [...[this.root, mesh.verts, pos[i], pos[1 - i], frames].map((x, binding) => ({ binding, resource: b(x) })), { binding: 5, resource: color.createView() }, { binding: 6, resource: nra.createView() }],
+      }));
+      this.shadowBind.push(d.createBindGroup({ layout: this.layouts.shadow, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
+    }
+    this.initCanopy(eng, chuteGlb, chuteColor, chuteNra);
+    await compiled;
+    this.ready = true;
+  }
+
+  private initCanopy(eng: Engine, glb: GLB, color: GPUTexture, nra: GPUTexture) {
+    const d = eng.device, st = GPUBufferUsage.STORAGE, mesh = glb.meshes.find((m) => m.name === 'canopy')!.primitives[0], n = mesh.positions.length / 3;
+    this.canopy = new CanopyState(glb, n);
+    const verts = eng.buffer('canopy vertices', packVertices([['canopy', mesh]], n), st), links = eng.buffer('canopy links', packLinks(glb.meshes.find((m) => m.name === 'canopy_links')!.primitives[0], n), st);
+    const shapes = packShapes(eng, glb), pos = [0, 1].map((i) => eng.buffer(`canopy positions ${i}`, n * 16, st)), frames = eng.buffer('canopy frames', n * 8, st);
+    this.canopyParams = eng.buffer('canopy params', this.canopy.params.byteLength, GPUBufferUsage.UNIFORM);
+    this.canopyRoot = eng.buffer('canopy root', 160, GPUBufferUsage.UNIFORM);
+    this.segments = eng.buffer('canopy lines', MAX_SEGMENTS * SEGMENT_WORDS * 4, st);
+    this.canopyIndex = eng.buffer('canopy indices', mesh.indices!, GPUBufferUsage.INDEX);
+    this.canopyCount = mesh.indices!.length;
     const group = (l: GPUBindGroupLayout, list: (GPUBuffer | GPUTextureView)[]) => d.createBindGroup({ layout: l, entries: list.map((x, binding) => ({ binding, resource: x instanceof GPUBuffer ? { buffer: x } : x })) });
     for (const i of [0, 1]) {
-      this.shapeBind.push(group(layout, [this.canopyParams, verts, shapes, links, pos[i], frames]));
-      this.canopyBind.push(group(drawLayout, [this.canopyRoot, verts, pos[i], pos[1 - i], frames, color.createView({ dimension: '2d-array' }), nra.createView({ dimension: '2d-array' })]));
-      this.canopyShadow.push(group(shadowLayout, [this.canopyRoot, pos[i]]));
+      this.shapeBind.push(group(this.layouts.shape, [this.canopyParams, verts, shapes, links, pos[i], frames]));
+      this.canopyBind.push(group(this.layouts.draw, [this.canopyRoot, verts, pos[i], pos[1 - i], frames, color.createView({ dimension: '2d-array' }), nra.createView({ dimension: '2d-array' })]));
+      this.canopyShadow.push(group(this.layouts.shadow, [this.canopyRoot, pos[i]]));
     }
-    this.lineBind = group(lineLayout, [this.canopyRoot, this.segments]);
+    this.lineBind = group(this.layouts.line, [this.canopyRoot, this.segments]);
   }
 
   /** Packs all meshes into one vertex buffer and one index buffer with a range per group and level. */

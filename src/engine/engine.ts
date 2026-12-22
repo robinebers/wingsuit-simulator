@@ -46,6 +46,8 @@ export interface FrameInfo {
   view: ViewInfo;
   /** True when history buffers must be dropped (camera cut, resize). */
   cut: boolean;
+  /** Behind the loading screen, where only update and prepare run: do as much of the pending work as the GPU takes. */
+  warm: boolean;
 }
 
 /**
@@ -54,8 +56,15 @@ export interface FrameInfo {
  */
 export interface Module {
   readonly name: string;
-  /** World data is loaded. Create pipelines (use the async variants) and static resources. */
-  init?(eng: Engine): Promise<void> | void;
+  /** Pieces of work left until the ground around the current camera looks as it should. The loading screen waits for them. */
+  readonly pending?: number;
+  /**
+   * Create the bind group layouts (before the first await) and all pipelines. Runs as soon as the device exists, long before the
+   * world is loaded. Small manifests may be fetched for constants.
+   */
+  pipelines?(eng: Engine): Promise<void> | void;
+  /** World data is loaded. Create static resources. Await `compiled` before using a pipeline of your own. */
+  init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
   /** CPU work and buffer writes. */
@@ -111,7 +120,7 @@ export interface Cascade {
   planes: Float32Array<ArrayBuffer>;
 }
 
-const FRAME_BYTES = 800;
+const FRAME_BYTES = 928;
 const LIGHT_BYTES = 496;
 const V = GPUShaderStage.VERTEX;
 const F = GPUShaderStage.FRAGMENT;
@@ -120,6 +129,7 @@ const C = GPUShaderStage.COMPUTE;
 export class Engine {
   readonly queue: GPUQueue;
   readonly profiler: Profiler;
+  /** Those that are ready, in the order in which they were added. */
   readonly modules: Module[] = [];
   readonly layouts: { frame: GPUBindGroupLayout; light: GPUBindGroupLayout; shadowPass: GPUBindGroupLayout };
   readonly bind = {} as { frame: GPUBindGroup; light: GPUBindGroup; shadowPass: GPUBindGroup[] };
@@ -148,6 +158,7 @@ export class Engine {
   private shadowBuf: GPUBuffer;
   private samplers: GPUSampler[];
   private blueNoise!: GPUTexture;
+  private noise: Promise<GPUTexture>;
   private lightDirty = true;
   private resized = true;
   private index = 0;
@@ -165,6 +176,7 @@ export class Engine {
   constructor(readonly device: GPUDevice, readonly canvas: HTMLCanvasElement) {
     this.queue = device.queue;
     this.profiler = new Profiler(device);
+    this.noise = this.loadBlueNoise();
     this.context = canvas.getContext('webgpu') as GPUCanvasContext;
     this.configureCanvas({ format: navigator.gpu.getPreferredCanvasFormat() });
 
@@ -262,28 +274,58 @@ export class Engine {
     this.lightDirty = true;
   }
 
+  private added: Module[] = [];
   add(m: Module) {
-    this.modules.push(m);
+    this.added.push(m);
   }
 
-  /** Initialises every module. A failing module is dropped with an error, the rest keeps running. */
-  async init(world: World, onProgress: (done: number, total: number, name: string) => void = () => {}) {
+  /** A module by name, also while it is still starting. Undefined when it is switched off. */
+  module(name: string): Module | undefined {
+    return this.added.find((m) => m.name === name);
+  }
+
+  private compiling = new Map<Module, Promise<void>>();
+  /** Starts the pipelines of all modules. init() does it for modules that were added later. */
+  compile() {
+    for (const m of this.added) {
+      if (this.compiling.has(m)) continue;
+      const compiled = (async () => m.pipelines?.(this))();
+      compiled.catch(() => {}); // reported by init()
+      this.compiling.set(m, compiled);
+    }
+  }
+
+  /**
+   * Initialises the modules. Each joins the frame as soon as it is ready, one that fails is dropped with an error. Returns a promise per
+   * module, by name.
+   */
+  async init(world: World): Promise<Map<string, Promise<void>>> {
     this.world = world;
-    this.blueNoise = await this.loadBlueNoise();
+    this.compile();
+    this.blueNoise = await this.noise;
     this.buildFrameGroup();
-    let done = 0;
-    const list = [...this.modules];
-    await Promise.all(
-      list.map(async (m) => {
-        try {
-          await m.init?.(this);
-        } catch (e) {
-          console.error(`[module ${m.name}] init failed:`, e);
-          this.modules.splice(this.modules.indexOf(m), 1);
-        }
-        onProgress(++done, list.length, m.name);
-      }),
-    );
+    return new Map(this.added.map((m) => [m.name, this.start(m)]));
+  }
+
+  private async start(m: Module) {
+    try {
+      const compiled = this.compiling.get(m)!;
+      await Promise.all([m.init?.(this, compiled), compiled]);
+      if (this.targets) m.resize?.(this);
+    } catch (e) {
+      console.error(`[module ${m.name}] init failed:`, e);
+      return;
+    }
+    const after = this.added.slice(this.added.indexOf(m) + 1);
+    const at = this.modules.findIndex((x) => after.includes(x));
+    this.modules.splice(at < 0 ? this.modules.length : at, 0, m);
+  }
+
+  /** See Module.pending. */
+  get pending() {
+    let n = 0;
+    for (const m of this.modules) n += m.pending ?? 0;
+    return n;
   }
 
   /** Rebuild after world textures were replaced (for example when a finer level finished loading). */
@@ -334,20 +376,31 @@ export class Engine {
 
   // Frame --------------------------------------------------------------------------------------------------------------
 
-  render(state: GameState) {
+  /** Draws a frame, or with `warm` only does the work that lies before the drawing. */
+  render(state: GameState, warm = false) {
     const t0 = performance.now();
     this.currentView = undefined;
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
     const cut = state.camera.cut || this.resized;
     this.resized = false;
     this.updateView(state, cut);
-    const f: FrameInfo = { encoder, state, dt: Math.min(state.dt, 0.1), index: this.index, view: this.view, cut };
+    const f: FrameInfo = { encoder, state, dt: Math.min(state.dt, 0.1), index: this.index, view: this.view, cut, warm };
 
     for (const m of this.modules) this.guard(m, 'update', () => m.update?.(this, f));
     this.writeLight();
     if (this.lightDirty) this.buildLightGroup();
     for (const m of this.modules) this.guard(m, 'prepare', () => m.prepare?.(this, f));
+    if (!warm) this.draw(f);
 
+    const after = this.profiler.resolve(encoder);
+    this.queue.submit([encoder.finish()]);
+    after();
+    this.index++;
+    this.cpuMs = this.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+  }
+
+  private draw(f: FrameInfo) {
+    const { encoder } = f;
     this.cascades.forEach((c, i) => {
       if (!c.enabled) return;
       const pass = encoder.beginRenderPass({
@@ -398,12 +451,6 @@ export class Engine {
     }
 
     for (const m of this.modules) this.guard(m, 'post', () => m.post?.(this, f));
-
-    const after = this.profiler.resolve(encoder);
-    this.queue.submit([encoder.finish()]);
-    after();
-    this.index++;
-    this.cpuMs = this.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   }
 
   // Internals ----------------------------------------------------------------------------------------------------------
@@ -479,6 +526,7 @@ export class Engine {
     a.set([w.cloudCover, w.storm, w.cloudBase, w.cloudTop, w.cirrus, w.haze, w.fog, w.precipitation], 176);
     a.set([w.freezingLevel, w.freshSnow, w.snowLine, w.wetness, -Math.sin(w.windFrom), Math.cos(w.windFrom), w.windSpeed, w.gust], 184);
     a.set([...w.lightningPos, w.lightning, ...w.drift, w.precipHere, 0], 192);
+    this.world.photo?.write(this.u32, 200);
     this.queue.writeBuffer(this.frameBuf, 0, a);
 
     this.prevPos = [...v.pos];

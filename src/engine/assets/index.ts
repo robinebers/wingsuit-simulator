@@ -34,7 +34,12 @@ export { parseGLB, type GLB, type GLBAnimation, type GLBChannel, type GLBImage, 
 export { BlockEncoder, blockTextureFormat, createBlockTexture, type BlockFormat } from './bcn';
 export { generateMips, type MipFilter } from './mips';
 
+import { colorPipelines } from './color';
+import { heightPipelines } from './heights';
 import { pool } from './pool';
+import { texturePipelines } from './textures';
+/** Requests the pipelines of all loaders before the first file is there. A loader waits for the ones it needs. */
+export const compileLoaders = (device: GPUDevice): void => void Promise.all([heightPipelines(device), colorPipelines(device), texturePipelines(device)]).catch(() => {});
 /** Starts the workers early, for example while the page fetches its manifests. */
 export const warmUpWorkers = (): void => void pool.warmUp();
 /** Ends the workers and frees their memory. They also end by themselves after 15 idle seconds. */

@@ -257,19 +257,22 @@ export function inpage(opt) {
   };
   /**
    * Steps until nothing is pending or `ms` are over. Results of GPU and worker jobs arrive between frames, so it lets them in.
-   * How many frames that takes depends on the machine. So the clock hardly moves meanwhile, and afterwards the frame counter,
+   * How many frames that takes depends on the machine. So the clock hardly moves meanwhile and is then set back, and the frame counter,
    * which drives jitter and noise, continues from the same number each time: two runs give the same picture.
    */
   T.settle = async (ms) => {
     const end = performance.now() + ms, breathe = new MessageChannel();
+    const st = window.__wing?.state, time = st?.time, drift = [...(st?.weather?.drift ?? [])];
     let frames = 0, calm = 0;
     while (performance.now() < end) {
-      await T.step(1e-4, 1);
+      await T.step(1e-6, 1);
       frames++;
       await new Promise((r) => { breathe.port1.onmessage = r; breathe.port2.postMessage(0); });
       calm = T.pending() > 0 ? 0 : calm + 1;
       if (calm >= 4) break;
     }
+    if (time !== undefined) st.time = time;
+    if (drift.length) st.weather.drift = drift;
     const eng = window.__wing?.engine;
     if (typeof eng?.index === 'number') eng.index = 4096;
     // One more cut: exposure and temporal history must not start from a picture that was still incomplete.

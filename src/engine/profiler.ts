@@ -7,6 +7,8 @@ export class Profiler {
   readonly ms: Record<string, number> = {};
   /** Smoothed time from the first to the last pass of a frame. */
   gpuMs = 0;
+  /** The same for single frames, oldest first. Whoever reads them empties the list. */
+  readonly frames: number[] = [];
   private set?: GPUQuerySet;
   private resolveBuf?: GPUBuffer;
   private free: GPUBuffer[] = [];
@@ -66,7 +68,10 @@ export class Profiler {
           this.free.push(buf);
           for (const n in sum) this.ms[n] = this.ms[n] === undefined ? sum[n] : this.ms[n] * 0.9 + sum[n] * 0.1;
           for (const n in this.ms) if (!(n in sum)) this.ms[n] *= 0.9;
-          if (hi > lo) this.gpuMs = this.gpuMs === 0 ? (hi - lo) / 1e6 : this.gpuMs * 0.9 + ((hi - lo) / 1e6) * 0.1;
+          if (hi <= lo) return;
+          const ms = (hi - lo) / 1e6;
+          this.gpuMs = this.gpuMs === 0 ? ms : this.gpuMs * 0.9 + ms * 0.1;
+          if (this.frames.push(ms) > 60) this.frames.shift();
         })
         .catch(() => {});
     };
