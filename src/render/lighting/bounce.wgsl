@@ -21,6 +21,8 @@ struct Job {
   y0: u32,      // first row of this slice
   size: u32,    // tile resolution
   rows: u32,
+  x0: u32,      // first column and number of columns
+  columns: u32,
 }
 @group(2) @binding(0) var<uniform> job: Job;
 @group(2) @binding(1) var staging: texture_storage_2d<rgba16float, write>;
@@ -29,9 +31,9 @@ struct Job {
 
 fn farHeight(p: vec2f, foot: f32) -> f32 {
   let u = levelUv(1u, p);
-  if (all(u > vec2f(0.002)) && all(u < vec2f(0.998))) { return textureSampleLevel(pyr1, sLinearClamp, u, log2(foot * 0.125)).r; }
+  if (all(u > vec2f(0.002)) && all(u < vec2f(0.998))) { return textureSampleLevel(pyr1, sLinearClamp, u, log2(foot * 0.0625)).r; }
   let w = levelUv(2u, p);
-  if (all(w > vec2f(0.0)) && all(w < vec2f(1.0))) { return textureSampleLevel(pyr2, sLinearClamp, w, log2(foot * 0.03125)).r; }
+  if (all(w > vec2f(0.0)) && all(w < vec2f(1.0))) { return textureSampleLevel(pyr2, sLinearClamp, w, log2(foot * 0.015625)).r; }
   return -500.0;
 }
 fn farNormal(p: vec2f, e: f32) -> vec3f {
@@ -41,9 +43,9 @@ fn farNormal(p: vec2f, e: f32) -> vec3f {
 
 #if OUTGOING
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x >= job.size || gid.y >= job.rows) { return; }
+  if (gid.x >= job.columns || gid.y >= job.rows) { return; }
   let cell = frame.levels[job.level].size / f32(job.size);
-  let p = frame.levels[job.level].origin + (vec2f(gid.xy + vec2u(0u, job.y0)) + 0.5) * cell;
+  let p = frame.levels[job.level].origin + (vec2f(gid.xy + vec2u(job.x0, job.y0)) + 0.5) * cell;
   let valid = frame.levels[job.level].valid > 0.5;
   let h = select(700.0, farHeight(p, cell), valid);
   let n = select(vec3f(0.0, 1.0, 0.0), farNormal(p, cell), valid);
@@ -63,9 +65,9 @@ fn farNormal(p: vec2f, e: f32) -> vec3f {
 #if GATHER
 const DIRS = 16;
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) gid: vec3u) {
-  if (gid.x >= job.size || gid.y >= job.rows) { return; }
+  if (gid.x >= job.columns || gid.y >= job.rows) { return; }
   let cell = frame.levels[job.level].size / f32(job.size);
-  let p = frame.levels[job.level].origin + (vec2f(gid.xy + vec2u(0u, job.y0)) + 0.5) * cell;
+  let p = frame.levels[job.level].origin + (vec2f(gid.xy + vec2u(job.x0, job.y0)) + 0.5) * cell;
   let h0 = farHeight(p, cell) + 0.1 * cell;
   let n = farNormal(p, cell);
   let near = ltGround(p, cell).rgb;
@@ -104,7 +106,7 @@ const DIRS = 16;
     }
   }
   textureStore(staging, gid.xy, vec4f(color / colorW, 0.0));
-  textureStore(staging, gid.xy + vec2u(job.size, 0u), vec4f(m1 / m0 - w1 / w0, 0.0));
+  textureStore(staging, gid.xy + vec2u(job.columns, 0u), vec4f(m1 / m0 - w1 / w0, 0.0));
 }
 #endif
 #endif

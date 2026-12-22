@@ -2,6 +2,7 @@
 // shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl.
 #include "shaders/weather.wgsl"
 #include "render/sky/cloud_light.wgsl"
+#include "render/lighting/shadow_zero.wgsl"
 
 @group(2) @binding(1) var outTex: texture_storage_3d<rgba16float, write>;
 @group(2) @binding(2) var outSky: texture_storage_2d<rgba16float, write>;  // correction of the sky view for haze and shadows
@@ -15,7 +16,7 @@
 @group(2) @binding(10) var cloudMeanTex: texture_2d<f32>;
 
 /**
- * Terrain shadow in the air from the lighting owner's shadow height maps (r: sun fully hidden below, g: fully free above).
+ * Terrain shadow in the air from the lighting owner's shadow height maps (layout: ltShadowHeights() in render/lighting/api.wgsl).
  * `soft` widens the edge to the size of the piece of air that the sample stands for, otherwise it blinks while the camera moves.
  */
 fn ridgeShadow(p: vec3f, soft: f32) -> f32 {
@@ -23,11 +24,11 @@ fn ridgeShadow(p: vec3f, soft: f32) -> f32 {
   let uv2 = (p.xz - frame.levels[2].origin) * frame.levels[2].invSize;
   let e1 = min(min(uv1.x, uv1.y), min(1.0 - uv1.x, 1.0 - uv1.y)) * 40.0;
   let e2 = min(min(uv2.x, uv2.y), min(1.0 - uv2.x, 1.0 - uv2.y)) * 20.0;
-  var s = vec2f(-1e4);
-  if (e2 > 0.0) { s = mix(vec2f(-1e4), textureSampleLevel(shadowL2, sLinearClamp, uv2, 0.0).rg, min(e2, 1.0)); }
+  var s = vec2f(-1e4, 0.0);
+  if (e1 < 1.0 && e2 > 0.0) { s = mix(s, textureSampleLevel(shadowL2, sLinearClamp, uv2, 0.0).rg, min(e2, 1.0)); }
   if (e1 > 0.0) { s = mix(s, textureSampleLevel(shadowL1, sLinearClamp, uv1, 0.0).rg, min(e1, 1.0)); }
-  let half_ = max(0.5 * (s.y - s.x), soft);
-  return smoothstep(-half_, half_, p.y - 0.5 * (s.x + s.y));
+  let half_ = max(0.5 * s.y, soft);
+  return smoothstep(-half_, half_, p.y - LT_SHADOW_ZERO - s.x - 0.5 * s.y);
 }
 
 struct Haze { dry: f32, mist: f32, ground: f32 }

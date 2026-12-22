@@ -1,4 +1,4 @@
-// Optical depth of the low clouds along the sun's rays, a strip of rows per frame. Read by cloudShadow() in api.wgsl.
+// Optical depth of the low clouds along the sun's rays, a part of the rows per frame. Read by cloudShadow() in api.wgsl.
 //   MEAN  average light that passes over 8 x 8 texels: for haze samples that stand for kilometres of air
 #if MEAN
 #include "render/sky/common.wgsl"
@@ -16,7 +16,7 @@
 @group(2) @binding(1) var outTex: texture_storage_2d<rgba16float, write>;
 
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = id0.xy + vec2u(0u, skyU.bakeZ.z);
+  let id = vec2u(id0.x, spreadRow(id0.y, 8u, skyU.turn.z, skyU.every.z));
   let size = vec2f(textureDimensions(outTex));
   let q = unwarp((vec2f(id) + 0.5) / size);
   let slope = sunSlope();

@@ -89,15 +89,20 @@ fn sampleHistory(pos: vec2f) -> vec4f {
   var total = 0.0h;
   var added = 0.0h;
   var least = 100.0h;
-  for (var y = -1; y <= 1; y++) {
-    for (var x = -1; x <= 1; x++) {
-      let c = cache[u32((o.y + y) * i32(DIM) + o.x + x)];
-      let d = vec2h(vec2i(x, y)) - f;
-      let d2 = dot(d, d);
-      let w = exp(-k * d2);
+  // Both kernels are round Gaussians: products of one factor per column and one per row.
+  let dx = vec3h(-1.0h, 0.0h, 1.0h) - f.x;
+  let dy = vec3h(-1.0h, 0.0h, 1.0h) - f.y;
+  let wx = exp(-k * dx * dx);
+  let wy = exp(-k * dy * dy);
+  let gx = exp(-0.9h * dx * dx);
+  let gy = exp(-0.9h * dy * dy);
+  for (var y = 0; y < 3; y++) {
+    for (var x = 0; x < 3; x++) {
+      let c = cache[u32((o.y + y - 1) * i32(DIM) + o.x + x - 1)];
+      let w = wx[x] * wy[y];
       sum += c.rgb * w;
       weight += w;
-      let g = exp(-0.9h * d2);
+      let g = gx[x] * gy[y];
       m1 += c.rgb * g;
       m2 += c.rgb * c.rgb * g;
       total += g;

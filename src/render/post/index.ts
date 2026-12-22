@@ -197,7 +197,7 @@ export default function createPost(): PostModule {
     const ty = Math.ceil(mh / TILE);
 
     const motion = [tex('post motion 0', rw, rh), tex('post motion 1', rw, rh)];
-    const nearDepth = [tex('post near depth 0', rw, rh, 'r32float'), tex('post near depth 1', rw, rh, 'r32float')];
+    const nearDepth = [tex('post near depth 0', rw, rh, 'r16float'), tex('post near depth 1', rw, rh, 'r16float')];
     const moments = [tex('post moments 0', rw, rh), tex('post moments 1', rw, rh)];
     const color = tex('post blur colour', mw, mh);
     const streak = tex('post blur streak', mw, mh);
@@ -346,7 +346,7 @@ export default function createPost(): PostModule {
       const upscaler = (DIM: number) => Compute.create(eng, 'upscale', 'render/post/upscale.wgsl', ['uniform', 'read', 'raw', 'raw', 'tex', out], { defines: { DIM } });
       const [gather, scatter, reset, classify] = await Promise.all([
         Promise.all([tile('gather'), tile('scatter'), tile('reset'), tile('classify')]),
-        Compute.create(eng, 'prep', 'render/post/prep.wgsl', ['uniform', 'read', 'depth', 'raw', 'raw', 'raw', out, out, 'out:r32float', 'raw', 'raw']).then((x) => (prep = x)),
+        Compute.create(eng, 'prep', 'render/post/prep.wgsl', ['uniform', 'read', 'depth', 'raw', 'raw', 'raw', out, out, 'out:r16float', 'raw', 'raw']).then((x) => (prep = x)),
         Promise.all([upscaler(10), upscaler(13)]).then((x) => (upscale = x)),
         Compute.create(eng, 'blur setup', 'render/post/blur_setup.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', out, out]).then((x) => (setup = x)),
         Promise.all([blur('blur fine', 'fineCopy'), blur('blur fine', 'finePlain'), blur('blur fine', 'fineLayered')]).then((x) => (fine = x)),

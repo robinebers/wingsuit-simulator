@@ -1,5 +1,7 @@
 // Puts sky, sun, air and clouds over the lit image. Cloud rays arrive for one pixel of every block; the history fills in the
 // others, and where it is missing a depth-aware upsample does.
+//
+// Alpha of the lit image: 0, or the distance of the cloud that covers a surface. prep.wgsl moves such a pixel with the cloud.
 #include "shaders/light.wgsl"
 #include "render/sky/common.wgsl"
 
@@ -10,7 +12,7 @@
 @group(2) @binding(5) var histColor: texture_2d<f32>;
 @group(2) @binding(6) var histDist: texture_2d<f32>;
 @group(2) @binding(7) var outColor: texture_storage_2d<rgba16float, write>;
-@group(2) @binding(8) var outDist: texture_storage_2d<rg32float, write>;
+@group(2) @binding(8) var outDist: texture_storage_2d<rg16float, write>;
 @group(2) @binding(9) var skyFix: texture_2d<f32>;
 @group(2) @binding(10) var tilesA: texture_2d<f32>;
 
@@ -51,6 +53,7 @@ fn sunDisc(dir: vec3f) -> vec3f {
   let depth = textureLoad(gDepth, id.xy, 0);
   let dir = rayDir(uv);
   let scene = select(linearDepth(depth) / max(dot(dir, frame.camFwd), 1e-3), 1e6, depth == 0.0);
+  let here = min(scene, FARTHEST);
 
   // Clouds of this frame from the four rays around the pixel, plus the range they span.
   let block = skyU.sunScale.w;
@@ -79,8 +82,8 @@ fn sunDisc(dir: vec3f) -> vec3f {
     let q = clamp(cen + vec2i(x, y), vec2i(0), hi);
     let d = textureLoad(traceDist, q, 0).rg;
     let raw = textureLoad(traceColor, q, 0);
-    let c = adapt(raw, d, scene);
-    let k = trustRay(raw, d, scene);
+    let c = adapt(raw, d, here);
+    let k = trustRay(raw, d, here);
     let off = abs(vec2f(cen + vec2i(x, y)) - f);
     let w = (max(0.0, 1.0 - off.x) * max(0.0, 1.0 - off.y) + 0.002) * k;
     sum += c * w; dist += min(d.r, scene) * w; wsum += w;
@@ -121,19 +124,20 @@ fn sunDisc(dir: vec3f) -> vec3f {
   }
   }
   textureStore(outColor, id.xy, cloud);
-  textureStore(outDist, id.xy, vec4f(dist, scene, 0.0, 0.0));
+  textureStore(outDist, id.xy, vec4f(dist, here, 0.0, 0.0));
 
   // Background with the air in front of it.
-  let sunE = skyClearSun(frame.camPos);
-  let bow = rainbow(dir) * sunE;
   var c: vec3f;
   let far = min(scene, AIR_FAR);
   let s = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, far, 0.0), 0.0);
   let t = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, far, 1.0), 0.0).rgb;
+  var bow = vec3f(0.0);
+  if (s.a > 0.0) { bow = rainbow(dir) * sunAtCamera(); }
   if (depth == 0.0) {
     let fix_ = textureSampleLevel(skyFix, sLinearClamp, (uv * (AIR_SIZE - 1.0) + 0.5) / AIR_SIZE, 0.0);
-    let disc = sunDisc(dir) * clearSun(transmittanceLut, sLinearClamp, frame.camPos.y * 0.001, dir.y);
-    c = max(skyRadiance(dir) * fix_.a + fix_.rgb, vec3f(0.0)) + disc * fix_.a;
+    c = max(skyRadiance(dir) * fix_.a + fix_.rgb, vec3f(0.0));
+    let disc = sunDisc(dir);
+    if (disc.g > 0.0) { c += disc * clearSun(transmittanceLut, sLinearClamp, frame.camPos.y * 0.001, dir.y) * fix_.a; }
   } else {
     c = textureLoad(hdr, id.xy).rgb * t + s.rgb;
   }
@@ -146,5 +150,5 @@ fn sunDisc(dir: vec3f) -> vec3f {
     let ct = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, cd, 1.0), 0.0).rgb;
     c = c * cloud.a + (1.0 - cloud.a) * (cs.rgb + cs.a * bow) + cloud.rgb * ct;
   }
-  textureStore(hdr, id.xy, vec4f(min(c, vec3f(60000.0)), 1.0));
+  textureStore(hdr, id.xy, vec4f(min(c, vec3f(60000.0)), select(0.0, dist, depth > 0.0 && cloud.a <= 0.5)));
 }
