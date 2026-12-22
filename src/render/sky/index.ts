@@ -19,7 +19,7 @@ const NOISE_RANGE = { SG: 0.443, WG: 0.502, SB: 0.439, WB: 0.506, SA: 0.318, WA:
 
 export default function createSky(): Module & { readonly debug: Record<string, unknown>; readonly skip: Set<string> } {
   const skip = new Set<string>();
-  let k: Record<'trans' | 'multi' | 'skyview' | 'feat' | 'env' | 'shape' | 'mips' | 'occupy' | 'gapX' | 'gapY' | 'gapZ' | 'light' | 'shadow' | 'air' | 'dirs' | 'sum' | 'trace' | 'composite' | 'camera' | 'mirror' | 'tiles' | 'shadowMean', Kernel>;
+  let k: Record<'trans' | 'multi' | 'skyview' | 'feat' | 'env' | 'shape' | 'mips' | 'occupy' | 'gapX' | 'gapY' | 'gapZ' | 'light' | 'shadow' | 'air' | 'dirs' | 'sum' | 'trace' | 'composite' | 'camera' | 'mirror' | 'tiles' | 'shadowMean' | 'shapeNoise' | 'detailNoise' | 'noiseMip' | 'cirrus' | 'cirrusMip', Kernel>;
   let blur: Kernel[] = [];
   let uniform: GPUBuffer;
   const u = new Float32Array(U_BYTES / 4);
@@ -107,12 +107,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   };
 
   /** Tiling noise and its mips, once. */
-  const bakeNoise = async (eng: Engine) => {
+  const bakeNoise = (eng: Engine) => {
     const enc = eng.device.createCommandEncoder({ label: 'sky noise' });
-    const [ks, kd, km, kc, kcm] = await Promise.all([
-      Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }),
-      Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }), Kernel.create(eng, 'render/sky/cirrus.wgsl'), Kernel.create(eng, 'render/sky/cirrus.wgsl', { MIP: true }),
-    ]);
+    const { shapeNoise: ks, detailNoise: kd, noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
     const pass = enc.beginComputePass({ label: 'sky noise' });
     ks.run(pass, [128, 128, 128], ks.group({ dst: view(shapeNoise, 0) }), undefined, [4, 4, 4]);
     kd.run(pass, [128, 128, 128], kd.group({ dst: view(detailNoise, 0) }), undefined, [4, 4, 4]);
@@ -189,12 +186,15 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     /** For the test bench. */
     get debug() { return { shapeNoise, detailNoise, env, feat, volA, volB, meanVol, gap, shadow, trans, multi, skyview, air, skyFix, traceColor, traceDist, hist, sh, cirrus, camBuf, mirror, front, inCloud, block, uniform, cloudGroup: cloudGroup[front], cloudLayout: k.trace.layouts[1] }; },
 
-    async init(eng) {
+    async pipelines(eng) {
       const NV = { NX, NZ, NO_LIGHT_VOLUME: true };
       const vol = 'render/sky/volume.wgsl', luts = 'render/sky/luts.wgsl';
       const make = async <T extends Record<string, Promise<Kernel>>>(o: T) =>
         Object.fromEntries(await Promise.all(Object.entries(o).map(async ([n, p]) => [n, await p]))) as { [K in keyof T]: Kernel };
-      [k] = await Promise.all([
+      const tex = (binding: number) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' as const } });
+      velocityLayout = eng.device.createBindGroupLayout({ entries: [tex(0), tex(1)] });
+      const module = eng.shader('render/sky/velocity.wgsl');
+      [k, blur, velocityPipe] = await Promise.all([
         make({
           trans: Kernel.create(eng, luts, { TRANSMITTANCE: true }), multi: Kernel.create(eng, luts, { MULTI: true }), skyview: Kernel.create(eng, luts, { SKYVIEW: true }),
           feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
@@ -204,15 +204,18 @@ export default function createSky(): Module & { readonly debug: Record<string, u
           dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
           trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
           mirror: Kernel.create(eng, 'render/sky/environment.wgsl', { VIEW: true }),
+          shapeNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), detailNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }), noiseMip: Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }),
+          cirrus: Kernel.create(eng, 'render/sky/cirrus.wgsl'), cirrusMip: Kernel.create(eng, 'render/sky/cirrus.wgsl', { MIP: true }),
         }),
-        makeStatic(eng).then(() => bakeNoise(eng)),
+        Promise.all(Array.from({ length: MIRROR_MIPS - 1 }, (_, i) => Kernel.create(eng, 'render/sky/environment.wgsl', { PREFILTER: true, MIP: i + 1 }))),
+        eng.device.createRenderPipelineAsync({ label: 'sky velocity', layout: eng.pipelineLayout(eng.layouts.frame, velocityLayout), vertex: { module }, fragment: { module, targets: [{ format: 'rg16float' }] } }),
       ]);
-      blur = await Promise.all(Array.from({ length: MIRROR_MIPS - 1 }, (_, i) => Kernel.create(eng, 'render/sky/environment.wgsl', { PREFILTER: true, MIP: i + 1 })));
+    },
+
+    async init(eng, compiled) {
+      await Promise.all([makeStatic(eng), compiled]);
+      bakeNoise(eng);
       makeGroups();
-      const tex = (binding: number) => ({ binding, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' as const } });
-      velocityLayout = eng.device.createBindGroupLayout({ entries: [tex(0), tex(1)] });
-      const module = eng.shader('render/sky/velocity.wgsl');
-      velocityPipe = await eng.device.createRenderPipelineAsync({ label: 'sky velocity', layout: eng.pipelineLayout(eng.layouts.frame, velocityLayout), vertex: { module }, fragment: { module, targets: [{ format: 'rg16float' }] } });
 
       eng.setShared('transmittanceLut', view(trans));
       eng.setShared('multiScatterLut', view(multi));

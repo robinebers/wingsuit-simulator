@@ -12,7 +12,7 @@ export function later(name: string, run: () => Promise<void>) {
   jobs.push({ name, run });
   if (started && jobs.length === 1) void work();
 }
-/** Modules call this in every update(): the first one is the first picture. */
+/** main.ts calls this when the first picture is on screen and all modules have joined. */
 export function startLater() {
   if (started) return;
   started = true;

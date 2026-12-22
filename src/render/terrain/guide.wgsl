@@ -5,6 +5,8 @@ struct Params {
   origin: vec2f,   // of the level, metres
   size: f32,       // extent of the level
   range: f32,      // elevation range
+  photoOrigin: vec2f, // of the photo, metres
+  photoSize: f32,
 }
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var heights: texture_2d<f32>;
@@ -55,8 +57,8 @@ fn heightAt(p: vec2i, mip: i32) -> f32 {
     rock += r;
   } }
   rock /= f32(k * k);
-  let uv = (vec2f(id.xy) + 0.5) / vec2f(n);
-  let c = textureSampleLevel(colour, linear, uv, log2(texel * f32(textureDimensions(colour).x) / P.size)).rgb;
+  let uv = (P.origin + (vec2f(id.xy) + 0.5) * texel - P.photoOrigin) / P.photoSize;
+  let c = textureSampleLevel(colour, linear, uv, log2(texel * f32(textureDimensions(colour).x) / P.photoSize)).rgb;
   let l = dot(c, vec3f(0.2126, 0.7152, 0.0722));
   let green = clamp((c.g - max(c.r, c.b)) / max(l, 0.01) * 5.0, 0.0, 1.0);
   textureStore(guide, id.xy, vec4f(g * 0.5 + 0.5, rock, green));

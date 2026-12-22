@@ -1,8 +1,7 @@
 /** Trees: real positions from laser data, culled and sorted into levels of detail on the GPU. See docs/assets/trees.md. */
 import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, type Engine, type FrameInfo, type Module } from '../../engine/engine';
-import { startLater } from '../../engine/assets';
 import type { Trees } from '../../engine/assets/packed/trees';
-import { loadTrees, type TreeData } from './data';
+import { loadManifest, loadTrees, type TreeData } from './data';
 
 /** Switch distances for a 25 m tree with the game's lens, metres; the last one is where trees end. */
 const LOD = [28, 66, 155, 11500];
@@ -25,7 +24,8 @@ export default function createTrees(): Module {
   let data: TreeData;
   let view: GPUBuffer, chunks: GPUBuffer, dispatch: GPUBuffer, dispatchArgs: GPUBuffer, args: GPUBuffer, instances: GPUBuffer;
   let cullGroup: GPUBindGroup, drawGroup: GPUBindGroup, empty: GPUBindGroup;
-  let place: { pipeline: GPUComputePipeline; layout: GPUBindGroupLayout };
+  let place: GPUComputePipeline;
+  let placeLayout: GPUBindGroupLayout, cullLayout: GPUBindGroupLayout, drawLayout: GPUBindGroupLayout;
   let cull: Record<'cellMain' | 'clampChunks' | 'treeMain' | 'finish', GPUComputePipeline>;
   let mesh: GPURenderPipeline[] = [];
   let impostor: GPURenderPipeline;
@@ -55,10 +55,10 @@ export default function createTrees(): Module {
       jobs.push(job);
       const enc = eng.device.createCommandEncoder({ label: 'place trees' });
       const p = enc.beginComputePass({ label: 'place trees' });
-      p.setPipeline(place.pipeline);
+      p.setPipeline(place);
       p.setBindGroup(0, eng.bind.frame);
       p.setBindGroup(2, eng.device.createBindGroup({
-        layout: place.layout,
+        layout: placeLayout,
         entries: [raw, starts, data.trees, data.cells, job, lift].map((buffer, binding) => ({ binding, resource: { buffer } })),
       }));
       p.dispatchWorkgroups(256, Math.ceil(count / 256));
@@ -71,7 +71,7 @@ export default function createTrees(): Module {
   return {
     name: 'trees',
 
-    async init(eng) {
+    async pipelines(eng) {
       const { device } = eng;
       const C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
       const ro = (binding: number, visibility: number) => ({ binding, visibility, buffer: { type: 'read-only-storage' as const } });
@@ -80,19 +80,17 @@ export default function createTrees(): Module {
       const none = device.createBindGroupLayout({ label: 'empty', entries: [] });
       empty = device.createBindGroup({ layout: none, entries: [] });
 
-      const placeLayout = device.createBindGroupLayout({ label: 'place trees', entries: [ro(0, C), ro(1, C), rw(2), rw(3), uni(4, C), ro(5, C)] });
-      const cullLayout = device.createBindGroupLayout({ label: 'cull trees', entries: [uni(0, C), ro(1, C), ro(2, C), ro(3, C), rw(4), rw(5), rw(6), rw(7)] });
+      placeLayout = device.createBindGroupLayout({ label: 'place trees', entries: [ro(0, C), ro(1, C), rw(2), rw(3), uni(4, C), ro(5, C)] });
+      cullLayout = device.createBindGroupLayout({ label: 'cull trees', entries: [uni(0, C), ro(1, C), ro(2, C), ro(3, C), rw(4), rw(5), rw(6), rw(7)] });
       const tex = (binding: number) => ({ binding, visibility: F, texture: { viewDimension: '2d-array' as const } });
-      const drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6)] });
+      drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6)] });
 
-      const loading = loadTrees(eng);
       const compute = (path: string, entryPoint: string, layout: GPUBindGroupLayout) =>
         device.createComputePipelineAsync({ label: `${path} ${entryPoint}`, layout: eng.pipelineLayout(eng.layouts.frame, none, layout), compute: { module: eng.shader(`render/trees/${path}`), entryPoint } });
       const targets = GBUFFER_FORMATS.map((format) => ({ format }));
       const camera = eng.pipelineLayout(eng.layouts.frame, none, drawLayout);
       const sun = eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, drawLayout);
-      data = await loading;
-      const { trianglesPerLevel: tris, firstVertex } = data.manifest.vertex;
+      const { trianglesPerLevel: tris, firstVertex } = (await loadManifest()).vertex;
       const defines = (level: number) => ({
         LEVEL: level, FIRST: firstVertex[level], COUNT: tris[level] * 3, NEAR: level === 4,
         CARD: level === 4 ? 'shape.fine.x' : 'shape.sprig.x', COVER: level === 4 ? 'shape.fine.y' : 'shape.sprig.y',
@@ -120,12 +118,17 @@ export default function createTrees(): Module {
         })),
         device.createRenderPipelineAsync({ label: 'tree shadow outlines', layout: sun, vertex: { module: eng.shader('render/trees/board.wgsl') }, primitive: { topology: 'triangle-list' }, depthStencil: shadowDepth }),
       ]);
-      place = { pipeline: placePipe, layout: placeLayout };
+      place = placePipe;
       cull = { cellMain: cells, clampChunks: clamp, treeMain: trees, finish };
       mesh = meshes;
       impostor = imp;
       casters = [...shadows, board];
+    },
 
+    async init(eng) {
+      const { device } = eng;
+      data = await loadTrees(eng);
+      const { trianglesPerLevel: tris } = data.manifest.vertex;
       const S = GPUBufferUsage.STORAGE;
       view = eng.buffer('trees view', 768, GPUBufferUsage.UNIFORM);
       chunks = eng.buffer('tree chunks', CHUNKS * 8, S);
@@ -149,7 +152,6 @@ export default function createTrees(): Module {
     },
 
     prepare(eng, f: FrameInfo) {
-      startLater();
       if (data.survey) {
         placeAll(eng, data.survey);
         data.survey = null;

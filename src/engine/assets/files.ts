@@ -25,7 +25,7 @@ function once<T>(url: string, load: () => Promise<T>): Promise<T> {
   }
   return p;
 }
-/** Gives the memory of shared files back. The last one who needs them at the start calls this. */
+/** Gives the memory of shared files back, once every module has asked for its own. */
 export const forgetFiles = () => shared.clear();
 
 /**

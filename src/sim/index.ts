@@ -1,4 +1,4 @@
-import { forgetFiles, loadJSON, loadPacked } from '../engine/assets';
+import { loadJSON, loadPacked } from '../engine/assets';
 import type { World as EngineWorld } from '../engine/world';
 import type { ExitFile } from '../game/exits';
 import { windAt, windGround } from '../game/wind';
@@ -60,7 +60,6 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
     optional('cliffs', loadCliffs),
   ]);
   const world = SimWorld.fromRasters(engine.rasters, { trees, buildings, cables, cliffs, surfaces: engine.classes });
-  forgetFiles();
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);
   const sim = createSim(world, createInput(canvas), { exits, wind });

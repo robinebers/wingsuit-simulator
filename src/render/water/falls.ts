@@ -38,7 +38,8 @@ export class Falls {
   /** The first of them that needs the transparent pass, and how many are painted onto their wall. */
   private firstNear = 0;
   private painted = 0;
-  readonly list: Fall[];
+  list: Fall[] = [];
+  private hydro!: Hydro;
   private visible = new ArrayBuffer(MAX_FALLS * 16);
   private u32 = new Uint32Array(this.visible);
   private f32 = new Float32Array(this.visible);
@@ -53,22 +54,31 @@ export class Falls {
   private mistPipe!: GPURenderPipeline;
   private dropPipe!: GPURenderPipeline;
   private splashPipe!: GPURenderPipeline;
+  private noisePipe!: GPUComputePipeline;
+  private noiseMipPipe!: GPUComputePipeline;
+  private tableLayout!: GPUBindGroupLayout;
+  private moveLayout!: GPUBindGroupLayout;
   private tableGroup!: GPUBindGroup;
   private moveGroup!: GPUBindGroup;
   drawLayout!: GPUBindGroupLayout;
   drawGroup!: GPUBindGroup;
 
-  readonly tableBuf: GPUBuffer;
-  readonly infoBuf: GPUBuffer;
-  readonly visibleBuf: GPUBuffer;
-  private swayBuf: GPUBuffer;
-  private cometBuf: GPUBuffer;
-  readonly rows: GPUTexture;
+  tableBuf!: GPUBuffer;
+  infoBuf!: GPUBuffer;
+  visibleBuf!: GPUBuffer;
+  private swayBuf!: GPUBuffer;
+  private cometBuf!: GPUBuffer;
+  rows!: GPUTexture;
   private phase!: GPUTexture;
   volume!: GPUTexture;
   private comets!: GPUTexture;
 
-  constructor(private eng: Engine, private hydro: Hydro, private uniform: GPUBuffer) {
+  constructor(private eng: Engine, private uniform: GPUBuffer) {}
+
+  async init(hydro: Hydro, compiled: Promise<void>) {
+    const { eng } = this;
+    const d = eng.device;
+    this.hydro = hydro;
     this.list = hydro.falls;
     const S = GPUBufferUsage.STORAGE;
     this.tableBuf = eng.buffer('fall table', hydro.fallTable, S);
@@ -77,21 +87,31 @@ export class Falls {
     this.swayBuf = eng.buffer('fall sway', (MAX_FALLS * FALL_ROWS + MAX_FALLS) * 16, S | GPUBufferUsage.COPY_SRC);
     this.cometBuf = eng.buffer('fall clumps', (MAX_FALLS * COMETS + SHREDS) * COMET_BYTES, S);
     this.rows = eng.texture('fall rows', [FALL_ROWS, MAX_FALLS, 4], 'rgba32float', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC);
+    const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
+    this.tableGroup = d.createBindGroup({
+      layout: this.tableLayout,
+      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView({ dimension: '2d-array' }) }, b(5, this.swayBuf)],
+    });
+    this.moveGroup = d.createBindGroup({
+      layout: this.moveLayout,
+      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), b(4, this.swayBuf), b(5, this.cometBuf)],
+    });
+    await Promise.all([this.loadTextures(), compiled]);
+    this.makeVolume();
   }
 
-  async init() {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    await Promise.all([this.loadTextures(), this.makeVolume()]);
     const buf = (binding: number, visibility: number, type: GPUBufferBindingType) => ({ binding, visibility, buffer: { type } });
-    const tableLayout = d.createBindGroupLayout({
+    this.tableLayout = d.createBindGroupLayout({
       label: 'fall table',
       entries: [
         buf(0, C, 'uniform'), buf(1, C, 'read-only-storage'), buf(2, C, 'read-only-storage'), buf(3, C, 'read-only-storage'),
         { binding: 4, visibility: C, storageTexture: { format: 'rgba32float', viewDimension: '2d-array' } }, buf(5, C, 'storage'),
       ],
     });
-    const moveLayout = d.createBindGroupLayout({
+    this.moveLayout = d.createBindGroupLayout({
       label: 'fall clumps',
       entries: [buf(0, C, 'uniform'), buf(1, C, 'read-only-storage'), buf(2, C, 'read-only-storage'), buf(3, C, 'read-only-storage'), buf(4, C, 'read-only-storage'), buf(5, C, 'storage')],
     });
@@ -126,38 +146,33 @@ export class Falls {
     /** The tube of the body turns the other way round than the boxes: this keeps its far side. */
     const tube: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'back' };
     const card: GPUPrimitiveState = { topology: 'triangle-strip', cullMode: 'none' };
-    [this.tablePipe, this.movePipe, this.shredPipe] = await Promise.all([
-      compute('fall table', eng.shader('render/water/fall_table.wgsl'), 'main', tableLayout),
-      compute('fall clumps', move, 'main', moveLayout),
-      compute('fall shreds', move, 'shreds', moveLayout),
-    ]);
-    [this.bodyPipe, this.cometPipe, this.mistPipe, this.dropPipe, this.splashPipe] = await Promise.all([
-      draw('fall body', eng.shader('render/water/fall_body.wgsl'), 'vsBody', 'fsBody', tube),
+    const body = eng.shader('render/water/fall_body.wgsl');
+    const rgb = GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE;
+    const noise = (MIP: boolean) =>
+      d.createComputePipelineAsync({ label: 'spray volume', layout: 'auto', compute: { module: eng.shader('render/water/volume_noise.wgsl', { MIP }) } });
+    [
+      this.tablePipe, this.movePipe, this.shredPipe, this.noisePipe, this.noiseMipPipe,
+      this.bodyPipe, this.cometPipe, this.mistPipe, this.dropPipe, this.splashPipe, this.farPipe,
+    ] = await Promise.all([
+      compute('fall table', eng.shader('render/water/fall_table.wgsl'), 'main', this.tableLayout),
+      compute('fall clumps', move, 'main', this.moveLayout),
+      compute('fall shreds', move, 'shreds', this.moveLayout),
+      noise(false), noise(true),
+      draw('fall body', body, 'vsBody', 'fsBody', tube),
       draw('fall clumps', eng.shader('render/water/comet_draw.wgsl'), 'vsComet', 'fsComet', card),
       draw('fall mist', eng.shader('render/water/mist.wgsl'), 'vsMist', 'fsMist', box),
       draw('fall drops', streaks, 'vsDrop', 'fsStreak', card),
       draw('fall splashes', streaks, 'vsSplash', 'fsStreak', card),
+      d.createRenderPipelineAsync({
+        label: 'fall body far', layout: eng.pipelineLayout(g.frame, d.createBindGroupLayout({ entries: [] }), this.drawLayout),
+        vertex: { module: body, entryPoint: 'vsBody' },
+        fragment: {
+          module: body, entryPoint: 'fsBodyFar',
+          targets: [{ format: GBUFFER_FORMATS[0], blend: PREMULTIPLIED, writeMask: rgb }, { format: GBUFFER_FORMATS[1], writeMask: 0 }, { format: GBUFFER_FORMATS[2] }, { format: GBUFFER_FORMATS[3], writeMask: 0 }],
+        },
+        primitive: tube, depthStencil: { ...TRANSPARENT_DEPTH, depthCompare: 'always' },
+      }),
     ]);
-    const body = eng.shader('render/water/fall_body.wgsl');
-    const rgb = GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE;
-    this.farPipe = await d.createRenderPipelineAsync({
-      label: 'fall body far', layout: eng.pipelineLayout(g.frame, d.createBindGroupLayout({ entries: [] }), this.drawLayout),
-      vertex: { module: body, entryPoint: 'vsBody' },
-      fragment: {
-        module: body, entryPoint: 'fsBodyFar',
-        targets: [{ format: GBUFFER_FORMATS[0], blend: PREMULTIPLIED, writeMask: rgb }, { format: GBUFFER_FORMATS[1], writeMask: 0 }, { format: GBUFFER_FORMATS[2] }, { format: GBUFFER_FORMATS[3], writeMask: 0 }],
-      },
-      primitive: tube, depthStencil: { ...TRANSPARENT_DEPTH, depthCompare: 'always' },
-    });
-    const b = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
-    this.tableGroup = d.createBindGroup({
-      layout: tableLayout,
-      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), { binding: 4, resource: this.rows.createView({ dimension: '2d-array' }) }, b(5, this.swayBuf)],
-    });
-    this.moveGroup = d.createBindGroup({
-      layout: moveLayout,
-      entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), b(4, this.swayBuf), b(5, this.cometBuf)],
-    });
   }
 
   resize() {
@@ -322,18 +337,16 @@ export class Falls {
     eng.queue.writeTexture({ texture: this.phase }, rgba, { bytesPerRow: n * 16 }, [n, 2]);
   }
 
-  private async makeVolume() {
+  private makeVolume() {
     const { eng } = this;
     const d = eng.device;
     const levels = 7;
     this.volume = eng.texture('spray volume', VOLUME, 'rgba8unorm', GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC, { dimension: '3d', mipLevelCount: levels });
-    const [make, mip] = await Promise.all([false, true].map((MIP) =>
-      d.createComputePipelineAsync({ label: 'spray volume', layout: 'auto', compute: { module: eng.shader('render/water/volume_noise.wgsl', { MIP }) } })));
     const view = (baseMipLevel: number) => this.volume.createView({ baseMipLevel, mipLevelCount: 1 });
     const enc = d.createCommandEncoder();
     const p = enc.beginComputePass();
     for (let m = 0; m < levels; m++) {
-      const pipe = m ? mip : make;
+      const pipe = m ? this.noiseMipPipe : this.noisePipe;
       const entries: GPUBindGroupEntry[] = [{ binding: 1, resource: view(m) }];
       if (m) entries.push({ binding: 0, resource: view(m - 1) });
       p.setPipeline(pipe);

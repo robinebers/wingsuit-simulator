@@ -17,9 +17,9 @@ Code in `src/engine/assets/`, usage example at the top of its `index.ts`. It dep
 | `.glb` | `loadGLB(url)` | typed arrays: meshes, morph targets, skins, nodes, animations, materials, embedded images |
 | anything else | `loadBytes`, `loadGzip`, `loadJSON` | |
 
-`{ shared: true }` downloads and unpacks a file once for everybody who asks, until `forgetFiles()`, which the simulation calls when it has
-started. `later(name, job)` puts loading off until the first picture is on screen, one job after the other; `startLater()` in a module's `update` says
-that it is. `__pending()` lists what is still to come, the tools wait for it.
+`{ shared: true }` downloads and unpacks a file once for everybody who asks, until `forgetFiles()`. `later(name, job)` puts loading off until the
+first picture is on screen and every module has joined (`startLater()` in `main.ts`), one job after the other. `__pending()` lists what is still
+to come, the tools wait for it.
 
 ## Packed files
 

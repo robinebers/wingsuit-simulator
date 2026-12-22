@@ -55,8 +55,12 @@ export interface TreeData {
   detail: GPUTexture;
 }
 
+let manifest: Promise<Manifest> | undefined;
+/** Loads once, however often it is asked for. */
+export const loadManifest = () => (manifest ??= loadJSON<Manifest>('/trees/trees.json'));
+
 export async function loadTrees(eng: Engine): Promise<TreeData> {
-  const m = await loadJSON<Manifest>('/trees/trees.json'), { files, firstVertex, trianglesPerLevel, stride } = m.vertex;
+  const m = await loadManifest(), { files, firstVertex, trianglesPerLevel, stride } = m.vertex;
   const level = (l: number) => loadPacked('crowns', `/trees/${files[l]}`);
   const [imp, det, survey, ...meshes] = await Promise.all([
     loadGzip(`/trees/${m.impostor.file}`, { size: m.impostor.bytes }),

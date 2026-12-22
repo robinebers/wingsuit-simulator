@@ -21,8 +21,9 @@ export class Air {
   private data = new Float32Array(16);
   private airPipe!: GPURenderPipeline;
   private plumePipe!: GPURenderPipeline;
+  private layout!: GPUBindGroupLayout;
   private group!: GPUBindGroup;
-  private ground: GroundSample;
+  private ground!: GroundSample;
   /** Metres the air at the camera has moved, modulo WRAP. */
   private moved: Vec3 = [0, 0, 0];
   private wind: Vec3 = [0, 0, 0];
@@ -33,22 +34,26 @@ export class Air {
 
   constructor(private eng: Engine, private falls: Falls) {
     this.uniform = eng.buffer('air', this.data.byteLength, GPUBufferUsage.UNIFORM);
-    this.ground = windGround(eng.world);
   }
 
   async init() {
     const { eng } = this;
+    this.ground = windGround(eng.world);
+    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin.gz', import.meta.url).href)), GPUBufferUsage.STORAGE);
+    this.group = eng.device.createBindGroup({ layout: this.layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }, { binding: 1, resource: { buffer: ridges } }] });
+  }
+
+  async pipelines() {
+    const { eng } = this;
     const d = eng.device;
     const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
-    const ridges = eng.buffer('ridges', new Float32Array(await loadBytes(new URL('./data/ridges.bin.gz', import.meta.url).href)), GPUBufferUsage.STORAGE);
-    const layout = d.createBindGroupLayout({
+    this.layout = d.createBindGroupLayout({
       label: 'air', entries: [{ binding: 0, visibility: VF, buffer: {} }, { binding: 1, visibility: VF, buffer: { type: 'read-only-storage' } }],
     });
-    this.group = d.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: this.uniform } }, { binding: 1, resource: { buffer: ridges } }] });
     const module = eng.shader('render/water/air.wgsl');
     const pipe = (label: string, vs: string, fs: string) =>
       d.createRenderPipelineAsync({
-        label, layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.falls.drawLayout, layout),
+        label, layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.falls.drawLayout, this.layout),
         vertex: { module, entryPoint: vs },
         fragment: { module, entryPoint: fs, targets: [{ format: HDR_FORMAT, blend: PREMULTIPLIED, writeMask: GPUColorWrite.RED | GPUColorWrite.GREEN | GPUColorWrite.BLUE }] },
         primitive: { topology: 'triangle-strip', cullMode: 'none' }, depthStencil: TRANSPARENT_DEPTH,

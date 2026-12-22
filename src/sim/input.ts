@@ -9,7 +9,11 @@ const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'A
 
 /** Zoom per pixel of wheel or two-finger scroll, per pixel of a pinch, and per second of a held key. */
 const SCROLL = 0.0014, PINCH = 0.011, ZOOM_KEY = 1.3;
+const TRAVEL = 64;
 const ZOOM: Record<string, number> = { '+': -1, '=': -1, '-': 1, _: 1 };
+
+export type Device = 'keyboard' | 'gamepad' | 'touch';
+export type TouchCommand = Partial<Pick<InputFrame, 'start' | 'pause' | 'resume' | 'restart' | 'title' | 'mute' | 'camera' | 'exit' | 'weather' | 'tuck'>>;
 
 /** Small deflections stay precise, the rim still gives everything. */
 const stickCurve = (v: number) => {
@@ -22,7 +26,55 @@ const stickCurve = (v: number) => {
 /** Deflection of a key that has been down for `t` seconds. */
 export const keyRamp = (t: number) => Math.min(1, 0.5 + 0.35 * Math.min(1, t / 1.1) + 0.15 * Math.max(0, Math.min(1, (t - 1.4) / 0.8)));
 
-/** Keyboard and gamepad. Wheel, scroll and pinch zoom. */
+/** A drag has its own centre wherever it starts. Beyond full travel the centre follows the thumb. */
+function touchStick(target: HTMLElement, zoom: (delta: number) => void) {
+  const fingers = new Map<number, { x: number; y: number; dx: number; dy: number }>();
+  let pinching = false;
+  const down = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch' || fingers.size === 2) return;
+    e.preventDefault();
+    target.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+  };
+  const move = (e: PointerEvent) => {
+    const p = fingers.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+    p.dx = clamp(p.dx + dx, -TRAVEL, TRAVEL);
+    p.dy = clamp(p.dy + dy, -TRAVEL, TRAVEL);
+    if (fingers.size !== 2) return;
+    for (const q of fingers.values()) {
+      if (q === p) continue;
+      const x = p.x - q.x, y = p.y - q.y;
+      const span = Math.hypot(x, y);
+      // Opposing strokes along the line between the fingers pinch. Parallel or perpendicular strokes steer.
+      const a = x * p.dx + y * p.dy, b = x * q.dx + y * q.dy;
+      if (a * b < 0 && Math.abs(a - b) > span * Math.max(10, 1.5 * Math.hypot(p.dx + q.dx, p.dy + q.dy))) pinching = true;
+      if (pinching) zoom((Math.hypot(x - dx, y - dy) - span) * PINCH);
+    }
+  };
+  const up = (e: PointerEvent) => {
+    if (!fingers.delete(e.pointerId)) return;
+    if (pinching) for (const p of fingers.values()) p.dx = p.dy = 0;
+    pinching = false;
+  };
+  const clear = () => {
+    fingers.clear();
+    pinching = false;
+  };
+  const apply = (f: InputFrame) => {
+    if (pinching || !fingers.size) return;
+    for (const p of fingers.values()) {
+      f.roll = clamp(f.roll + stickCurve(p.dx / TRAVEL), -1, 1);
+      f.pitch = clamp(f.pitch - stickCurve(p.dy / TRAVEL), -1, 1);
+    }
+  };
+  return { down, move, up, clear, apply };
+}
+
+/** Keyboard, gamepad and glass. Wheel, scroll and pinch zoom. */
 export function createInput(target: HTMLElement): InputSource {
   const held = new Set<string>();
   const since: Record<string, number> = {};
@@ -32,6 +84,17 @@ export function createInput(target: HTMLElement): InputSource {
   const next = idleInput();
   let before: boolean[] = [];
   let clock = 0, stickAt = 0, pausedAt = -9;
+  const touch = touchStick(target, (delta) => (zoom += delta));
+  let device: Device | undefined;
+  const use = (next: Device) => {
+    if (device === next) return;
+    device = next;
+    window.dispatchEvent(new CustomEvent('wing-device', { detail: next }));
+  };
+  const command = (e: CustomEvent<TouchCommand>) => Object.assign(next, e.detail);
+  const pointer = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') use('touch');
+  };
 
   const pause = () => {
     if (clock - pausedAt < 0.35) return;
@@ -41,7 +104,10 @@ export function createInput(target: HTMLElement): InputSource {
   const down = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const action = PRESS[e.code];
-    if (action || HELD.has(e.code)) e.preventDefault();
+    if (action || HELD.has(e.code) || ZOOM[e.key]) {
+      use('keyboard');
+      e.preventDefault();
+    }
     if (e.repeat) return;
     if (HELD.has(e.code)) {
       held.add(e.code);
@@ -72,9 +138,14 @@ export function createInput(target: HTMLElement): InputSource {
   const blur = () => {
     held.clear();
     zooming.clear();
+    touch.clear();
   };
   const on = [
     [window, 'keydown', down], [window, 'keyup', upKey], [window, 'blur', blur],
+    [window, 'pointerdown', pointer], [window, 'wing-action', command], [window, 'resize', touch.clear],
+    [target, 'pointerdown', touch.down], [target, 'pointermove', touch.move], [target, 'lostpointercapture', touch.up],
+    [target, 'pointerup', touch.up], [target, 'pointercancel', touch.up],
+    [document, 'visibilitychange', blur],
     [target, 'mousedown', press],
   ] as unknown as [EventTarget, string, EventListener][];
   for (const [t, n, f] of on) t.addEventListener(n, f);
@@ -94,6 +165,7 @@ export function createInput(target: HTMLElement): InputSource {
     const x = stickCurve(p.axes[0] ?? 0), y = stickCurve(p.axes[1] ?? 0);
     const t = Math.max(p.buttons[7]?.value ?? 0, p.buttons[6]?.value ?? 0);
     if (x || y || t > 0.05) stickAt = clock;
+    if (x || y || t > 0.05 || b.some((_, i) => hit(i))) use('gamepad');
     if (clock - stickAt < 0.5) f.rate = 16;
     // Stick forward dives, stick back pulls up.
     if (x) f.roll = x;
@@ -113,10 +185,10 @@ export function createInput(target: HTMLElement): InputSource {
     poll(dt) {
       clock += dt;
       const f = idleInput();
-      f.rate = 7;
+      f.rate = device === 'touch' ? 16 : 7;
       f.roll = key(['KeyD', 'ArrowRight']) - key(['KeyA', 'ArrowLeft']);
       f.pitch = key(['KeyW', 'ArrowUp']) - key(['KeyS', 'ArrowDown']);
-      f.tuck = held.has('ShiftLeft') || held.has('ShiftRight') ? 1 : 0;
+      f.tuck = held.has('ShiftLeft') || held.has('ShiftRight') ? 1 : next.tuck;
       for (const v of zooming.values()) zoom += v * ZOOM_KEY * dt;
       f.zoom = zoom;
       zoom = 0;
@@ -126,6 +198,8 @@ export function createInput(target: HTMLElement): InputSource {
       next.start = next.camera = next.restart = next.pause = next.mute = next.resume = next.title = false;
       next.exit = next.weather = 0;
       pad(f);
+      touch.apply(f);
+      if (f.pause || f.restart || f.title || f.resume) touch.clear();
       return f;
     },
     dispose() {

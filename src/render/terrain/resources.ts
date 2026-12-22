@@ -1,9 +1,10 @@
 /** Everything the terrain derives from the world rasters once at load: normal maps and bounds for culling. */
 import type { Engine } from '../../engine/engine';
 import { generateMips } from '../../engine/assets';
+import { reducer } from '../../engine/assets/mips';
 import { LEVELS } from '../../engine/world';
 import { loadCliffs, type Cliffs } from './cliffs';
-import { loadMaterials } from './materials';
+import { loadMaterials, materialPipelines } from './materials';
 
 /** Lowest and highest elevation per 8x8 samples and all coarser powers of two, in metres. */
 export interface Bounds {
@@ -23,11 +24,34 @@ export interface Resources {
 const COMPUTE = GPUShaderStage.COMPUTE;
 const mipCount = (n: number) => Math.floor(Math.log2(n)) + 1;
 
-export async function createResources(eng: Engine): Promise<Resources> {
+/** Everything createResources() computes with. */
+export async function resourcePipelines(eng: Engine) {
   const { device } = eng;
-  const pipe = (flag: string, entryPoint: string) =>
-    device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout: 'auto', compute: { module: eng.shader('render/terrain/derive.wgsl', { [flag]: true }), entryPoint } });
-  const [boundsPipe, normals, materials, guides, covers, cliffs] = await Promise.all([pipe('BOUNDS', 'boundsMain'), pipe('NORMALS', 'normalsMain'), loadMaterials(eng), createGuides(eng), createCovers(eng), loadCliffs(eng)]);
+  const pipe = (file: string, flag: string, entryPoint: string) =>
+    device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout: 'auto', compute: { module: eng.shader(`render/terrain/${file}.wgsl`, { [flag]: true }), entryPoint } });
+  const [bounds, normals, guide, tint, cover] = await Promise.all([
+    pipe('derive', 'BOUNDS', 'boundsMain'), pipe('derive', 'NORMALS', 'normalsMain'), pipe('guide', 'GUIDE', 'guideMain'), pipe('guide', 'TINT', 'tintMain'), pipe('cover', 'COVER', 'coverMain'),
+    materialPipelines(device), ...(['rgba8unorm', 'rgba16float'] as const).map((format) => reducer(device, 'average', format)),
+  ]);
+  return { bounds, normals, guide, tint, cover };
+}
+type Pipelines = Awaited<ReturnType<typeof resourcePipelines>>;
+
+/** The bindings of resources.wgsl, in its order. */
+export function resourceLayout(device: GPUDevice): GPUBindGroupLayout {
+  const texture = (o: GPUTextureBindingLayout = {}): Omit<GPUBindGroupLayoutEntry, 'binding' | 'visibility'> => ({ texture: o });
+  const flat = (n: number) => Array.from({ length: n }, () => texture());
+  const entries = [
+    ...flat(8), texture({ viewDimension: '3d' }), texture({ viewDimension: '2d-array' }), texture({ viewDimension: '2d-array' }), ...flat(2), { buffer: {} }, { sampler: {} },
+    ...flat(4), texture({ sampleType: 'uint' }), texture({ viewDimension: '3d' }), texture(),
+  ];
+  const visibility = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | COMPUTE;
+  return device.createBindGroupLayout({ label: 'terrain textures', entries: entries.map((e, binding) => ({ binding, visibility, ...e })) });
+}
+
+export async function createResources(eng: Engine, layout: GPUBindGroupLayout, compiled: Promise<Pipelines>): Promise<Resources> {
+  const { device } = eng;
+  const [pipes, materials, guides, covers, cliffs] = await Promise.all([compiled, loadMaterials(eng), createGuides(eng, compiled), createCovers(eng, compiled), loadCliffs(eng)]);
 
   const enc = device.createCommandEncoder({ label: 'terrain derive' });
   const pass = (p: GPUComputePipeline, params: number[], src: GPUTextureView, out: GPUBuffer, x: number, y: number) => {
@@ -65,7 +89,7 @@ export async function createResources(eng: Engine): Promise<Resources> {
     const cells = n / 8;
     const out = device.createBuffer({ label: 'terrain bounds', size: cells * cells * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const read = device.createBuffer({ label: 'terrain bounds read', size: out.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    pass(boundsPipe, [cells, cells, cells, 0, 0, 0], mipView(h, 0), out, Math.ceil(cells / 8), Math.ceil(cells / 8));
+    pass(pipes.bounds, [cells, cells, cells, 0, 0, 0], mipView(h, 0), out, Math.ceil(cells / 8), Math.ceil(cells / 8));
     enc.copyBufferToBuffer(out, 0, read, 0, out.size);
     temporary.push(out);
     afterSubmit.push(() => {
@@ -84,7 +108,7 @@ export async function createResources(eng: Engine): Promise<Resources> {
       const blocks = (n >> m) / 4;
       const stride = Math.ceil(blocks / 16) * 16;
       const buf = device.createBuffer({ label: 'terrain normal blocks', size: stride * blocks * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
-      pass(normals, [blocks, blocks, stride, 0, raster.max - raster.min, level.size / (n >> m)], mipView(h, m), buf, Math.ceil(blocks / 8), Math.ceil(blocks / 8));
+      pass(pipes.normals, [blocks, blocks, stride, 0, raster.max - raster.min, level.size / (n >> m)], mipView(h, m), buf, Math.ceil(blocks / 8), Math.ceil(blocks / 8));
       enc.copyBufferToTexture({ buffer: buf, bytesPerRow: stride * 16 }, { texture: map, mipLevel: m }, [n >> m, n >> m]);
       temporary.push(buf);
     }
@@ -95,24 +119,15 @@ export async function createResources(eng: Engine): Promise<Resources> {
   await Promise.all(readbacks);
   for (const b of temporary) b.destroy();
 
-  const visibility = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | COMPUTE;
-  const entries: [GPUBindGroupLayoutEntry, GPUBindingResource][] = [];
-  const add = (texture: GPUTexture, o: GPUTextureBindingLayout = {}) => entries.push([{ binding: entries.length, visibility, texture: o }, texture.createView({ dimension: o.viewDimension })]);
-  for (const t of [...normalMaps, ...guides.map((g) => g.guide), ...guides.map((g) => g.tint)]) add(t);
-  add(createNoise(eng), { viewDimension: '3d' });
-  add(materials.detail, { viewDimension: '2d-array' });
-  add(materials.surface, { viewDimension: '2d-array' });
-  add(materials.macroHeight);
-  add(materials.macroSurface);
-  entries.push([{ binding: entries.length, visibility, buffer: {} }, { buffer: materials.table }]);
   const repeat = { addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' } as const;
-  entries.push([{ binding: entries.length, visibility, sampler: {} }, device.createSampler({ ...repeat, maxAnisotropy: 4 })]);
-  for (const t of covers) add(t);
-  add(cliffs.table, { sampleType: 'uint' });
-  add(cliffs.bricks, { viewDimension: '3d' });
-  add(cliffs.mask);
-  const layout = device.createBindGroupLayout({ label: 'terrain textures', entries: entries.map((e) => e[0]) });
-  const bind = device.createBindGroup({ label: 'terrain textures', layout, entries: entries.map((e, binding) => ({ binding, resource: e[1] })) });
+  const flat = (list: GPUTexture[]) => list.map((t) => t.createView());
+  const resources: GPUBindingResource[] = [
+    ...flat([...normalMaps, ...guides.map((g) => g.guide), ...guides.map((g) => g.tint), createNoise(eng)]),
+    materials.detail.createView({ dimension: '2d-array' }), materials.surface.createView({ dimension: '2d-array' }), ...flat([materials.macroHeight, materials.macroSurface]),
+    { buffer: materials.table }, device.createSampler({ ...repeat, maxAnisotropy: 4 }),
+    ...flat([...covers, cliffs.table, cliffs.bricks, cliffs.mask]),
+  ];
+  const bind = device.createBindGroup({ label: 'terrain textures', layout, entries: resources.map((resource, binding) => ({ binding, resource })) });
   return { layout, bind, bounds, cliffs };
 }
 
@@ -142,11 +157,9 @@ function buildBounds(packed: Uint32Array, n: number, cell: number, min: number, 
 }
 
 /** Runs guide.wgsl for the two inner levels. */
-async function createGuides(eng: Engine): Promise<{ guide: GPUTexture; tint: GPUTexture }[]> {
+async function createGuides(eng: Engine, compiled: Promise<Pipelines>): Promise<{ guide: GPUTexture; tint: GPUTexture }[]> {
   const { device, world } = eng;
-  const pipe = (flag: string, entryPoint: string) =>
-    device.createComputePipelineAsync({ label: `terrain ${entryPoint}`, layout: 'auto', compute: { module: eng.shader('render/terrain/guide.wgsl', { [flag]: true }), entryPoint } });
-  const [guidePipe, tintPipe] = await Promise.all([pipe('GUIDE', 'guideMain'), pipe('TINT', 'tintMain')]);
+  const { guide: guidePipe, tint: tintPipe } = await compiled;
   const usage = GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT;
   const make = (label: string, n: number, format: GPUTextureFormat) => device.createTexture({ label: `terrain ${label}`, size: [n, n], format, mipLevelCount: mipCount(n), usage });
   const linear = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
@@ -166,8 +179,8 @@ async function createGuides(eng: Engine): Promise<{ guide: GPUTexture; tint: GPU
     const tint = make(`tint ${l}`, n / 2, 'rgba16float');
     if (raster) {
       const weighted = eng.texture('terrain rock colour', [n, n], 'rgba16float', usage);
-      const params = eng.buffer('terrain guide', new Float32Array([LEVELS[l].x0, LEVELS[l].z0, LEVELS[l].size, raster.max - raster.min]), GPUBufferUsage.UNIFORM);
-      run(guidePipe, { 0: { buffer: params }, 1: world.height[l].createView(), 2: world.color[l].createView(), 3: world.surf[l].createView(), 4: linear, 5: top(guide), 6: weighted.createView() }, n);
+      const params = eng.buffer('terrain guide', new Float32Array([LEVELS[l].x0, LEVELS[l].z0, LEVELS[l].size, raster.max - raster.min, LEVELS[1].x0, LEVELS[1].z0, LEVELS[1].size, 0]), GPUBufferUsage.UNIFORM);
+      run(guidePipe, { 0: { buffer: params }, 1: world.height[l].createView(), 2: world.color[1].createView(), 3: world.surf[l].createView(), 4: linear, 5: top(guide), 6: weighted.createView() }, n);
       run(tintPipe, { 5: weighted.createView(), 6: top(tint) }, n / 2);
     }
     return { guide, tint };
@@ -178,9 +191,9 @@ async function createGuides(eng: Engine): Promise<{ guide: GPUTexture; tint: GPU
 }
 
 /** Runs cover.wgsl for all levels. */
-async function createCovers(eng: Engine): Promise<GPUTexture[]> {
+async function createCovers(eng: Engine, compiled: Promise<Pipelines>): Promise<GPUTexture[]> {
   const { device, world } = eng;
-  const pipeline = await device.createComputePipelineAsync({ label: 'terrain cover', layout: 'auto', compute: { module: eng.shader('render/terrain/cover.wgsl'), entryPoint: 'coverMain' } });
+  const { cover: pipeline } = await compiled;
   const enc = device.createCommandEncoder({ label: 'terrain cover' });
   const covers = LEVELS.map((level, l) => {
     const classes = world.surf[l];
