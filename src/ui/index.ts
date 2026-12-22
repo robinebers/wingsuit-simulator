@@ -108,7 +108,8 @@ export function createUI(root: HTMLElement): UI {
   const weatherText = new Line();
   const weatherWord = document.createElement('b');
   weatherWord.append(weatherText.node);
-  const weatherButton = button(() => command({ weather: 1 }), el('', WEATHER), weatherWord, el('', '↑↓'));
+  const weatherArrow = el('');
+  const weatherButton = button(() => command({ weather: 1 }), el('', WEATHER), weatherWord, weatherArrow);
   weatherButton.className = 'small';
   const weatherEl = el('weather', weatherButton);
 
@@ -610,6 +611,7 @@ export function createUI(root: HTMLElement): UI {
     host.classList.toggle('glass', mobile || device === 'touch');
     stage.dataset.device = device;
     const help = device === 'touch' ? TOUCH_CONTROLS : device === 'gamepad' ? PAD_CONTROLS : CONTROLS;
+    weatherArrow.textContent = device === 'touch' ? '→' : '↑↓';
     controls.replaceChildren(...help.map((text) => el('small', ...keyed(text))));
     hintText.replaceChildren(...keyed((device === 'gamepad' ? PAD_PROMPT : PROMPT).parachute));
     setHint(false);

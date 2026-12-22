@@ -514,7 +514,10 @@
   --base: calc(env(safe-area-inset-bottom) + max(12px, 2 * var(--m)));
   --g: calc(var(--base) + 3 * var(--small));
   --small: clamp(15px, 1.2 * var(--m) + 10px, 24px);
-  --clearance: min(24cqh, 150px);
+  --clearance: min(20cqh, 128px);
+}
+.glass .speed {
+  --m: min(0.85cqw, 1.45cqh);
 }
 .glass .stage:is([data-mode='flight'], [data-mode='canopy']) :is(.speed, .height) {
   transform: translateY(calc(-1 * var(--clearance)));
@@ -572,9 +575,6 @@
 }
 .glass .weather button, .glass .exits button {
   align-items: center;
-}
-.glass .stage[data-device='touch'] .weather button > :last-child {
-  display: none;
 }
 .glass .exits {
   bottom: calc(var(--base) + 5 * var(--small));
@@ -649,6 +649,9 @@
 }
 .glass .stat {
   min-width: 0;
+}
+.glass .stat[hidden] {
+  display: none;
 }
 .glass .stat:last-child .label {
   right: 0;
