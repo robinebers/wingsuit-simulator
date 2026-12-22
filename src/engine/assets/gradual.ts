@@ -56,6 +56,8 @@ export class GradualEncoder {
   private used: GPUBuffer[] = [];
   private clock?: Clock;
   private finishing?: Promise<void>;
+  /** The commands of this call read the last picture. An upload would overtake them, so the next one has to wait until they are submitted. */
+  private reading = false;
 
   private constructor(private device: GPUDevice, private encoder: BlockEncoder, private shrink: GPURenderPipeline, private o: GradualOptions) {
     const { size, mips } = o;
@@ -88,6 +90,7 @@ export class GradualEncoder {
     for (const b of this.used.splice(0)) b.destroy(); // of the last call, whose commands are on their way
     this.clock?.read();
     const all = ms;
+    this.reading = false;
     while (this.jobs.length) {
       const cost = this.step(encoder, ms, ms === all);
       if (!cost) break;
@@ -122,6 +125,8 @@ export class GradualEncoder {
   /** One piece of work that fits into `ms`, or the smallest one if it `must` do something. Returns its cost, 0 if none fits. */
   private step(encoder: GPUCommandEncoder, ms: number, must: boolean): number {
     const { mip, phase } = this;
+    if (phase === 'upload' && this.reading) return 0;
+    this.reading = phase !== 'upload';
     const j = this.jobs[0];
     const [w, h] = [mipSize(this.w, mip), mipSize(this.h, mip)];
     const cost = ((phase === 'compress' ? COST.compress[this.o.format] : COST[phase]) * w) / 1e6; // per row
