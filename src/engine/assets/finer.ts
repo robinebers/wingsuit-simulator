@@ -7,6 +7,7 @@ import type { Engine, FrameInfo, Module } from '../engine';
 import { GradualEncoder, type GradualOptions, type Place } from './gradual';
 import { pool, type RunOptions, type Strips } from './pool';
 import { AssetError } from './fetch';
+import { LEAN } from '../lean';
 
 /** Decoded images that wait for the GPU. */
 const AHEAD = 2;
@@ -24,7 +25,12 @@ export interface FinerSet {
    * textures of the set are made and in use, and nothing fades before.
    */
   onFiner?: (mip: number) => void;
+  /** The textures have half the size of the images: `half/<file>` takes the place of each. */
+  half?: boolean;
 }
+
+/** A set whose small versions are `mip` of the full images. Phones never get beyond mip 1 of those, see lean.ts. */
+export const finerSet = (order: number, mip: number): FinerSet => (LEAN ? { order, mip: mip - 1, half: true } : { order, mip });
 
 /** For textures of a set: trilinear, and nothing finer than `mip`. */
 export const finerSampler = (device: GPUDevice, mip: number, o: GPUSamplerDescriptor = {}) =>

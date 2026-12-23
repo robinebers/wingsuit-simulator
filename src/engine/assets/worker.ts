@@ -43,7 +43,8 @@ async function run(job: Job, o: FetchOptions): Promise<{ result: unknown; transf
     case 'strips': {
       const file = new Blob([data]);
       free(data);
-      const image = await createImageBitmap(file, AS_STORED);
+      const side = job.kind === 'image' ? job.side : undefined;
+      const image = await createImageBitmap(file, side ? { ...AS_STORED, resizeWidth: side, resizeHeight: side, resizeQuality: 'medium' } : AS_STORED);
       if (job.kind === 'image') return { result: image, transfer: [image] };
       const { width, height } = image;
       const rows = Math.max(4, Math.floor(STRIP / width));

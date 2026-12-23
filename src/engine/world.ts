@@ -14,6 +14,7 @@ import {
 } from './assets';
 import type { ExitFile } from '../game/exits';
 import { GradualEncoder } from './assets/gradual';
+import { LEAN } from './lean';
 import { Photo, PHOTO } from './photo';
 
 /**
@@ -32,12 +33,13 @@ export interface LevelDesc {
   samples: number;
 }
 
-export const LEVELS: readonly LevelDesc[] = [
+const FULL: readonly LevelDesc[] = [
   { name: 'L0', x0: -4608, z0: -4096, size: 8192, cell: 1, samples: 8192 },
   { name: 'L1', x0: -8192, z0: -8192, size: 16384, cell: 2, samples: 8192 },
   { name: 'L2', x0: -32768, z0: -32768, size: 65536, cell: 16, samples: 4096 },
   { name: 'L3', x0: -131072, z0: -131072, size: 262144, cell: 64, samples: 4096 },
 ];
+export const LEVELS = LEAN ? FULL.map((l, i) => (i ? { ...l, cell: l.cell * 2, samples: l.samples / 2 } : l)) : FULL;
 
 export interface HeightRaster {
   /** Row-major u16 samples, row 0 north. */
@@ -104,7 +106,7 @@ export class World {
       if (h) {
         const finer = finerHeight;
         const half = i ? undefined : find('L1', 'height');
-        finerHeight = progress.watch(`height ${l.name}`, h.bytes, (p) => loadHeightLevel(this.device, h, p, { label: `height ${l.name}`, finer, half }));
+        finerHeight = progress.watch(`height ${l.name}`, h.bytes, (p) => loadHeightLevel(this.device, h, p, { label: `height ${l.name}`, finer, half, shrink: LEAN && i > 0 }));
         jobs.push(finerHeight.then((r) => {
           this.height[i] = r.texture;
           this.bounds[i] = r.minmax;
@@ -118,10 +120,10 @@ export class World {
         const first = exits?.exits.find((e) => e.id === exits.start);
         if (first) this.photo.expect([first.x, first.y, first.z]);
       }));
-      else if (c) jobs.push(progress.watch(`color ${l.name}`, c.tiles.reduce((sum, t) => sum + (t.small ?? t).bytes, 0), (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}` })).then((texture) => {
+      else if (c) jobs.push(progress.watch(`color ${l.name}`, c.tiles.reduce((sum, t) => sum + (t.small ?? t).bytes, 0), (onProgress) => loadColorLevel(this.device, c, { onProgress, label: `color ${l.name}`, shrink: LEAN })).then((texture) => {
         this.color[i] = texture;
         // What the first picture does not show has only half its resolution yet.
-        const later = laterTiles(c, texture);
+        const later = LEAN ? [] : laterTiles(c, texture);
         if (later.length) finer(this.device).add({ order: 20 + i, mip: 0, onFiner() {} }, later);
       }));
       const s = find(l.name, 'surf');

@@ -29,7 +29,7 @@ export type { LoadOptions, TileLevel, TileRef } from './tiles';
 export { loadHeightLevel, loadSurfaceLevel, MINMAX_BLOCK, type HeightLevel, type HeightLevelInfo, type Peaks, type SurfaceLevel } from './heights';
 export { laterTiles, loadColorLevel } from './color';
 export { loadLayerArray, loadStacks, loadTexture, type LayerKind, type LayerOptions, type Stack, type TextureOptions } from './textures';
-export { finer, finerSampler, type Finer, type FinerSet } from './finer';
+export { finer, finerSampler, finerSet, type Finer, type FinerSet } from './finer';
 export { GradualEncoder, gradualPipelines, type GradualOptions, type Place } from './gradual';
 export { forgetFiles, loadBytes, loadGLB, loadGzip, loadJSON, loadPacked } from './files';
 export { later, pending, startLater, uploadSlowly } from './later';

@@ -88,6 +88,10 @@ versions, which are one of the mips and stay in use for it and all coarser ones.
 Workers download, decode and cut the images into strips. `GradualEncoder` uploads and compresses them on the GPU in slices of about
 1.5 ms per frame, 3 ms on the title screen (`src/engine/streaming.ts`). Its costs per texel are from an M1, and timestamps tell how much faster or slower the device is.
 
+Phones (`src/engine/lean.ts`, `?lean=1` by hand) get the materials, the pilot and the roofs at half the size: `half/<file>` takes the place of the
+image, and `finerSet()` counts its mips. Full images would not only take four times the memory, decoding and compressing the largest one also
+needs half a gigabyte for a moment. The far heights and photos, the terrain shadow and the horizon map are halved as well.
+
 `tools/textures/pack.py` makes the files from the lossless originals, `tools/textures/trees.py` those of the trees. AVIF with 8 bits and full colour resolution,
 data channels without colour transform. The files are a little better than what BC7 leaves of them.
 

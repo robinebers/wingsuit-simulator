@@ -144,6 +144,6 @@ New lines: draw a track in `plan-lines.py`, then
 ## Tests
 
 In `tools/tests/sim/`, plain node, together about a minute: `world.test` (queries against brute force), `polar.test`, `controls.test`, `canopy.test`,
-`physics.test` (frame rates, 430 shots at walls, trees, roofs and ropes, state contract, cost), `lines.test` (65 scripted flights in five weathers),
+`lean.test` (the halved heights of phones), `physics.test` (frame rates, 430 shots at walls, trees, roofs and ropes, state contract, cost), `lines.test` (65 scripted flights in five weathers),
 `players.test 40` (simulated beginners), `flow.test` (crash, restart, pause, zoom), `cliffs.test`. `look.mjs`, `strip.mjs` and `ends.mjs` take pictures in
 the real engine. The worker pool uses 3 threads, `WORKERS=1` for less.

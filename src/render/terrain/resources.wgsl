@@ -39,7 +39,7 @@ struct MaterialTable {
 fn finest(layer: u32, dx: vec2f, dy: vec2f) -> mat2x2f {
   let mip = materials.shape[layer].w;
   if (mip <= 0.0) { return mat2x2f(dx, dy); }
-  let least = exp2(mip) / 2048.0;
+  let least = exp2(mip) / f32(textureDimensions(detailTex).x);
   let long = select(dy, dx, dot(dx, dx) > dot(dy, dy));
   let l = max(length(long), 1e-9);
   if (abs(dx.x * dy.y - dx.y * dy.x) / l >= least) { return mat2x2f(dx, dy); }

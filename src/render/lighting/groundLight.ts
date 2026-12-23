@@ -1,13 +1,15 @@
 import type { Engine, FrameInfo } from '../../engine/engine';
+import { LEAN } from '../../engine/lean';
 import { cliffDefines, type CliffFloor } from './cliffFloor';
 import { Slots, store, tex } from './slots';
 
 const PYR = 2048;
-const FINE = 4096;
+/** The upper part of the horizon map: 4 m per texel over L1, 8 m on phones. */
+const FINE = LEAN ? 2048 : 4096;
 const ATLAS: [number, number] = [2048, 4096];
 const ATLAS_MIPS = 9;
 const STAGING_ROWS = 256;
-const HORIZON: [number, number] = [4096, 5120];
+const HORIZON: [number, number] = [FINE, FINE * 1.25];
 
 /** Every round adds one bounce. Most of what leaves the ground meets the sky, so six are plenty even for fresh snow. */
 const ROUNDS = 6;
@@ -150,15 +152,15 @@ export class GroundLight {
       p.end();
       eng.queue.submit([e.finish()]);
     };
-    for (let y = 0; y < 4096; y += 64) slice(1, 4096, y, 64);
-    for (let y = 0; y < 1024; y += 256) slice(2, 1024, y, 256);
+    for (let y = 0; y < FINE; y += 64) slice(1, FINE, y, 64);
+    for (let y = 0; y < FINE / 4; y += 256) slice(2, FINE / 4, y, 256);
 
     const soften = d.createCommandEncoder({ label: 'horizon soften' });
     const p = soften.beginComputePass();
     p.setPipeline(this.pipes.soften);
     p.setBindGroup(0, eng.bind.frame);
     const both = d.createBindGroup({ layout: this.layouts.soften, entries: [{ binding: 0, resource: this.slots.resource }, { binding: 1, resource: this.horizon.createView() }, { binding: 2, resource: raw.createView() }] });
-    for (const [lv, size] of [[1, 4096], [2, 1024]]) {
+    for (const [lv, size] of [[1, FINE], [2, FINE / 4]]) {
       p.setBindGroup(1, both, [this.slots.push([lv, 0, size, 0], [0, 1, 2, 3])]);
       p.dispatchWorkgroups(size / 8, size / 8);
     }

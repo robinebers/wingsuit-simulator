@@ -37,6 +37,9 @@ export interface AudioOptions {
 
 export function createAudio({ context, music: withMusic = true }: AudioOptions = {}): Audio {
   const senses = new Senses();
+  // Phones with the silent switch on let only media sound through, and Safari takes a page for media only when it says so.
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } };
+  if (audioSession && !context) audioSession.type = 'playback';
   // Opening the sound device holds up the page for a fifth of a second. Better now than in the first jump.
   const ctx: BaseAudioContext = context ?? new AudioContext({ sampleRate: 48000, latencyHint: 0.02 });
   const live = ctx instanceof AudioContext ? ctx : null;

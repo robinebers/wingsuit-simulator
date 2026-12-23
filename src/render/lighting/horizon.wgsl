@@ -93,7 +93,7 @@ const DIRS = 16;
   }
   f *= 2.0 / f32(DIRS);
   let r = select(3000.0, relief / max(hidden, 1e-4), hidden > 1e-3);
-  let base = select(vec2u(0u, 4096u), vec2u(0u), fineLevel);
+  let base = select(vec2u(0u, textureDimensions(outTex).x), vec2u(0u), fineLevel);
   textureStore(outTex, base + id, vec4f(f.x * 0.5 + 0.5, f.y, f.z * 0.5 + 0.5, sqrt(clamp(r / 3000.0, 0.0, 1.0))));
 }
 #endif
@@ -107,7 +107,7 @@ const DIRS = 16;
   let size = i32(job.size);
   let c = vec2i(gid.xy);
   if (any(c >= vec2i(size))) { return; }
-  let base = select(vec2i(0, 4096), vec2i(0), job.level == 1u);
+  let base = select(vec2i(0, i32(textureDimensions(outTex).x)), vec2i(0), job.level == 1u);
   var s = vec4f(0.0);
   for (var j = -1; j <= 1; j++) { for (var i = -1; i <= 1; i++) {
     let w = f32((2 - abs(i)) * (2 - abs(j)));

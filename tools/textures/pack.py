@@ -4,7 +4,8 @@ usage: python pack.py <folder with the lossless originals> <public folder> [name
 
 The originals are what public/ held before this script, for example from `git archive 217ddc4 public | tar x -C /tmp/originals`.
 Every image becomes two AVIF files: <name>.avif, and small/<name>.avif, which is one of its mips. The game loads the small ones first and keeps
-them for that mip and all coarser ones, so they are filtered here the way mips.wgsl and normals.wgsl do it.
+them for that mip and all coarser ones, so they are filtered here the way mips.wgsl and normals.wgsl do it. Those in HALF also get
+half/<name>.avif, their mip 1, which phones load instead of <name>.avif. With HALF_ONLY=1 in the environment nothing else is written.
 Needs avifenc and avifdec 1.4 (libaom 3.15) in PATH, numpy, numba and pillow.
 """
 import glob
@@ -39,6 +40,8 @@ IMAGES = [
     ("pilot/*_nra.png", 2, (70, 70), (60, 60), "normals"),
     ("world/buildings_roofs.webp", 3, (60, 60), (65, 65), "detail"),
 ]
+HALF = ("materials/", "pilot/", "world/")
+HALF_ONLY = os.environ.get("HALF_ONLY") == "1"
 
 
 def lanczos(x):
@@ -110,7 +113,14 @@ def pack(job):
     source, target, name, mip, quality, quality_small, kind = job
     a = np.asarray(Image.open(os.path.join(source, name)).convert("RGBA"))
     folder, file = os.path.split(os.path.splitext(name)[0] + ".avif")
-    s = encode(small(a, mip, kind, name.startswith("materials/")), os.path.join(target, folder, "small", file), quality_small, kind)
+    wrap = name.startswith("materials/")
+    if name.startswith(HALF) and "macro_cliff" not in name:
+        h = encode(small(a, 1, kind, wrap), os.path.join(target, folder, "half", file), quality, kind)
+        if HALF_ONLY:
+            return name, h, h
+    elif HALF_ONLY:
+        return name, (0, []), (0, [])
+    s = encode(small(a, mip, kind, wrap), os.path.join(target, folder, "small", file), quality_small, kind)
     return name, s, encode(a, os.path.join(target, folder, file), quality, kind)
 
 
@@ -156,7 +166,7 @@ if __name__ == "__main__":
             total = [total[0] + s[0], total[1] + f[0]]
             sizes[name] = f[0]
             print(f"{name:34s}", " | ".join(f"{n / 1e6:6.3f} MB " + " ".join(f"{x:5.1f}" for x in db) for n, db in (s, f)), flush=True)
-    if not only:
+    if not only and not HALF_ONLY:
         sizes["materials/macro_cliff_h.webp"] = pack_height(source, target)
         manifest(source, target, sizes)
         print("macro_cliff_h", sizes["materials/macro_cliff_h.webp"])

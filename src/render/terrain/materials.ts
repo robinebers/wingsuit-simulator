@@ -1,5 +1,5 @@
 /** The detail materials of public/materials (see docs/assets/materials.md): two texture arrays, the wall relief and a table. */
-import { type FinerSet, generateMips, loadJSON, loadLayerArray, loadTexture } from '../../engine/assets';
+import { type FinerSet, finerSet, generateMips, loadJSON, loadLayerArray, loadTexture } from '../../engine/assets';
 import { inTurn, mipCount } from '../../engine/assets/gpu';
 import { reducer } from '../../engine/assets/mips';
 import { pool } from '../../engine/assets/pool';
@@ -30,7 +30,7 @@ export async function loadMaterials(eng: Engine): Promise<Materials> {
   const base = '/materials/';
   const { layers, macro } = await loadJSON<Manifest>('materials.json', { base });
   // The mesh reads heights of the scans from mip 3 on and normals of the relief from mip 1 on (rock.wgsl), and it is made only once.
-  const scans = layers.map((_, i): FinerSet => ({ order: 10 + NEAR.indexOf(i), mip: 3 }));
+  const scans = layers.map((_, i) => finerSet(10 + NEAR.indexOf(i), 3));
   const relief: FinerSet = { order: 1, mip: 1 };
   const [detail, surface, macroSurface, macroHeight] = await Promise.all([
     loadLayerArray(eng.device, layers.map((l) => l.detailHeight), { kind: 'detail-height', base, label: 'terrain detail', finer: scans }),
