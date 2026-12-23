@@ -161,15 +161,19 @@ export class Animator {
   /** True while the camera is on the helmet: the arms reach a little further forward, into the picture. */
   pov = false;
   private reachFwd = 0;
-  private surface: Float32Array | null = null;
+  private surface: number[] | null = null;
   private rootY = 0;
   private step = new Float32Array(2);
   private grounded = 0;
   private lean: [number, number] = [0, 0];
   /** Contact points of the shoes in the root frame: right heel, right ball, left heel, left ball. */
   readonly soles: Vec3[] = [[0.2, SOLES, 0], [0.2, SOLES, -0.2], [-0.2, SOLES, 0], [-0.2, SOLES, -0.2]];
-  /** Elevations of the visible ground below `soles`, or null in the air. */
-  ground(h: Float32Array | null, rootY: number) { this.surface = h; this.rootY = rootY; }
+  /** Elevations of the visible ground below `soles`, or null in the air. `moved`: he stands somewhere else now, nothing eases over from there. */
+  ground(h: number[] | null, rootY: number, moved: boolean) {
+    this.surface = h;
+    this.rootY = rootY;
+    if (moved) this.grounded = 0;
+  }
 
   /** Both brakes, 0 hands up .. 1 pulled to the hips. */
   get brakes(): [number, number] { return [Math.max(this.brakeL, this.touch), Math.max(this.brakeR, this.touch)]; }

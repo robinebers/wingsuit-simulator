@@ -75,6 +75,7 @@ class Pilot implements Module {
   private canopyFresh = true;
   private clock = 0;
   private standing = false;
+  private grounded = false;
 
   async pipelines(eng: Engine) {
     const d = eng.device;
@@ -239,10 +240,14 @@ class Pilot implements Module {
     const jump = step < 0 || step > s.dt + 0.25;
     if (jump) this.fresh = true;
     this.anim.pack(this.canopy?.empty ?? 0, this.canopy?.handleOnPack ?? true);
-    this.standing = s.phase === 'title' || s.phase === 'countdown' || (s.phase === 'landed' && s.canopy > 0);
-    const moved = v3.length(v3.sub(s.pos, this.prevPos)) > 5; // to another exit
-    if (!this.standing || jump || moved) this.footing.reset();
-    this.anim.ground(this.standing && this.footing.age < 30 ? this.footing.height : null, s.pos[1]);
+    const stood = this.standing, atExit = s.phase === 'title' || s.phase === 'countdown';
+    this.standing = atExit || (s.phase === 'landed' && s.canopy > 0);
+    const moved = jump || !stood || v3.length(v3.sub(s.pos, this.prevPos)) > 5; // to another exit
+    if (!this.standing || moved) this.footing.reset(atExit ? s.pos : undefined);
+    // The first answer at an exit puts him on the ground at once. That is no movement and must not streak.
+    if (atExit && this.footing.height && !this.grounded) this.fresh = true;
+    this.grounded = !!this.footing.height;
+    this.anim.ground(this.footing.height, s.pos[1], moved);
     this.anim.pov = this.helmet;
     this.anim.update(s, Math.min(s.dt, 0.1), jump);
     eng.queue.writeBuffer(this.bones, 0, this.anim.skin);

@@ -4,19 +4,23 @@ import type { Vec3 } from '../../game/state';
 import type { TerrainModule } from '../terrain';
 
 export class Footing {
-  /** Elevation above sea level: right heel, right ball, left heel, left ball. */
-  readonly height = new Float32Array(4);
-  /** Frames since the last answer, or Infinity before the first one. */
-  age = Infinity;
+  /** Elevations above sea level: right heel, right ball, left heel, left ball. Null before the first answer. */
+  height: number[] | null = null;
+  /** The last answer for every exit. The next run starts on it instead of waiting for a new one in mid-air. */
+  private known = new Map<string, number[]>();
+  private exit = '';
 
-  reset() { this.age = Infinity; }
+  /** The pilot has left the ground, or stands somewhere else now: at the exit `at`, if it is one. */
+  reset(at?: Vec3) {
+    this.exit = at ? at.map((x) => x.toFixed(2)).join() : '';
+    this.height = this.known.get(this.exit) ?? null;
+  }
 
   /** Call in every prepare() with the four contact points in world space. */
   ask(eng: Engine, encoder: GPUCommandEncoder, points: Vec3[]) {
-    this.age++;
     const heights = (eng.module('terrain') as TerrainModule | undefined)?.heights(points, encoder);
     if (!heights) return;
-    this.height.set(heights);
-    this.age = 0;
+    this.height = heights;
+    if (this.exit) this.known.set(this.exit, heights);
   }
 }
