@@ -86,7 +86,7 @@ versions, which are one of the mips and stay in use for it and all coarser ones.
    Make the sampler and the bind group again each time.
 
 Workers download, decode and cut the images into strips. `GradualEncoder` uploads and compresses them on the GPU in slices of about
-1.5 ms per frame. Its costs per texel are from an M1, and timestamps tell how much faster or slower the device is.
+1.5 ms per frame, 3 ms on the title screen (`src/engine/streaming.ts`). Its costs per texel are from an M1, and timestamps tell how much faster or slower the device is.
 
 `tools/textures/pack.py` makes the files from the lossless originals, `tools/textures/trees.py` those of the trees. AVIF with 8 bits and full colour resolution,
 data channels without colour transform. The files are a little better than what BC7 leaves of them.
