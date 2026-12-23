@@ -1,10 +1,12 @@
-import type { GameEvent, GameState, TrickName } from '../game/state';
+import type { GameEvent, GameState, TrickName, Vec3 } from '../game/state';
+import { ringAt } from '../sim/course';
 import { COMBO } from './copy';
 import { el, Line } from './dom';
 
 /** Points on the display change at most this often, seconds. */
 const EVERY = 1 / 12;
 
+const spot: Vec3 = [0, 0, 0];
 const number = new Intl.NumberFormat('en-US');
 export const points = (v: number) => number.format(Math.round(v));
 
@@ -58,7 +60,7 @@ export class Combo {
   }
 
   private on(e: GameEvent, mult: number): void {
-    if (e.type === 'ring') this.say(`${e.middle ? COMBO.middle : COMBO.ring} +${points(e.value)}`, e.middle ? 'gold' : 'good');
+    if (e.type === 'ring') this.say(`${e.kind === 'gold' ? COMBO.gold : e.kind === 'turbo' ? COMBO.turbo : e.middle ? COMBO.middle : COMBO.ring} +${points(e.value)}`, e.middle || e.kind === 'gold' ? 'gold' : 'good');
     else if (e.type === 'ringMissed') this.say(COMBO.missed, 'bad');
     else if (e.type === 'trick') this.say(`${COMBO.tricks[e.name as TrickName]} +${points(e.value)}`, '');
     else if (e.type === 'scrape') this.say(COMBO.scrape, 'bad');
@@ -84,7 +86,7 @@ export class Combo {
   private point(s: GameState, width: number, height: number): void {
     const r = s.course.rings[s.course.next];
     if (!r || !s.flow.on) return this.pointing ? this.hide() : undefined;
-    const { pos, quat: [x, y, z, w], fovY } = s.camera, a = r.pos[0] - pos[0], b = r.pos[1] - pos[1], c = r.pos[2] - pos[2];
+    const { pos, quat: [x, y, z, w], fovY } = s.camera, at = ringAt(r, s.course.clock, spot), a = at[0] - pos[0], b = at[1] - pos[1], c = at[2] - pos[2];
     const right = a * (1 - 2 * (y * y + z * z)) + b * 2 * (x * y + w * z) + c * 2 * (x * z - w * y);
     const up = a * 2 * (x * y - w * z) + b * (1 - 2 * (x * x + z * z)) + c * 2 * (y * z + w * x);
     const ahead = -(a * 2 * (x * z + w * y) + b * 2 * (y * z - w * x) + c * (1 - 2 * (x * x + y * y)));

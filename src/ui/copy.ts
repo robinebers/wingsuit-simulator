@@ -63,6 +63,8 @@ export const COMBO = {
   score: 'Score',
   ring: 'Ring',
   middle: 'Perfect',
+  gold: 'Gold',
+  turbo: 'Turbo',
   missed: 'Missed',
   scrape: 'Ouch',
   done: 'Course done, rings:',

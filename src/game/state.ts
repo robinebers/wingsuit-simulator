@@ -31,11 +31,12 @@ export type GameEvent =
   | { type: 'pressurized' }
   | { type: 'nearMiss'; value: number; dir: Vec3 } // closest distance in metres
   | { type: 'trick'; name: TrickName; value: number } // points, multiplier included
-  | { type: 'ring'; value: number; middle: boolean; streak: number } // points, multiplier included
+  | { type: 'ring'; value: number; kind: RingKind; middle: boolean; streak: number } // points, multiplier included
   | { type: 'ringMissed'; value: number } // how many went by
   | { type: 'courseDone'; value: number } // rings taken
   | { type: 'combo'; value: number } // the new multiplier
   | { type: 'bank'; value: number } // points that are safe now
+  | { type: 'jet'; value: 0 | 1 } // ignition, or the tank has just run dry
   | { type: 'scrape'; value: number } // bounced off the ground, m/s into it
   | { type: 'cloudEnter' }
   | { type: 'cloudExit' }
@@ -55,12 +56,18 @@ export interface Ring {
   dir: Vec3;
   /** Radius, metres. */
   r: number;
+  /** `gold` is small and pays three times, `turbo` fills the tank and shoots forwards, `moving` swings by `sway` to both sides. */
+  kind: RingKind;
+  sway?: Vec3;
 }
+export type RingKind = 'gate' | 'moving' | 'gold' | 'turbo' | 'finish';
 
 /** The rings of a flight by hand, see src/sim/course.ts. Empty for scripted flights. */
 export interface Course {
   rings: readonly Ring[];
-  /** What became of each: 0 still ahead, 1 taken, 2 through the middle, 3 missed. And when, in seconds of `time` of the state. */
+  /** Seconds since the last reset without pauses: moving rings and `at` count in it. */
+  clock: number;
+  /** What became of each: 0 still ahead, 1 taken, 2 through the middle, 3 missed. And when. */
   marks: number[];
   at: number[];
   /** The ring to take now, `rings.length` after the last. */
@@ -295,7 +302,7 @@ export function createGameState(): GameState {
     canopyDamage: 0,
     hint: '',
     flow: { on: false, score: 0, run: 0, mult: 1, heat: 0, left: 0, rush: 0, spread: 0, fuel: 1, burn: 0, spin: 0 },
-    course: { rings: [], marks: [], at: [], next: 0, got: 0, streak: 0, time: 0 },
+    course: { rings: [], clock: 0, marks: [], at: [], next: 0, got: 0, streak: 0, time: 0 },
   };
 }
 

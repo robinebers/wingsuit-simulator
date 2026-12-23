@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { flight, loadWorld } from './fly.mjs';
 import { ROOT } from './load.mjs';
+const { ringAt } = await import('../../../src/sim/course.ts');
 const exits = JSON.parse(readFileSync(join(ROOT, 'public/world/exits.json'), 'utf8')), world = loadWorld(true);
 let failed = 0;
 const check = (ok, text) => { if (!ok) failed++; console.log(ok ? '  ok  ' : '  FAIL', text); };
@@ -15,7 +16,9 @@ const bot = (extra = {}, sloppy = 0) => (_t, sim) => {
   const s = sim.state, c = s.course, r = c.rings[c.next];
   if (s.phase !== 'flight') return {};
   if (!r) return s.agl < 300 ? { chute: true } : {};
-  const d = r.pos.map((v, i) => v - s.pos[i] + (i === 1 ? sloppy * r.r : 0)), flat = Math.hypot(d[0], d[2]), v = s.vel;
+  // Where it will be when he gets there.
+  const far = Math.hypot(...r.pos.map((v, i) => v - s.pos[i])), at = ringAt(r, c.clock + far / Math.hypot(...s.vel), [0, 0, 0]);
+  const d = at.map((v, i) => v - s.pos[i] + (i === 1 ? sloppy * r.r : 0)), flat = Math.hypot(d[0], d[2]), v = s.vel;
   const turn = wrap(Math.atan2(d[0], -d[2]) - Math.atan2(v[0], -v[2])), rise = Math.atan2(d[1], flat) - Math.atan2(v[1], Math.hypot(v[0], v[2]));
   return { rate: 16, roll: clamp(turn * 3.5), pitch: clamp(-(rise * 3.2) + (Math.atan2(d[1], flat) < -0.23 ? 0.3 : -0.3)), ...extra };
 };
@@ -27,6 +30,15 @@ for (const { id } of exits.exits) {
     const r = go(id, control), c = r.state.course, f = r.state.flow;
     console.log(`  ${id}, ${name}: ${c.got}/${c.rings.length} rings, ${c.marks.filter((m) => m === 2).length} in the middle, missed ${c.marks.map((m, i) => (m === 3 ? i : '')).filter(String).join(',') || '-'}, ${c.time.toFixed(0)} s, score ${f.score}, scrapes ${count(r, 'scrape')}, ${r.end}, mean ${(speed(r, 6, c.time) * 3.6).toFixed(0)} km/h`);
     if (name !== 'wings swept') check(c.got >= c.rings.length * 0.9 && c.next === c.rings.length, 'the course can be flown');
+  }
+}
+console.log('Letting go');
+{
+  // Nobody touches the stick any more after a dive or a climb: the path may only ease back, not jump.
+  for (const [name, on] of [['a dive', { pitch: 1 }], ['a fast dive', { pitch: 1, tuck: 1 }], ['a climb with the jet', { pitch: -1, jet: 1 }]]) {
+    const loads = [];
+    go('jungfrau', (t) => (t > 9 && t < 11 ? on : {}), { max: 20, onFrame: (st) => { if (st.stats.airtime > 11.4 && st.agl > 170) loads.push(st.gLoad); } });
+    check(loads.length > 60 && Math.max(...loads) < 1.9 && Math.min(...loads) > 0, `after ${name} between ${Math.min(...loads).toFixed(1)} and ${Math.max(...loads).toFixed(1)} g`);
   }
 }
 console.log('Wings and jet');

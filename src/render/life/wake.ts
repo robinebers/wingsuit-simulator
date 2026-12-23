@@ -3,6 +3,7 @@ import { HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../.
 import { smoothstep } from '../../engine/math';
 import { clamp, lerp, qrot } from '../../sim/math';
 import type { Vec3 } from '../../game/state';
+import { NOZZLE, onPack, TURBINES } from './props';
 
 /** As in wake.wgsl. */
 const POINTS = 48, BOX = 46;
@@ -14,16 +15,18 @@ const tip: Vec3 = [0, 0, 0];
 const mod = (v: number) => v - Math.floor(v / BOX) * BOX;
 
 export class Wake {
-  private readonly data = new Float32Array(2 * POINTS * 4 + 16);
+  private readonly data = new Float32Array(2 * POINTS * 4 + 20 + POINTS);
   /** Newest first: left and right tip in the world, and how strong the ribbon was there. */
-  private points: { left: Vec3; right: Vec3; strength: number }[] = [];
+  private points: { left: Vec3; right: Vec3; strength: number; burn: number }[] = [];
   private buf!: GPUBuffer;
   private bind!: GPUBindGroup;
   private layout!: GPUBindGroupLayout;
   private ribbon!: GPURenderPipeline;
   private streak!: GPURenderPipeline;
   private flame!: GPURenderPipeline;
+  private vapour!: GPURenderPipeline;
   private burn = 0;
+  private smoke = false;
   private streaks = 0;
 
   init(eng: Engine): void {
@@ -39,7 +42,7 @@ export class Wake {
       label: `life wake ${entryPoint}`, layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.layout), vertex: { module, entryPoint },
       fragment: { module, entryPoint: 'fs', targets: [{ format: HDR_FORMAT, blend: { color: over, alpha: over } }] }, primitive: { topology: 'triangle-list' }, depthStencil: TRANSPARENT_DEPTH,
     });
-    [this.ribbon, this.streak, this.flame] = await Promise.all([make('ribbon'), make('streak'), make('flame')]);
+    [this.ribbon, this.streak, this.flame, this.vapour] = await Promise.all([make('ribbon'), make('streak'), make('flame'), make('vapour')]);
   }
 
   update(eng: Engine, f: FrameInfo): void {
@@ -57,7 +60,7 @@ export class Wake {
       qrot(tip, s.quat, [side * out, 0, back]);
       return [s.pos[0] + tip[0], s.pos[1] + tip[1], s.pos[2] + tip[2]];
     };
-    const now = { left: at(-1), right: at(1), strength }, last = this.points[1];
+    const now = { left: at(-1), right: at(1), strength, burn: flow.burn }, last = this.points[1];
     const moved = last ? Math.hypot(now.left[0] - last.left[0], now.left[1] - last.left[1], now.left[2] - last.left[2]) : Infinity;
     // The first point sits on the wing. It becomes part of the ribbon once it is far enough from the one before.
     if (moved < GAP) this.points[0] = now;
@@ -75,12 +78,20 @@ export class Wake {
       data[i * 4 + 3] = data[(POINTS + i) * 4 + 3] = end;
     }
     data.set([mod(cam[0]), mod(cam[1]), mod(cam[2]), this.streaks, 0.85 * smoothstep(4, 10, flow.mult)], 2 * POINTS * 4);
-    // The nozzles sit on the back, the flames leave along the legs.
+    // The flames leave the nozzles of the turbines on the pack.
     this.burn = flow.burn;
-    qrot(tip, s.quat, [0, 0.2, 0.12]);
-    data.set([s.pos[0] + tip[0] - cam[0], s.pos[1] + tip[1] - cam[1], s.pos[2] + tip[2] - cam[2], this.burn], 2 * POINTS * 4 + 8);
-    qrot(tip, s.quat, [0, 0.1, 0.995]);
-    data.set(tip, 2 * POINTS * 4 + 12);
+    const o = 2 * POINTS * 4 + 8, blast: Vec3 = [0, 0, 0];
+    TURBINES.forEach(([x, y, z], i) => {
+      onPack(s.quat, [x, y, z + NOZZLE], tip);
+      onPack(s.quat, [x, y, z + NOZZLE + 1], blast);
+      for (let k = 0; k < 3; k++) data[o + i * 4 + k] = s.pos[k] + tip[k] - cam[k];
+    });
+    data.set([blast[0] - tip[0], blast[1] - tip[1], blast[2] - tip[2], this.burn], o + 8);
+    this.smoke = false;
+    for (let i = 0; i < POINTS; i++) {
+      data[o + 12 + i] = this.points[i]?.burn ?? 0;
+      this.smoke ||= data[o + 12 + i] > 0.05;
+    }
     eng.queue.writeBuffer(this.buf, 0, data);
   }
 
@@ -93,8 +104,12 @@ export class Wake {
       pass.setPipeline(this.streak);
       pass.draw(6, STREAKS);
     }
+    if (this.smoke) {
+      pass.setPipeline(this.vapour);
+      pass.draw((POINTS - 1) * 6, 2);
+    }
     if (this.burn < 0.02) return;
     pass.setPipeline(this.flame);
-    pass.draw(6, 4);
+    pass.draw(6, 6);
   }
 }

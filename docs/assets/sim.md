@@ -110,15 +110,18 @@ People fly with `arcade.ts` after the wingsuit of Riders Republic: the stick poi
 without `arcade: true` keep the forces of `wingsuit.ts`. The body still takes the attitude such a path would need, so poses, camera and sound follow.
 
 - **Wings**: normal 205 km/h, swept 350, spread 120. A dive buys the climb after it.
-- **Jet**: 5 s of fuel, faster and steeply up. A ring puts 7 % back, one through the middle 14 %.
+- **Letting go**: without a hand on the stick the path keeps its direction and eases back to the glide (below 1.9 g), it never jumps.
+- **Jet**: two turbines on the pack that need a moment to spool up. 5 s of fuel, faster and steeply up. A ring puts 7 % back, one through the middle 14 %.
 - **Rings** (`course.ts`, `rings.ts`): one course per exit. A ring gives 250 points, 500 through the middle, more for every one in a row, a kick forwards
   and a step on the multiplier (up to 10). A missed one costs two steps. All of them: 5000 on top.
+- **Kinds of gates**: orange ones, green ones that swing sideways, small golden ones for three times the points and 40 % fuel, blue ones that fill the
+  tank and shoot forwards, and the chequered last one.
 - **Combo**: flying within 30 m of anything, near misses and rolls add points. After 4 s without any of it, with the last ring, the parachute or a
   landing it counts times the multiplier. A crash or a scrape loses the multiplier, the bare points count.
 - **Scrapes**: a graze throws the pilot off the ground again, anything steeper is the end.
 
 `node tools/tests/sim/write-rings.mjs` lays the courses along the scripted lines, `rings.test.mjs` flies them with a bot.
-Drawn by `src/render/life/rings.*` and `wake.*` (trails, streaks, flame), display `src/ui/combo.ts`.
+Drawn by `src/render/life/props.*` (gates, drones, turbines), `rings.*` (their light, confetti) and `wake.*` (trails, streaks, flame), display `src/ui/combo.ts`.
 
 ## Cameras
 

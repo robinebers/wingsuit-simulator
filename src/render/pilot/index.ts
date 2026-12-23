@@ -5,6 +5,7 @@
  * public/pilot/*_color.avif albedo + sheen, *_nra.avif tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
  */
 import { type FinerSet, finerSampler, finerSet, loadLayerArray, loadPacked } from '../../engine/assets';
+import { worn } from './worn';
 import type { Figure } from '../../engine/assets/packed/figure';
 import { DEPTH_FORMAT, type Engine, type FrameInfo, GBUFFER_FORMATS, type Module, OPAQUE_DEPTH, SHADOW_FORMAT } from '../../engine/engine';
 import { quat, smoothstep, v3 } from '../../engine/math';
@@ -230,6 +231,7 @@ class Pilot implements Module {
     this.helmet = (onHead || (s.camera.mode === 'helmet' && s.phase !== 'countdown')) && s.phase !== 'title' && s.phase !== 'landed' && s.phase !== 'crashed';
     // Nobody wants to watch a body tumble: after a crash pilot, parachute and their shadows are gone.
     this.visible = s.phase !== 'loading' && s.phase !== 'crashed';
+    worn.visible = this.visible && !this.helmet;
     if (!this.visible) { this.fresh = true; return; }
     const sdt = Math.min(s.dt, 0.1) * (s.timeScale || 1);
     // 60 s hold a whole number of every wave in skin.wgsl.
@@ -251,6 +253,8 @@ class Pilot implements Module {
     this.anim.pov = this.helmet;
     this.anim.update(s, Math.min(s.dt, 0.1), jump);
     eng.queue.writeBuffer(this.bones, 0, this.anim.skin);
+    const pack = this.anim.bones.indexOf('pack') * 12;
+    worn.pack.set(this.anim.skin.subarray(pack, pack + 12));
     this.writeParams(eng, s, sdt);
 
     // Root transform now and before, each relative to the camera of its own frame.

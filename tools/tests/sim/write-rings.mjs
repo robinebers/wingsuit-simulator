@@ -29,6 +29,8 @@ for (const [exit, [name, first, gap, wide, high]] of Object.entries(COURSES)) {
   const at = (d) => { let i = 1; while (i < s.length - 1 && s[i] < d) i++; return mix(pts[i - 1], pts[i], Math.min(1, (d - s[i - 1]) / (s[i] - s[i - 1]))); };
   const rings = [];
   let before = at(first - gap), k = 0;
+  /** Ordinary, moving, gold, turbo and the last one, as in course.ts. */
+  const kindOf = (i) => ({ 3: 3, 5: 1, 7: 2, 9: 1 })[i % 10] ?? 0;
   for (let d = first; d < (line ? line.deploy - 60 : s.at(-1)); d += gap * (0.92 + 0.16 * ((k * 0.618) % 1)), k++) {
     const c = at(d), t = sub(at(d + 15), at(d - 15)), h = Math.hypot(t[0], t[2]), side = [-t[2] / h, 0, t[0] / h];
     let best = null;
@@ -38,20 +40,29 @@ for (const [exit, [name, first, gap, wide, high]] of Object.entries(COURSES)) {
       if (room < RADIUS + ROOM && f > 0) continue;
       if (g > -3 || g < -48) continue;
       if (way(before, q) < 9 && f > 0) continue;
-      best = { q, r: Math.max(8, Math.min(RADIUS, room - 3)) };
+      const r = Math.max(8, Math.min(RADIUS, room - 3));
+      best = { q, r, kind: kindOf(rings.length) };
+      if (best.kind === 2) best.r = Math.min(r, 9.5);
+      if (best.kind === 1) {
+        // Swings as far as there is room on both sides, or not at all.
+        const reach = [14, 11, 8].find((m) => [-1, 1].every((e) => free([q[0] + e * side[0] * m, q[1], q[2] + e * side[2] * m]) > r + 3));
+        if (reach) best.sway = [side[0] * reach, 0, side[2] * reach];
+        else best.kind = 0;
+      }
       break;
     }
     if (!best) { console.log(exit, 'no place at', Math.round(d)); continue; }
     rings.push(best);
     before = best.q;
   }
+  Object.assign(rings.at(-1), { kind: 4, sway: undefined });
   out[exit] = rings.map((r, i) => {
     const t = sub(rings[Math.min(i + 1, rings.length - 1)].q, rings[Math.max(i - 1, 0)].q), n = len(t);
-    return [...r.q.map((v) => +v.toFixed(1)), ...t.map((v) => +(v / n).toFixed(3)), +r.r.toFixed(1)];
+    return [...r.q.map((v) => +v.toFixed(1)), ...t.map((v) => +(v / n).toFixed(3)), +r.r.toFixed(1), r.kind, ...(r.sway ?? []).map((v) => +v.toFixed(1))];
   });
   console.log(exit, out[exit].length, 'rings, agl', rings.map((r) => Math.round(r.q[1] - world.ground(r.q[0], r.q[2]))).join(' '), 'narrowest', Math.min(...out[exit].map((r) => r[6])), 'steepest', Math.min(...rings.slice(1).map((r, i) => slope(rings[i].q, r.q))).toFixed(0));
 }
-writeFileSync(join(ROOT, 'src/sim/rings.ts'), `/** Ring courses by exit: x, y, z, direction of flight, radius. Written by tools/tests/sim/write-rings.mjs. Do not edit by hand. */
+writeFileSync(join(ROOT, 'src/sim/rings.ts'), `/** Ring courses by exit: x, y, z, direction of flight, radius, kind and how far it swings (course.ts). Written by tools/tests/sim/write-rings.mjs. Do not edit by hand. */
 export const RINGS: Readonly<Record<string, readonly (readonly number[])[]>> = {
 ${Object.entries(out).map(([id, r]) => `  ${id}: [\n${r.map((v) => `    [${v.join(', ')}],`).join('\n')}\n  ],`).join('\n')}
 };

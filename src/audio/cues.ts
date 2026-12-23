@@ -112,10 +112,14 @@ export class Cues {
         // Up a pentatonic scale with every ring in a row.
         const n = Math.min(e.streak - 1, 12), up = [0, 2, 4, 7, 9][n % 5] + 12 * Math.floor(n / 5);
         graph.play('chime', { gain: 0.3, rate: 0.8 * 2 ** (up / 12), room: 0.25, steady: true });
-        if (e.middle) graph.play('chime', { gain: 0.24, rate: 0.8 * 2 ** ((up + 7) / 12), delay: 0.08, room: 0.35, steady: true });
+        if (e.middle || e.kind === 'gold') graph.play('chime', { gain: 0.24, rate: 0.8 * 2 ** ((up + 7) / 12), delay: 0.08, room: 0.35, steady: true });
+        graph.play('popper', { gain: e.kind === 'turbo' ? 0.5 : 0.32, room: 0.3 });
         graph.send({ type: 'nearMiss', distance: 4, x: 0, y: 0, f: 1, speed: s.airspeed });
         break;
       }
+      case 'jet':
+        this.act(e.value ? 'ignite' : 'flameout', s, { gain: 0.6, room: 0.15, bus: 'body' });
+        break;
       case 'ringMissed':
         graph.play('chime', { gain: 0.26, rate: 0.42, cut: 1600, steady: true });
         break;

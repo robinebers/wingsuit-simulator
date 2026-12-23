@@ -6,6 +6,7 @@ import { Bodies } from './bodies';
 import { Cast } from './cast';
 import { Contrails } from './contrail';
 import { loadLife } from './data';
+import { Props } from './props';
 import { Rings } from './rings';
 import { Wake } from './wake';
 import { Wings } from './wings';
@@ -23,13 +24,14 @@ export default function createLife(): LifeModule {
   const contrails = new Contrails();
   const wake = new Wake();
   const rings = new Rings();
+  const props = new Props();
   let prevCam: Vec3 | null = null;
 
   return {
     name: 'life',
     stats: () => ({ ...bodies.stats, ...wings.stats }),
     async pipelines(eng) {
-      await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng), wake.pipelines(eng), rings.pipelines(eng)]);
+      await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng), wake.pipelines(eng), rings.pipelines(eng), props.pipelines(eng)]);
     },
     async init(eng) {
       const [data] = await Promise.all([loadLife(), eng.loaded]);
@@ -40,6 +42,7 @@ export default function createLife(): LifeModule {
       contrails.init(eng);
       wake.init(eng);
       rings.init(eng);
+      props.init(eng);
       cast = new Cast(actors, bodies, eng.world);
     },
     update(eng: Engine, f: FrameInfo) {
@@ -56,6 +59,7 @@ export default function createLife(): LifeModule {
       contrails.update(eng, f);
       wake.update(eng, f);
       rings.update(eng, f);
+      props.update(eng, f, prevCam!, restart || first);
       bodies.begin();
       cast.offer(eng, f, prevCam!, pixelAngle, dt, restart || first);
       bodies.end(eng);
@@ -67,10 +71,12 @@ export default function createLife(): LifeModule {
     shadow(_eng, _f, pass, cascade) {
       wings.draw(pass, 1 + cascade);
       bodies.draw(pass, 1 + cascade);
+      props.draw(pass, 1 + cascade);
     },
     gbuffer(_eng, _f, pass) {
       bodies.draw(pass, 0);
       wings.draw(pass, 0);
+      props.draw(pass, 0);
     },
     transparent(_eng, _f, pass) {
       contrails.draw(pass);

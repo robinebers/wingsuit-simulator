@@ -382,6 +382,7 @@ export class Sim {
   private step(): void {
     const st = this.state, s = this.suit, dt = STEP;
     this.clock += dt;
+    st.course.clock += dt;
     st.phaseTime += dt;
     if (this.steps % 4 === 0) this.look();
     if (this.steps++ % 16 === 0 && st.phase === 'flight') this.judge();
@@ -562,6 +563,10 @@ export class Sim {
     }
     stepSuit(s, cmd, this.air.wind, this.air.roll * (wings ? 0.35 : 1), this.place.agl, help, dt);
     wings?.steer(s, from, this.oldVel, dt);
+    if (wings?.lit) {
+      this.emit({ type: 'jet', value: wings.lit > 0 ? 1 : 0 });
+      this.rig.kick(wings.lit > 0 ? 0.4 : 0.22, [0, 0, -1]);
+    }
     if (wings) this.rings(from);
     st.pressure = s.pressure;
 
@@ -629,9 +634,9 @@ export class Sim {
     const st = this.state, c = st.course, wings = this.arcade!;
     if (c.next >= c.rings.length) return;
     c.time = st.stats.airtime;
-    followCourse(c, from, this.suit.pos, st.time, (off) => {
+    followCourse(c, from, this.suit.pos, (off, { kind }) => {
       const middle = off < MIDDLE;
-      this.emit({ type: 'ring', value: wings.ring(middle, ++c.streak), middle, streak: c.streak });
+      this.emit({ type: 'ring', value: wings.ring(kind, middle, ++c.streak), kind, middle, streak: c.streak });
     }, (count) => {
       c.streak = 0;
       wings.missed();
@@ -651,7 +656,7 @@ export class Sim {
     vset(n, (p[0] - h.x) / Math.max(h.dist, 1e-4), (p[1] - h.y) / Math.max(h.dist, 1e-4), (p[2] - h.z) / Math.max(h.dist, 1e-4));
     const into = -vdot(s.vel, n);
     if (into > 0.3 * speed + 5) return false;
-    const push = Math.max(0, into) + 7;
+    const push = Math.max(0, into) + 3.5;
     for (let i = 0; i < 3; i++) {
       s.vel[i] = (s.vel[i] + n[i] * push) * 0.86;
       p[i] += n[i] * 0.3;
