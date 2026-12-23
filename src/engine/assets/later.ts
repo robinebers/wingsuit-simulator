@@ -3,6 +3,7 @@ import type { Engine } from '../engine';
 
 const jobs: { name: string; run: () => Promise<void> }[] = [];
 let started = false;
+let working = false;
 
 /** Jobs that are not done yet. For the tools that wait until everything is there. */
 export const pending = (): string[] => jobs.map((j) => j.name);
@@ -10,7 +11,7 @@ export const pending = (): string[] => jobs.map((j) => j.name);
 
 export function later(name: string, run: () => Promise<void>) {
   jobs.push({ name, run });
-  if (started && jobs.length === 1) void work();
+  if (started) void work();
 }
 /** main.ts calls this when the first picture is on screen and all modules have joined. */
 export function startLater() {
@@ -19,6 +20,8 @@ export function startLater() {
   void work();
 }
 async function work() {
+  if (working) return;
+  working = true;
   await nextFrame();
   while (jobs.length) {
     try {
@@ -28,6 +31,7 @@ async function work() {
     }
     jobs.shift();
   }
+  working = false;
 }
 
 const SLICE = 1 << 20;

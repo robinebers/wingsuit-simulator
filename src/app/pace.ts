@@ -12,6 +12,8 @@ export interface PaceOptions {
   full: number;
   /** Lowest render scale, for displays or GPUs where nothing else keeps the rhythm. */
   least: number;
+  /** GPU times will not come. Then only the beats tell whether a frame fits. */
+  blind?: boolean;
 }
 
 /** A frame may take this share of its time, the rest is for whatever else the machine does. */
@@ -89,8 +91,9 @@ export class Pace {
     this.passed += n;
     if (step > 0 && step < 100) this.listen(step, n);
     if (this.passed < this.every) return 0;
-    const since = now - this.drawn;
-    if (since < 250 && this.passed > this.every) this.missed++;
+    const since = now - this.drawn, behind = this.passed > this.every;
+    if (since < 250 && behind) this.missed++;
+    if (this.o.blind && since < 250) this.gpu(this.beat * (behind ? this.passed : this.every / 2));
     this.judge(since);
     if (since > 100) this.at = now;
     const time = since > 100 ? 100 : this.at - this.drawnAt;

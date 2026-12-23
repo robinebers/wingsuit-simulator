@@ -13,7 +13,7 @@
 }
 #else
 @group(2) @binding(0) var dst: texture_storage_3d<rgba8unorm, write>;
-@group(2) @binding(1) var<uniform> part: vec4u;   // x = which eighth of the slices
+@group(2) @binding(1) var<uniform> part: vec4u;   // x = which sixteenth of the slices
 
 fn cellHash(c: vec3i, per: i32, seed: u32) -> vec3f {
   let w = ((c % per) + per) % per;
@@ -78,7 +78,7 @@ fn curlAt(p: vec3f, per: i32, seed: u32) -> vec3f {
 }
 
 @compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id0: vec3u) {
-  let id = id0 + vec3u(0u, 0u, part.x * 16u);
+  let id = id0 + vec3u(0u, 0u, part.x * 8u);
   let p = (vec3f(id) + 0.5) / 128.0;
 #if SHAPE
   let bend = vec3f(perlin(p, 5, 201u), perlin(p, 5, 211u), perlin(p, 5, 221u)) * 0.085 + vec3f(perlin(p, 11, 231u), perlin(p, 11, 241u), perlin(p, 11, 251u)) * 0.034;

@@ -25,8 +25,6 @@ export class Columns {
     if (offset !== file.length) throw new Error(`is ${file.length} bytes long instead of ${offset}`);
   }
 
-  has(name: string) { return this.at.has(name); }
-
   private find(name: string) {
     const c = this.at.get(name);
     if (!c) throw new Error(`has no column ${name}`);

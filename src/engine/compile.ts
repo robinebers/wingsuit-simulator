@@ -6,6 +6,7 @@
  */
 import type { Job, Recipe, Reply } from './compile.worker';
 import { Slim, stagesOf, type Needs, type Sources } from './slim';
+import { unroll } from './unroll';
 
 type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
 interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
@@ -51,7 +52,7 @@ export class Compiler {
       // Only a stand-in. All shaders at once would keep the browser's GPU process from everything else for seconds, so each waits for its pipeline.
       createShaderModule: (d: GPUShaderModuleDescriptor) => {
         const m = { label: d.label ?? '', getCompilationInfo: () => this.shared(m).getCompilationInfo() } as GPUShaderModule;
-        return keep(this.sources.code, m, d.code);
+        return keep(this.sources.code, m, safari ? unroll(d.code) : d.code);
       },
       createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
       createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),

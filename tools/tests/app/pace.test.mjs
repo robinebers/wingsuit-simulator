@@ -5,21 +5,20 @@ let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
 /** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power, jitter = how late callbacks are, ms, hiccup = share of the beats without a callback. */
 function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2, hiccup = 0 }) {
-  const p = new Pace({ full, least }), beat = 1000 / hz, changes = [], steps = [];
+  const p = new Pace({ full, least, blind: !timestamps }), beat = 1000 / hz, changes = [];
   let now = 0, done = 0, late = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
   for (let b = 0; now < seconds * 1000; b++) {
     now += beat;
     if (rand() < hiccup) continue;
     if (done - now > beat) continue; // the page gets no callback while two frames are still under way
     const was = p.scale, dt = p.next(Math.round((now + rand() * jitter) / round) * round);
-    while (queue.length > 3) p.gpu(timestamps ? queue.shift() : 0);
+    while (queue.length > 3) { const ms = queue.shift(); if (timestamps) p.gpu(ms); }
     if (dt) {
       const t = now / 1000, real = cost(t) * (fixed + (1 - fixed) * (p.scale / full) ** 2) * (0.96 + 0.08 * rand()) + (rand() < 0.01 ? 2 : 0);
       // Clocked down to use about 80 % of the time when there is any to spare.
       queue.push(clock ? Math.max(real, Math.min(0.8 * p.every * beat, real * 1.7)) : real);
       done = Math.max(done, now) + real;
       if (t > 8) { if (frames) sum += dt; else first = now; frames++; scales += p.scale; if (dt * 1000 > (p.every + 0.5) * beat) late++; else uneven = Math.max(uneven, Math.abs(dt * 1000 / beat - p.every)); }
-      steps.push(dt);
     }
     if (p.scale !== was) { const d = Math.sign(p.scale - was); if (now > 8000 && dir && d !== dir) flips++; dir = d; changes.push(`${(now / 1000).toFixed(1)}s ${was.toFixed(2)}>${p.scale.toFixed(2)}/${p.every}`); }
   }
@@ -44,6 +43,8 @@ const CASES = [
   ['M5 Max, page misses 7 % of the beats', { cost: () => 5.5, hiccup: 0.07 }, (r) => r.fps === 120 && r.mean > 0.49],
   ['Safari on an M1, 10 % missed', { cost: () => 38, fixed: 0.5, hz: 60, full: 1, least: 0.68, round: 1, jitter: 9, hiccup: 0.1 }, (r) => r.fps === 30],
   ['Safari on an M1, 10 % missed, another program needs the GPU for 3 s', { cost: (t) => (t > 20 && t < 23 ? 70 : 34), fixed: 0.5, hz: 60, full: 1, least: 0.68, round: 1, jitter: 9, hiccup: 0.1 }, (r) => r.fps === 30],
+  ['no GPU times, fast enough', { cost: () => 9, hz: 60, timestamps: false }, (r) => r.fps === 60 && r.mean > 0.49 && r.late < 0.01],
+  ['no GPU times, too slow for 60', { cost: () => 40, hz: 60, timestamps: false }, (r) => r.fps === 30 && r.late < 0.05],
   ['full clock all the time', { cost: () => 8, clock: false }, (r) => r.fps === 120 && r.mean > 0.38 && r.late < 0.03],
 ];
 let bad = 0;

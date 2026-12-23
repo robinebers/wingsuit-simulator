@@ -28,7 +28,7 @@ before the second drop: G, D, A resolve to B flat, which has not been heard unti
 
 ## Preview
 
-One simulated flight, played by the real `music.ts` in Chrome (`preview.m4a`, in the git history: `git show 253efbe:public/music/preview.m4a`).
+One simulated flight, played by the real `music.ts` in Chrome (`preview.m4a`, in the git history: `git show 6fd4114:public/music/preview.m4a`).
 
 | Time | Section | Key | LUFS |
 |---|---|---|---|

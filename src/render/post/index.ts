@@ -173,10 +173,9 @@ export default function createPost(): PostModule {
     return matchMedia('(color-gamut: p3)').matches ? 'p3' : 'sdr';
   }
   /** Only for the present kind of display. */
-  const finalPass = (eng: Engine) =>
-    rasterPass(eng, 'final', 'render/post/final.wgsl', ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'], pickOutput() === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
+  const finalPass = (eng: Engine, o: Output) =>
+    rasterPass(eng, 'final', 'render/post/final.wgsl', ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'], o === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
   function configure(eng: Engine) {
-    output = pickOutput();
     if (output === 'hdr') {
       eng.configureCanvas({ format: 'rgba16float', colorSpace: 'display-p3', toneMapping: { mode: 'extended' } });
     } else {
@@ -360,7 +359,7 @@ export default function createPost(): PostModule {
         rasterPass(eng, 'quads', 'render/post/glare.wgsl', quadSlots, 'rgba16float', { vs: 'vsQuad', fs: 'fsQuad', blend: add, strip: true }),
         rasterPass(eng, 'fog', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { fs: 'fog' }),
         rasterPass(eng, 'drops', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { vs: 'vsDrop', fs: 'fsDrop', blend: over, strip: true }),
-        finalPass(eng),
+        finalPass(eng, (output = pickOutput())),
         debugMode ? rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()) : null,
       ]).then(([tiles]) => tiles);
       tileSteps = { gather, scatter, reset, classify };
@@ -368,14 +367,18 @@ export default function createPost(): PostModule {
 
     async init(eng) {
       configure(eng);
-      // The picture keeps its old format until the pipeline for another is ready.
-      const reconfigure = async () => {
-        if (pickOutput() === output) return;
-        await finalPass(eng);
+      // The picture keeps its old format until the pipeline for another is ready. One change after the other: displays can flip back meanwhile.
+      let done = Promise.resolve();
+      const reconfigure = () => (done = done.catch(() => {}).then(async () => {
+        const next = pickOutput();
+        if (next === output) return;
+        await finalPass(eng, next);
+        output = next;
         configure(eng);
-      };
+      }));
       matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
       matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
+      void reconfigure();
 
       uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
       const start = new Float32Array(EXPOSURE_BYTES / 4);

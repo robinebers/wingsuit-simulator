@@ -319,7 +319,7 @@ export class Falls {
     this.comets = eng.texture('comets', [128, 512, COMET_LAYERS], 'r8unorm', use, { mipLevelCount: 8 });
     // Nobody starts close enough to a fall to see its clumps.
     later('falling water', async () => {
-      const comets = await loadGzip(new URL('./data/comets.bin.gz', import.meta.url).href);
+      const comets = await loadGzip(new URL('./data/comets.bin.gz', import.meta.url).href, { rank: 3 });
       let at = 0;
       for (let m = 0; m < 8; m++) {
         const w = 128 >> m, h = 512 >> m, size = w * h * COMET_LAYERS;
