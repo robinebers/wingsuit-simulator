@@ -97,7 +97,7 @@ export class Falls {
       entries: [b(0, this.uniform), b(1, this.tableBuf), b(2, this.infoBuf), b(3, this.visibleBuf), b(4, this.swayBuf), b(5, this.cometBuf)],
     });
     await Promise.all([this.loadTextures(), compiled]);
-    this.makeVolume();
+    this.volume = await growTexture(this.eng, 'spray volume', VOLUME, 7, [4, 4, 4], this.sprayPipes);
   }
 
   async pipelines() {
@@ -333,10 +333,6 @@ export class Falls {
     for (let i = 0; i < n * 2; i++) rgba.set(rgb.subarray(i * 3, i * 3 + 3), i * 4);
     this.phase = eng.texture('spray phase', [n, 2], 'rgba32float', use);
     eng.queue.writeTexture({ texture: this.phase }, rgba, { bytesPerRow: n * 16 }, [n, 2]);
-  }
-
-  private makeVolume() {
-    this.volume = growTexture(this.eng, 'spray volume', VOLUME, 7, [4, 4, 4], this.sprayPipes);
   }
 }
 

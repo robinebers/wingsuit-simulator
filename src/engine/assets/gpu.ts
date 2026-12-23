@@ -66,11 +66,10 @@ export function fillPipeline(device: GPUDevice, label: string, code: string, ent
   });
 }
 
-/** A uniform buffer with its content. Written while mapped, so it needs no queue operation. */
+/** A uniform buffer with its content. Not mapped at creation: in Safari that asks the GPU process and stops the page until it answers. */
 export function uniformBuffer(device: GPUDevice, label: string, words: ArrayLike<number>): GPUBuffer {
-  const b = device.createBuffer({ label, size: Math.ceil(words.length / 4) * 16, usage: GPUBufferUsage.UNIFORM, mappedAtCreation: true });
-  new Int32Array(b.getMappedRange()).set(words);
-  b.unmap();
+  const b = device.createBuffer({ label, size: Math.ceil(words.length / 4) * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(b, 0, new Int32Array(words));
   return b;
 }
 

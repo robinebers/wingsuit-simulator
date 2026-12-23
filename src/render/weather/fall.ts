@@ -164,7 +164,7 @@ export class Fall {
     return out;
   }
 
-  growAtlas(eng: Engine): void {
-    this.atlas = growTexture(eng, 'snowflakes', [512, 256], 5, [8, 8, 1], this.flakes);
+  async growAtlas(eng: Engine) {
+    this.atlas = await growTexture(eng, 'snowflakes', [512, 256], 5, [8, 8, 1], this.flakes);
   }
 }

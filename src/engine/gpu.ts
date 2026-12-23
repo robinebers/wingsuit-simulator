@@ -39,6 +39,24 @@ const LIMITS = [
 
 export class UnsupportedError extends Error {}
 
+/**
+ * Says the viewport again before every draw. On chips of the M1 and A14 Safari splits a render pass after 512 index buffer checks, one or
+ * two per draw with new meshes, and forgets the viewport then: below full render scale all that follows lands in the wrong place.
+ */
+function keepViewports() {
+  const pass = GPURenderPassEncoder.prototype, { setViewport } = pass;
+  const last = new WeakMap<GPURenderPassEncoder, Parameters<typeof setViewport>>();
+  pass.setViewport = function (...to) { last.set(this, to); return setViewport.apply(this, to); };
+  for (const name of ['draw', 'drawIndexed', 'drawIndirect', 'drawIndexedIndirect'] as const) {
+    const draw = pass[name] as (...args: unknown[]) => undefined;
+    pass[name] = function (this: GPURenderPassEncoder, ...args: unknown[]) {
+      const to = last.get(this);
+      if (to) setViewport.apply(this, to);
+      return draw.apply(this, args);
+    };
+  }
+}
+
 /** `onCompiled` hears which share of the pipelines for the first picture is there. */
 export async function createDevice(onCompiled: (share: number) => void = () => {}): Promise<GPUDevice> {
   if (!navigator.gpu) throw new UnsupportedError('This browser has no WebGPU.');
@@ -55,6 +73,7 @@ export async function createDevice(onCompiled: (share: number) => void = () => {
   const device = await adapter.requestDevice({ label: 'main', requiredFeatures, requiredLimits });
   // Safari's engine, which all browsers on iPhones use. ?compile=safari treats any browser like it.
   const safari = navigator.vendor.startsWith('Apple') || new URLSearchParams(location.search).get('compile') === 'safari';
+  if (safari) keepViewports();
   new Compiler(device, { requiredFeatures, requiredLimits }, safari, onCompiled);
   device.addEventListener('uncapturederror', (e) => console.error(`[webgpu] ${(e as GPUUncapturedErrorEvent).error.message}`));
   void device.lost.then((info) => {
