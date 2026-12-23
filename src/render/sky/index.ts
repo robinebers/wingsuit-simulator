@@ -353,7 +353,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       run('shadow', p2, [SHADOW, SHADOW / shadowParts], g.shadow, cloudGroup[front]);
       run('shadowMean', p2, [SHADOW / 8, SHADOW / (full ? 8 : 64)], g.shadowMean);
       run('dirs', p2, [256], g.dirs, cloudGroup[front], [64]);
-      run('sum', p2, [1], g.sum, undefined, [1]);
+      run('sum', p2, [1], g.sum, undefined, [64]);
       run('camera', p2, [1], g.camera, cloudGroup[front], [1]);
       p2.end();
       const r = reads.find((x) => !x.busy);
