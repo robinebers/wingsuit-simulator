@@ -26,7 +26,7 @@ fn layersAt(p: vec3f, ny: f32) -> Layers {
   // Class rasters have 1 m (level 0) and 2 m (level 1) cells. Noise breaks their borders up, roads and houses stay straight.
   let n = noiseAt(p, 1.9);
   let l = select(1u, 0u, insideClassLevel0(p.xz));
-  let dim = vec2f(select(textureDimensions(surfL1), textureDimensions(surfL0), l == 0u));
+  let dim = f32(classSamples(l));
   let st = levelUvOf(l, p.xz) * dim + (n.xy - 0.5) * 1.1 - 0.5;
   let base = vec2i(floor(st));
   let f = fract(st);
@@ -37,8 +37,7 @@ fn layersAt(p: vec3f, ny: f32) -> Layers {
     let o = vec2i(k & 1, k >> 1);
     let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
     let q = clamp(base + o, vec2i(0), vec2i(dim) - 1);
-    var c = 0u;
-    if (l == 0u) { c = textureLoad(surfL0, q, 0).r; } else { c = textureLoad(surfL1, q, 0).r; }
+    let c = classTexel(l, vec2u(q));
     var layer = GRAVEL;
     var other = GRAVEL;   // takes `part` of it
     var part = 0.0;
@@ -81,7 +80,7 @@ fn largest(s: Shares) -> Share {
 }
 fn insideClassLevel0(p: vec2f) -> bool {
   let q = p - frame.levels[0].origin;
-  return textureDimensions(surfL0).x > 1u && all(q > vec2f(2.0)) && all(q < vec2f(frame.levels[0].size - 2.0));
+  return classSamples(0u) > 1u && all(q > vec2f(2.0)) && all(q < vec2f(frame.levels[0].size - 2.0));
 }
 
 struct Ground {

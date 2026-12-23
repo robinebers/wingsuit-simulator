@@ -66,6 +66,7 @@ export class World {
   bounds: (GPUTexture | null)[] = [null, null, null, null];
   /** CPU copies for physics and culling. */
   rasters: (HeightRaster | null)[] = [null, null, null, null];
+  /** Two per byte, see classIn() in ./assets/decode.ts. */
   classes: (Uint8Array | null)[] = [null, null, null, null];
   private begin!: () => void;
   /** Resolves when load() has asked for its files. */

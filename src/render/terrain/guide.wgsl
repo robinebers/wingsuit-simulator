@@ -11,7 +11,7 @@ struct Params {
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var heights: texture_2d<f32>;
 @group(0) @binding(2) var colour: texture_2d<f32>;
-@group(0) @binding(3) var classes: texture_2d<u32>;
+@group(0) @binding(3) var classes: texture_2d<u32>;  // two per texel, see classTexel() in world.wgsl
 @group(0) @binding(4) var linear: sampler;
 
 #if GUIDE
@@ -48,8 +48,9 @@ fn heightAt(p: vec2i, mip: i32) -> f32 {
     let q = vec2i(id.xy) * k + vec2i(i, j);
     let s = length(vec2f(heightAt(q + vec2i(1, 0), 0) - heightAt(q - vec2i(1, 0), 0), heightAt(q + vec2i(0, 1), 0) - heightAt(q - vec2i(0, 1), 0))) / (2.0 * cell);
     var r = smoothstep(0.8, 1.45, s);
-    if (textureDimensions(classes).x > 1u) {
-      let c = textureLoad(classes, vec2u((vec2f(q) + 0.5) * cell / P.size * vec2f(textureDimensions(classes))), 0).r;
+    if (textureDimensions(classes).y > 1u) {
+      let at = vec2u((vec2f(q) + 0.5) * cell / P.size * f32(textureDimensions(classes).y));
+      let c = (textureLoad(classes, vec2u(at.x >> 1u, at.y), 0).r >> ((at.x & 1u) * 4u)) & 15u;
       if (c == 2u || c == 3u) { r *= 0.0; }
       else if (c == 0u) { r = max(r, smoothstep(0.35, 0.9, s)); }
       else { r *= smoothstep(1.3, 2.4, s); }

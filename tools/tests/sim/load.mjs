@@ -14,7 +14,7 @@ export { SimWorld, CliffField, createHit };
 const shared = (T, n) => new T(new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT));
 const json = (f) => JSON.parse(readFileSync(join(ROOT, 'public/world', f), 'utf8'));
 
-const { decodeHeights, decodeClasses, halveHeights, halveClasses } = await import('../../../src/engine/assets/decode.ts');
+const { decodeHeights, decodeClasses, halveHeights, halveClasses, packClasses } = await import('../../../src/engine/assets/decode.ts');
 
 /** A whole raster from its tiles. `half` makes the part inside from the finer level, as the loaders of the game do. */
 function raster(T, level, decode, half) {
@@ -37,11 +37,13 @@ function raster(T, level, decode, half) {
 /** Rasters with surface classes and pyramids, in shared memory so that all test workers use one copy. */
 export function loadHeights() {
   const meta = json('heights.json').levels, { levels } = json('imagery.json');
-  let finer;
+  let finer, whole;
   return ['L0', 'L1'].map((name) => {
-    const l = meta[name], f = finer;
+    const l = meta[name], f = finer, half = whole;
     const data = raster(Uint16Array, l, decodeHeights, (n) => halveHeights(f.data, n, [f.min, f.max], [l.min, l.max]));
-    const surface = raster(Uint8Array, levels[name].surf, decodeClasses, (n) => halveClasses(f.surface, n));
+    const flat = whole = raster(Uint8Array, levels[name].surf, decodeClasses, (n) => halveClasses(half, n));
+    const surface = shared(Uint8Array, flat.length / 2);
+    surface.set(packClasses(flat));
     const r = finer = { data, width: l.size, height: l.size, cell: l.cell, x0: l.x0, z0: l.z0, min: l.min, max: l.max, surface };
     const p = buildPyramid(r);
     p.mips = p.mips.map((m) => { const s = shared(Uint16Array, m.length); s.set(m); return s; });

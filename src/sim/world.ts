@@ -1,4 +1,5 @@
 import type { Vec3 } from '../game/state';
+import { classIn } from '../engine/assets/decode';
 import type { CliffField } from './cliffs';
 import { buildGrid, cellAt, housesIntoGrid, sortIntoGrid, type GridData } from './grid';
 
@@ -17,7 +18,7 @@ export interface HeightRaster {
   z0: number;
   min?: number;
   max?: number;
-  /** Surface class per sample on the same grid, see the brief. */
+  /** Surface class per sample on the same grid, see the brief. Two per byte, read with classIn(). */
   surface?: Uint8Array;
   /** Result of buildPyramid(), when it was already made in a worker. */
   pyramid?: Pyramid;
@@ -328,7 +329,7 @@ export class SimWorld {
       const s = extra.surfaces?.[i];
       heights.push({
         data: r.data, width: r.samples, height: r.samples, cell: size / r.samples, x0, z0, min: r.min, max: r.max, pyramid: r.peaks,
-        surface: s && s.length === r.data.length ? s : undefined,
+        surface: s && s.length * 2 === r.data.length ? s : undefined,
       });
     });
     return new SimWorld({ ...extra, heights });
@@ -456,7 +457,7 @@ export class SimWorld {
     }
     for (const l of this.levels) {
       if (!l.surface || !l.covers(x, z, 0)) continue;
-      return l.surface[Math.round((z - l.oz) * l.inv) * l.w + Math.round((x - l.ox) * l.inv)];
+      return classIn(l.surface, Math.round((z - l.oz) * l.inv) * l.w + Math.round((x - l.ox) * l.inv));
     }
     const n = this.normal(x, z, 4, [0, 0, 0]);
     if (n[1] < 0.62) return SURFACE.rock;

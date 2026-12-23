@@ -41,7 +41,7 @@ await run(async () => {
         if (i < 4 || j < 4 || i > 8187 || j > 8187) continue;
         const slope = Math.hypot(dim.heightAt(P[0] + 3, P[2]) - dim.heightAt(P[0] - 3, P[2]), dim.heightAt(P[0], P[2] + 3) - dim.heightAt(P[0], P[2] - 3)) / 6;
         const n = [f[k], f[k + 1], f[k + 2], f[k + 4], f[k + 5], f[k + 6]];
-        if (c[j * 8192 + i] === 4 && slope < 0.5) kinds.meadow.push(n); else if (slope > 2.5 && P[1] < 2200) kinds.rock.push(n);
+        if (((c[(j * 8192 + i) >> 1] >> ((i & 1) * 4)) & 15) === 4 && slope < 0.5) kinds.meadow.push(n); else if (slope > 2.5 && P[1] < 2200) kinds.rock.push(n);
       }
       const lum = (n, o) => n[o] * 0.2126 + n[o + 1] * 0.7152 + n[o + 2] * 0.0722, q = (l, t) => { const s = [...l].sort((a, b) => a - b); return +(s[Math.floor(s.length * t)] ?? 0).toFixed(3); };
       const res = {};

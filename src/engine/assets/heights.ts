@@ -84,10 +84,11 @@ async function eachTile<A extends Samples>(device: GPUDevice, level: TileLevel, 
   return halves;
 }
 
-/** A `Put` into the texture and the array of a whole level. */
-function into<A extends Samples>(device: GPUDevice, texture: GPUTexture, cpu: A): Put<A> {
+/** A `Put` into the texture and the array of a whole level. `per` is how many samples share an element, then every `x`, `w` and `offset` has to be a multiple of it. */
+function into<A extends Samples>(device: GPUDevice, texture: GPUTexture, cpu: A, per = 1): Put<A> {
   const bytes = cpu.BYTES_PER_ELEMENT;
   return (data, offset, stride, x, y, w, h) => {
+    offset /= per; stride /= per; x /= per; w /= per;
     device.queue.writeTexture({ texture, origin: [x, y] }, data, { offset: offset * bytes, bytesPerRow: stride * bytes }, [w, h]);
     for (let j = 0; j < h; j++) cpu.set(data.subarray(offset + j * stride, offset + j * stride + w), (y + j) * texture.width + x);
   };
@@ -178,9 +179,9 @@ export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo,
 }
 
 export interface SurfaceLevel {
-  /** r8uint, one mip. Read it with textureLoad. The class numbers are in docs/BRIEF.md. */
+  /** r8uint, one mip, two classes per texel: half as wide as high. Read it with classTexel() of world.wgsl. The class numbers are in docs/BRIEF.md. */
   texture: GPUTexture;
-  /** The same classes for the CPU, row by row from the north, west to east. */
+  /** The same bytes for the CPU, row by row from the north, west to east. Read them with classIn(). */
   cpu: Uint8Array;
   half: Halves<Uint8Array<ArrayBuffer>>;
   size: number;
@@ -191,13 +192,13 @@ export async function loadSurfaceLevel(device: GPUDevice, level: TileLevel, onPr
   const { size, tile } = level;
   const label = o.label ?? 'surface classes';
   checkTiles(level, label);
-  const cpu = new Uint8Array(size * size);
+  const cpu = new Uint8Array((size * size) / 2);
   // RENDER_ATTACHMENT only because Dawn can then clear the texture without a staging buffer of its full size.
-  const texture = device.createTexture({ label, format: 'r8uint', size: [size, size], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
+  const texture = device.createTexture({ label, format: 'r8uint', size: [size / 2, size], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.RENDER_ATTACHMENT });
   try {
     const half = await eachTile<Uint8Array<ArrayBuffer>>(device, level, { onProgress, ...o, label },
       (url, run) => pool.run<'classes'>({ kind: 'classes', url, samples: tile, half: o.half || undefined }, run),
-      into(device, texture, cpu));
+      into(device, texture, cpu, 2));
     return { texture, cpu, half, size };
   } catch (e) {
     texture.destroy();
