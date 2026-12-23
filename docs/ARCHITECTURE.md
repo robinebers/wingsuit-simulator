@@ -132,7 +132,7 @@ into rain below the freezing level, showers with clearing sun, a storm front wit
 ## Data
 
 `eng.world` (`src/engine/world.ts`) holds the real rasters, on the GPU through group 0 and on the CPU: `height[]`, `color[]`, `surf[]`, `bounds[]`
-(min/max height pyramids), `rasters[]` (u16 heights) and `classes[]` (surface classes with roads, water and houses merged in). L0 has 1 m heights and 0.5 m
+(min/max height pyramids), `rasters[]` (u16 heights) and `classes[]` (surface classes with roads, water and houses merged in, two per byte). L0 has 1 m heights and 0.5 m
 de-lit colour in the flight corridor; L1, L2, L3 reach out to 131 km. The photo of L0 is the only raster that is not kept as a whole: `src/engine/photo.ts`
 holds the tiles around the camera in an atlas. Read ground colour with `groundColor()` or `photoColor()` (`shaders/world.wgsl`), never from `color[0]` directly.
 Asset loading helpers (BC7 encoder, mips, layer arrays, GLB) are in `src/engine/assets/`.
