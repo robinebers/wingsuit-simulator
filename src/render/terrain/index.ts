@@ -30,8 +30,8 @@ const HURRY = { share: 0.3, least: 8 };
 const WARM = 40;
 
 export interface TerrainModule extends Module {
-  /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames after the first call. */
-  heights(points: readonly Vec3[]): number[] | null;
+  /** Elevations of the drawn ground below a few points somebody stands on. Null until they are known, some frames later. Call in prepare(). */
+  heights(points: readonly Vec3[], encoder: GPUCommandEncoder): number[] | null;
 }
 
 export default function createTerrain(): TerrainModule {
@@ -128,8 +128,8 @@ export default function createTerrain(): TerrainModule {
 
   return {
     name: 'terrain',
-    heights(points) {
-      return probe?.heights(points) ?? null;
+    heights(points, encoder) {
+      return probe?.heights(points, encoder) ?? null;
     },
     get pending() {
       // The loading screen waits only for what is in view. That can be drawn as soon as it is meshed.

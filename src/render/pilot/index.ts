@@ -235,7 +235,8 @@ class Pilot implements Module {
     if (jump) this.fresh = true;
     this.anim.pack(this.canopy?.empty ?? 0, this.canopy?.handleOnPack ?? true);
     this.standing = s.phase === 'title' || s.phase === 'countdown' || (s.phase === 'landed' && s.canopy > 0);
-    if (!this.standing || jump) this.footing.reset();
+    const moved = v3.length(v3.sub(s.pos, this.prevPos)) > 5; // to another exit
+    if (!this.standing || jump || moved) this.footing.reset();
     this.anim.ground(this.standing && this.footing.age < 30 ? this.footing.height : null, s.pos[1]);
     this.anim.pov = this.helmet;
     this.anim.update(s, Math.min(s.dt, 0.1), jump);
@@ -292,7 +293,7 @@ class Pilot implements Module {
   prepare(eng: Engine, f: FrameInfo) {
     if (!this.ready || !this.visible) return;
     this.flip ^= 1;
-    if (this.standing) this.footing.ask(eng, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
+    if (this.standing) this.footing.ask(eng, f.encoder, this.anim.soles.map((p) => v3.add(quat.rotate(f.state.quat, p), f.state.pos)));
     const dispatch = (bind: GPUBindGroup) => {
       const pass = f.encoder.beginComputePass({ label: 'pilot skin', timestampWrites: eng.profiler.pass('pilot skin') });
       pass.setBindGroup(0, bind);
