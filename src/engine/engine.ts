@@ -69,6 +69,8 @@ export interface Module {
    * before you use a pipeline of your own.
    */
   init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
+  /** For a module that joins before it has everything a flight shows: resolves when the rest is there, or has failed. Set in init(). */
+  flight?: Promise<void>;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
   /** CPU work and buffer writes. */

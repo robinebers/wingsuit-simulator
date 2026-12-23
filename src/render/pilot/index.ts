@@ -4,7 +4,7 @@
  * public/pilot/pilot.bin.gz suit, gear, head and visor in three levels, clips, shapes of the cloth. See docs/assets/pilot.md
  * public/pilot/*_color.avif albedo + sheen, *_nra.avif tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
  */
-import { type FinerSet, finerSampler, later, loadLayerArray, loadPacked } from '../../engine/assets';
+import { type FinerSet, finerSampler, loadLayerArray, loadPacked } from '../../engine/assets';
 import type { Figure } from '../../engine/assets/packed/figure';
 import { DEPTH_FORMAT, type Engine, type FrameInfo, GBUFFER_FORMATS, type Module, OPAQUE_DEPTH, SHADOW_FORMAT } from '../../engine/engine';
 import { quat, smoothstep, v3 } from '../../engine/math';
@@ -57,6 +57,7 @@ class Pilot implements Module {
   private ripple: [number, number] = [0, 0];
   private lastTime = 0;
   // Parachute.
+  flight?: Promise<void>;
   private canopy: CanopyState | undefined;
   private canopyParams!: GPUBuffer;
   private canopyIndex!: GPUBuffer;
@@ -141,6 +142,8 @@ class Pilot implements Module {
   async init(eng: Engine, compiled: Promise<void>) {
     const d = eng.device;
     const base = { base: '/pilot/' };
+    // The first picture does not wait for the parachute, the start of a flight does.
+    this.flight = this.loadCanopy(eng, compiled).catch((e) => console.error('[parachute] could not be loaded:', e));
     const finer: FinerSet = { order: 13.5, mip: 2 };
     const [body, color, nra] = await Promise.all([
       loadPacked('figure', 'pilot.bin.gz', base),
@@ -167,19 +170,21 @@ class Pilot implements Module {
       this.shadowBind.push(d.createBindGroup({ layout: this.layouts.shadow, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
     }
     this.drawBind = this.drawGroups(eng, finer, [this.root, verts, pos, frames, color, nra], (g) => { this.drawBind = g; });
-    // Nobody can pull the parachute in the first seconds.
-    later('parachute', async () => {
-      const finer: FinerSet = { order: 40, mip: 2 };
-      const [wing, chuteColor, chuteNra] = await Promise.all([
-        loadPacked('figure', 'canopy.bin.gz', base),
-        loadLayerArray(d, ['canopy_color.avif'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour', finer }),
-        loadLayerArray(d, ['canopy_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals', finer }),
-      ]);
-      await compiled;
-      this.initCanopy(eng, wing, chuteColor, chuteNra, finer);
-    });
     await compiled;
     this.ready = true;
+  }
+
+  private async loadCanopy(eng: Engine, compiled: Promise<void>) {
+    const d = eng.device;
+    const base = { base: '/pilot/', rank: 1 };
+    const finer: FinerSet = { order: 40, mip: 2 };
+    const [wing, color, nra] = await Promise.all([
+      loadPacked('figure', 'canopy.bin.gz', base),
+      loadLayerArray(d, ['canopy_color.avif'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour', finer }),
+      loadLayerArray(d, ['canopy_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals', finer }),
+    ]);
+    await compiled;
+    this.initCanopy(eng, wing, color, nra, finer);
   }
 
   /** The bind groups for both sets of positions, now and whenever finer mips may be used. */
