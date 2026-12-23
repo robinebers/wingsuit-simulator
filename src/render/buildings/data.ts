@@ -40,7 +40,7 @@ export async function loadBuildings(eng: Engine): Promise<BuildingData> {
   };
   const first = h.boxes.byteLength, on = h.houses.slice();
   later('balconies', async () => {
-    await uploadSlowly(eng, boxes, first, await loadPacked('boxes', 'buildings_detail.bin.gz', { on }));
+    await uploadSlowly(eng, boxes, first, await loadPacked('boxes', 'buildings_detail.bin.gz', { on, rank: 2 }));
     data.groups = GROUPS;
   });
   return data;
