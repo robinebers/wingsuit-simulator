@@ -1,5 +1,5 @@
 // Fills the air volume: one ray per column through air, valley haze, fog, rain or snow and (coarsely) the low clouds, with
-// shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl. What lies behind all surfaces stays old.
+// shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl.
 #include "shaders/weather.wgsl"
 #include "render/sky/cloud_light.wgsl"
 #include "render/lighting/shadow_edges.wgsl"
@@ -116,15 +116,15 @@ fn hazeAt(p: vec3f, foot: f32) -> Haze {
   textureStore(outTex, vec3u(id.xy, 2u * depth), vec4f(0.0, 0.0, 0.0, 1.0));
   var buried = 0;
   let last = lastSlice(id.xy, dot(dir, frame.camFwd));
-  for (var k = 1u; k <= last; k++) {
+  for (var k = 1u; k < depth; k++) {
     let a = f32(k) / (AIR_SLICES - 1.0);
     let t1 = AIR_FAR * a * a * a * a;
     let full = t1 - t0;
     // Several samples where shadow edges cross the slice; one where the air is plain: far away and high up.
     let top = frame.camPos.y + dir.y * t0 + bend * t0 * t0;
     var sub = select(clamp(i32(full / 170.0) + 1, 1, 3), 1, t0 > 45000.0 || top > 6500.0);
-    // Two slices below the ground nothing is seen any more: keep the last values.
-    if (buried > 2) { sub = 0; }
+    // Two slices below the ground or behind all surfaces nothing is seen any more: keep the last values, for things that reach out from there.
+    if (buried > 2 || k > last) { sub = 0; }
     let dt = full / f32(sub);
     for (var j = 0; j < sub; j++) {
       let t = t0 + (f32(j) + 0.5) * dt;
