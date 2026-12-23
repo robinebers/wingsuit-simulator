@@ -100,7 +100,7 @@ Larch is a guess based on bright crowns, and in deep shadow the elevation decide
 
 `$S` is the scratch folder, all scripts run with `$S/env/geo/bin/python -I`:
 `fetch_index.py`, `fetch_files.py` (2 m terrain), `fetch_cog.py` (0.5 m terrain, surface model), `mosaic.py` (four arrays), `repair.py`,
-`build_heights.py` (`.hz` files: gzip of the residuals of `hz.py`), `detect_trees.py L0`, `detect_trees.py L1`, `build_trees.py`, `verify_trees.py`, `tools/pack/pack.mjs <plain> trees` (also after every change of the shipped heights), `verify_hz.mjs`, `facts.py`, `facts_md.py`.
+`build_heights.py` (`.hz` files: gzip of the residuals of `hz.py`), `detect_trees.py L0`, `detect_trees.py L1`, `build_trees.py`, `verify_trees.py`, `tools/pack/pack.mjs <plain> trees` (from the heights in `<plain>`), `verify_hz.mjs`, `facts.py`, `facts_md.py`.
 `hillshade.py`, `view.py` (perspective) and `check_seams.py` are for looking at the result.
 
 These scripts, and those for the photo, the classes and the far terrain, write the **reference**: the rasters with nothing lost, 296 MB. The last

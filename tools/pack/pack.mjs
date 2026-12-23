@@ -34,8 +34,9 @@ function same(what, a, b, near = 0) {
 const jobs = {
   async trees() {
     const { packTrees } = await import('./trees.mjs');
-    const { loadHeights, SimWorld, CliffField } = await import('../tests/sim/load.mjs');
-    const ground = new SimWorld({ heights: loadHeights() });
+    const { SimWorld, CliffField } = await import('../tests/sim/load.mjs');
+    const { levels } = json('world/heights.json');
+    const ground = new SimWorld({ heights: ['L0', 'L1'].map((name) => measured(levels[name])) });
     const p = packTrees(plain('world/trees.bin.gz'), plain('world/trees_cells.bin.gz'), (x, z) => ground.ground(x, z), new CliffField(plain('world/cliffs_sdf.bin.gz'), json('world/cliffs.json').sdf));
     const t = back('trees', p.file);
     same('places', new Float32Array(p.plain.buffer), new Float32Array(t.records.buffer));
@@ -97,6 +98,19 @@ const jobs = {
     }
   },
 };
+
+/** A raster of the reference heights. What trees stand on steep ground is decided by them: in the ones the game loads 0.4 % would come out differently. */
+function measured({ size, tile, tiles, cell, x0, z0, min, max }) {
+  const data = new Uint16Array(size * size);
+  for (const { file, tx, ty } of tiles) {
+    const b = gunzipSync(readFileSync(join(from, 'world', file)));
+    for (let j = 0; j < tile; j++) for (let i = 0; i < tile; i++) {
+      const k = j * tile + i, at = (ty * tile + j) * size + tx * tile + i, z = b[k] | (b[k + tile * tile] << 8);
+      data[at] = ((z >>> 1) ^ -(z & 1)) + (i ? data[at - 1] : 0) + (j ? data[at - size] : 0) - (i && j ? data[at - size - 1] : 0);
+    }
+  }
+  return { data, width: size, height: size, cell, x0, z0, min, max };
+}
 
 /** Files that come back as a plain binary with its manifest. */
 function records(file, p) {
