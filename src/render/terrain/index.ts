@@ -25,7 +25,7 @@ const STILL = params.has('still');
  * the share stays, however long they get. After a cut, while chunks are missing in view, more.
  */
 const CALM = { share: 0.15, least: 1.5 };
-const HURRY = { share: 0.3, least: 8 };
+const HURRY = { share: 0.3, least: 4 };
 /** Behind the loading screen. Browsers take the GPU away from pages that keep it busy for too long. */
 const WARM = 40;
 
@@ -47,6 +47,7 @@ export default function createTerrain(): TerrainModule {
   let materialPipeline: GPURenderPipeline;
   let materialLayout: GPUBindGroupLayout;
   let materialBind: GPUBindGroup;
+  let materialTargets: GPURenderPassColorAttachment[];
   /** Copies of what the mesh wrote into the G-buffer: normal and material. */
   let drawn: GPUTexture[] = [];
   let shadowPipeline: GPURenderPipeline;
@@ -188,7 +189,8 @@ export default function createTerrain(): TerrainModule {
 
     resize(eng) {
       for (const t of drawn) t.destroy();
-      const { normal, material, depth } = eng.targets;
+      const { albedo, normal, material, depth } = eng.targets;
+      materialTargets = [albedo, normal, material].map((t) => ({ view: t.createView(), loadOp: 'load', storeOp: 'store' }));
       drawn = [normal, material].map((t) => eng.texture('terrain drawn', [t.width, t.height], t.format, GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST));
       materialBind = eng.device.createBindGroup({ label: 'terrain material', layout: materialLayout, entries: [...drawn, depth].map((t, binding) => ({ binding, resource: t.createView() })) });
     },
@@ -290,11 +292,11 @@ export default function createTerrain(): TerrainModule {
 
     /** Gives the ground that is still visible its material. */
     shade(eng, f) {
-      const { albedo, normal, material } = eng.targets;
+      const { normal, material } = eng.targets;
       [normal, material].forEach((texture, i) => f.encoder.copyTextureToTexture({ texture }, { texture: drawn[i] }, eng.renderSize));
       const pass = f.encoder.beginRenderPass({
         label: 'terrain material', timestampWrites: eng.profiler.pass('terrain material'),
-        colorAttachments: [albedo, normal, material].map((t) => ({ view: t.createView(), loadOp: 'load', storeOp: 'store' })),
+        colorAttachments: materialTargets,
       });
       pass.setViewport(0, 0, ...eng.renderSize, 0, 1);
       pass.setPipeline(materialPipeline);
