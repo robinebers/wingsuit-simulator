@@ -11,11 +11,19 @@ const SKYVIEW = [160, 160] as const;
 const MULTI = [1024, 38] as const;
 /** Linear sRGB illuminance of the sun outside the atmosphere in klux: solar spectrum ASTM G-173, CIE 1931 observer. */
 const TRUE_SUN = [144.8, 129.4, 127.2] as const;
-/** The clouds' light volume is rebuilt in these steps, each over as many frames as make them cost about the same: 0.2, 1.1, 1.5, 0.7 and 1.3 ms on an M1. */
+/**
+ * The clouds' light volume is rebuilt in these steps, each in as many parts as make them cost about the same: 0.2, 1.1, 1.5, 0.7 and 1.3 ms
+ * on an M1. Every frame does one part. With more than 30 frames per second there are more and smaller parts, so a round takes 0.7 s anyway.
+ */
 const BUILD = { env: 1, shape: 6, occupy: 1, gap: 1, light: 12 };
 type Step = keyof typeof BUILD;
-const STEPS = (Object.keys(BUILD) as Step[]).flatMap((name) => Array.from({ length: BUILD[name] }, (_, part) => ({ name, part })));
-/** The cloud shadow map and the sky view follow over this many frames, the tables behind them over TABLE_FRAMES when the haze has changed. */
+const steps = (finer: number) =>
+  (Object.keys(BUILD) as Step[]).flatMap((name) => {
+    const parts = BUILD[name] > 1 ? BUILD[name] * finer : 1;
+    return Array.from({ length: parts }, (_, part) => ({ name, part, parts }));
+  });
+type Part = ReturnType<typeof steps>[number];
+/** The cloud shadow map (with 30 frames per second) and the sky view follow over this many frames, the tables behind them over TABLE_FRAMES when the haze has changed. */
 const SHADOW_FRAMES = 32, VIEW_FRAMES = 4, TABLE_FRAMES = 8;
 const U_BYTES = 16 * 9;
 /** Lowest value (1st percentile) and width (to the 99th) of the raw noise channels, measured with tools/tests/sky/noise.mjs. */
@@ -42,7 +50,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   let traceColor: GPUTexture, traceDist: GPUTexture, tiles: GPUTexture[] = [], hist: { color: GPUTexture; dist: GPUTexture }[] = [];
 
   let front = 0; // light volume in use
-  let phase = -1; // build step, -1 = everything must be built at once
+  let round: Part[] = [];
+  let phase = -1; // its next part, -1 = everything must be built at once
+  let finer = 1; // how many times as many parts as at 30 frames per second
   let haze = -1;
   let table = TABLE_FRAMES; // part of the haze tables that comes next
   let elevation = 9; // of the sun in the sky view
@@ -162,9 +172,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     g.build1 = k.shape.group({ ...noise, envTex: view(env[1]) }, 3);
   };
 
-  /** One step in the making of the clouds' light volume, see BUILD. The uniform names the part. */
-  const build = (pass: GPUComputePassEncoder, { name }: (typeof STEPS)[number], back: number) => {
-    const rows = 1 / BUILD[name];
+  /** One part in the making of the clouds' light volume, see BUILD. The uniform tells which rows. */
+  const build = (pass: GPUComputePassEncoder, { name, parts }: Part, back: number) => {
+    const rows = 1 / parts;
     const wg = [4, 4, 4], half = [NX / 2, NX / 2, NZ / 2];
     if (name === 'env') run('env', pass, [MAP, MAP * rows], g[`env${back}`]);
     if (name === 'shape') run('shape', pass, [NX, NX * rows, NZ], g.shape, g[`build${back}`], wg);
@@ -282,6 +292,8 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       const full = phase < 0;
       const step = full ? 0 : phase;
       if (step === 0) {
+        finer = full || f.dt > 0.021 ? 1 : f.dt > 0.011 ? 2 : 4;
+        round = steps(finer);
         buildY = layout(w);
         u.set([w.drift[0], w.drift[1], f.state.time, 0], 24);
         u.set(buildY.slice(0, 4), 16);
@@ -298,16 +310,17 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       if (allView || turn === 0) elevation = f.state.sunElevation;
       // Two parts for the transmittance, then six for the multiple scattering.
       const first = jump ? 0 : table < 2 ? table * 32 : (table - 2) * 8;
-      const describe = ({ name, part }: (typeof STEPS)[number]) => {
-        ui.set([part, full ? 0 : f.index % SHADOW_FRAMES, allView ? 0 : (turn * SKYVIEW[0]) / VIEW_FRAMES, 0, BUILD[name], full ? 1 : SHADOW_FRAMES, 0, first], 28);
+      const shadowParts = full ? 1 : SHADOW_FRAMES * finer;
+      const describe = ({ part, parts }: Part) => {
+        ui.set([part, f.index % shadowParts, allView ? 0 : (turn * SKYVIEW[0]) / VIEW_FRAMES, 0, parts, shadowParts, 0, first], 28);
         eng.queue.writeBuffer(uniform, 0, u);
       };
       if (full)
-        for (const s of STEPS) {
+        for (const s of round) {
           describe(s);
           alone(eng, 'sky light volume', (pass) => build(pass, s, back));
         }
-      describe(STEPS[step]);
+      describe(round[step]);
 
       const pass = f.encoder.beginComputePass({ label: 'sky tables', timestampWrites: eng.profiler.pass('sky tables') });
       if (jump) {
@@ -321,9 +334,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       }
       run('skyview', pass, [allView ? SKYVIEW[0] : SKYVIEW[0] / VIEW_FRAMES, SKYVIEW[1]], g.skyview);
 
-      if (!full && w.cloudCover > 0) build(pass, STEPS[step], back);
+      if (!full && w.cloudCover > 0) build(pass, round[step], back);
       phase = full ? 0 : phase + 1;
-      if (full || phase >= STEPS.length) {
+      if (full || phase >= round.length) {
         phase = 0;
         front = back;
         readY[front] = buildY;
@@ -337,7 +350,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       pass.end();
 
       const p2 = f.encoder.beginComputePass({ label: 'sky light', timestampWrites: eng.profiler.pass('sky light') });
-      run('shadow', p2, [SHADOW, full ? SHADOW : SHADOW / SHADOW_FRAMES], g.shadow, cloudGroup[front]);
+      run('shadow', p2, [SHADOW, SHADOW / shadowParts], g.shadow, cloudGroup[front]);
       run('shadowMean', p2, [SHADOW / 8, SHADOW / (full ? 8 : 64)], g.shadowMean);
       run('dirs', p2, [256], g.dirs, cloudGroup[front], [64]);
       run('sum', p2, [1], g.sum, undefined, [1]);

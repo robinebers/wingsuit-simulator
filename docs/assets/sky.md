@@ -17,9 +17,9 @@ moment. Public functions are in `api.wgsl` (through `shaders/light.wgsl`), units
 
 ## Frame
 
-`prepare`: tables → light volume of the clouds (a step of `BUILD` in `index.ts` per frame) → cloud shadow map (32 rows per frame) → sky light probe → camera
-probe. `shade`: air volume, each column as deep as the picture is there → tiles → cloud rays → composite. The composite leaves the distance of a cloud that covers a surface in the alpha of the lit image; the
-post module's `prep.wgsl` moves such a pixel with the wind.
+`prepare`: tables → light volume of the clouds (a part of `BUILD` in `index.ts` per frame) → cloud shadow map (a 32nd per frame, less above 30 frames per
+second) → sky light probe → camera probe. `shade`: air volume, each column as deep as the picture is there → tiles → cloud rays → composite. The composite
+leaves the distance of a cloud that covers a surface in the alpha of the lit image; the post module's `prep.wgsl` moves such a pixel with the wind.
 
 | File | Job |
 |---|---|
