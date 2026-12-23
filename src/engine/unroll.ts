@@ -1,6 +1,7 @@
 /**
  * Writes out short loops with a fixed count. Safari's engine counts the rounds of every loop in memory, so that none can run for ever. That
- * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long.
+ * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long. A condition
+ * with != keeps a loop that is faster as it is.
  */
 
 /** Longest result, in characters. Larger loops do enough per round not to feel the counter, and would take long to compile. */
