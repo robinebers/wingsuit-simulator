@@ -107,29 +107,30 @@ fn roundEnds(u0: V, u1: V, a: f32, b: f32, c: f32, f: Format) -> Ends {
   var r: Ends;
   var least = 1e30;
   for (var k = 0u; k < 4u; k++) {
-    let p0 = f32(k & 1u);
-    let p1 = f32(k >> 1u);
-    if ((f.pbits == 0u && k > 0u) || (f.pbits == 3u && k < 3u)) { continue; }
-    let hi = f.top + 1.0 - step;
-    let l0 = clamp(floor((t0 - p0) / step) * step, V(0), V(hi)) + p0;
-    let l1 = clamp(floor((t1 - p1) / step) * step, V(0), V(hi)) + p1;
-    let h0 = min(l0 + step, V(hi + p0));
-    let h1 = min(l1 + step, V(hi + p1));
-    let dl0 = l0 - t0; let dh0 = h0 - t0;
-    let dl1 = l1 - t1; let dh1 = h1 - t1;
-    let ll = a * dl0 * dl0 + 2.0 * b * dl0 * dl1 + c * dl1 * dl1;
-    let lh = a * dl0 * dl0 + 2.0 * b * dl0 * dh1 + c * dh1 * dh1;
-    let hl = a * dh0 * dh0 + 2.0 * b * dh0 * dl1 + c * dl1 * dl1;
-    let hh = a * dh0 * dh0 + 2.0 * b * dh0 * dh1 + c * dh1 * dh1;
-    let cl = min(ll, lh);
-    let ch = min(hl, hh);
-    let up0 = ch < cl;
-    let up1 = select(lh < ll, hh < hl, up0);
-    let cost = dot(min(cl, ch), f.weight);
-    if (cost < least) {
-      least = cost;
-      r.q0 = select(l0, h0, up0);
-      r.q1 = select(l1, h1, up1);
+    if (f.pbits == 2u || f.pbits == k) {
+      let p0 = f32(k & 1u);
+      let p1 = f32(k >> 1u);
+      let hi = f.top + 1.0 - step;
+      let l0 = clamp(floor((t0 - p0) / step) * step, V(0), V(hi)) + p0;
+      let l1 = clamp(floor((t1 - p1) / step) * step, V(0), V(hi)) + p1;
+      let h0 = min(l0 + step, V(hi + p0));
+      let h1 = min(l1 + step, V(hi + p1));
+      let dl0 = l0 - t0; let dh0 = h0 - t0;
+      let dl1 = l1 - t1; let dh1 = h1 - t1;
+      let ll = a * dl0 * dl0 + 2.0 * b * dl0 * dl1 + c * dl1 * dl1;
+      let lh = a * dl0 * dl0 + 2.0 * b * dl0 * dh1 + c * dh1 * dh1;
+      let hl = a * dh0 * dh0 + 2.0 * b * dh0 * dl1 + c * dl1 * dl1;
+      let hh = a * dh0 * dh0 + 2.0 * b * dh0 * dh1 + c * dh1 * dh1;
+      let cl = min(ll, lh);
+      let ch = min(hl, hh);
+      let up0 = ch < cl;
+      let up1 = select(lh < ll, hh < hl, up0);
+      let cost = dot(min(cl, ch), f.weight);
+      if (cost < least) {
+        least = cost;
+        r.q0 = select(l0, h0, up0);
+        r.q1 = select(l1, h1, up1);
+      }
     }
   }
   return r;
@@ -406,9 +407,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let kind = i & 3u;
       let alone = aloneIn(i >> 2u);
       let c = fitLine(X, Format(select(3.0, 7.0, kind == 2u), select(31.0, 127.0, kind == 0u), 0u, weights * (1.0 - alone)), 2);
-      if (c.err >= best.err) { continue; }
-      let s = fitLine(X, Format(select(3.0, 7.0, kind == 1u), select(63.0, 255.0, kind == 0u), 0u, weights * alone), 2);
-      if (c.err + s.err < best.err) { best = Block(c.err + s.err, select(4u, 5u, kind == 0u), i, c, s); }
+      if (c.err < best.err) {
+        let s = fitLine(X, Format(select(3.0, 7.0, kind == 1u), select(63.0, 255.0, kind == 0u), 0u, weights * alone), 2);
+        if (c.err + s.err < best.err) { best = Block(c.err + s.err, select(4u, 5u, kind == 0u), i, c, s); }
+      }
     }
   }
 #endif
