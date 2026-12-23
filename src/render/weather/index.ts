@@ -19,7 +19,7 @@ export default function createWeatherModule(): Module & { force?: number } {
       fall.init(eng);
       bolt.init(eng);
       await compiled;
-      fall.growAtlas(eng);
+      await fall.growAtlas(eng);
     },
     resize: (eng) => fall.resize(eng),
     update(eng, f) {

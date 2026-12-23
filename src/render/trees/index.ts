@@ -42,18 +42,16 @@ export default function createTrees(): Module {
   const vu = new Uint32Array(vb);
   const template = new Uint32Array(LISTS * 4);
 
-  /** Puts all trees on the ground, in several submits so that no single one blocks the GPU for long. */
-  function placeAll(eng: Engine, survey: Trees) {
+  /** Puts all trees on the ground, one piece after another, so that the frames in between do not wait for long. */
+  async function placeAll(eng: Engine, survey: Trees) {
     const S = GPUBufferUsage.STORAGE;
     const raw = eng.buffer('tree survey', survey.records, S);
     const lift = eng.buffer('tree feet on walls', survey.feet, S);
     const starts = eng.buffer('tree cell starts', survey.starts, S);
-    const jobs: GPUBuffer[] = [];
-    const slice = 4096;
+    const slice = 2048;
     for (let first = 0; first < data.cellCount; first += slice) {
       const count = Math.min(slice, data.cellCount - first);
       const job = eng.buffer('tree job', new Uint32Array([first, count, 0, 0]), GPUBufferUsage.UNIFORM);
-      jobs.push(job);
       const enc = eng.device.createCommandEncoder({ label: 'place trees' });
       const p = enc.beginComputePass({ label: 'place trees' });
       p.setPipeline(place);
@@ -65,8 +63,10 @@ export default function createTrees(): Module {
       p.dispatchWorkgroups(256, Math.ceil(count / 256));
       p.end();
       eng.queue.submit([enc.finish()]);
+      await eng.queue.onSubmittedWorkDone();
+      job.destroy();
     }
-    void eng.queue.onSubmittedWorkDone().then(() => [raw, lift, starts, ...jobs].forEach((b) => b.destroy()));
+    [raw, lift, starts].forEach((b) => b.destroy());
   }
 
   return {
@@ -126,7 +126,7 @@ export default function createTrees(): Module {
       casters = [...shadows, board];
     },
 
-    async init(eng) {
+    async init(eng, compiled) {
       const { device } = eng;
       data = await loadTrees(eng);
       const { trianglesPerLevel: tris } = data.manifest.vertex;
@@ -153,13 +153,12 @@ export default function createTrees(): Module {
       vu.set(CAPS, 608 / 4);
       vu.set(firsts, 688 / 4);
       (globalThis as { __trees?: unknown }).__trees = { args, data, eng, caps: CAPS, tune };
+      await Promise.all([compiled, eng.loaded]);
+      await placeAll(eng, data.survey!);
+      data.survey = null;
     },
 
     prepare(eng, f: FrameInfo) {
-      if (data.survey) {
-        placeAll(eng, data.survey);
-        data.survey = null;
-      }
       const { view: cam } = f;
       const cx = Math.floor(cam.pos[0] / 64);
       const cz = Math.floor(cam.pos[2] / 64);

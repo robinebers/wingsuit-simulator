@@ -58,7 +58,8 @@ fn clumps(p: vec3f, freq: vec3f, seed: u32) -> f32 {
   return d;
 }
 
-@compute @workgroup_size(4, 4, 4) fn grow(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(4, 4, 4) fn grow(@builtin(global_invocation_id) at: vec3u) {
+  let id = at + vec3u(0u, 0u, level.z);
   let dim = vec3f(level.size);
   let p = (vec3f(id) + 0.5) / dim;
   // Neighbouring strands wander around each other.
