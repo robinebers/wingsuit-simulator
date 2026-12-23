@@ -49,15 +49,15 @@ export const loadManifest = () => (manifest ??= loadJSON<Manifest>('/trees/trees
 
 export async function loadTrees(eng: Engine): Promise<TreeData> {
   const m = await loadManifest(), { files, firstVertex, trianglesPerLevel, stride } = m.vertex, { impostor: im, detail: tiles } = m;
-  const level = (l: number) => loadPacked('crowns', `/trees/${files[l]}`, { rank: 1 });
+  const level = (l: number) => loadPacked('crowns', `/trees/${files[l]}`, { rank: 2 });
   const finer: FinerSet = { order: 14.5, mip: 2 };
   const stacks = (label: string, list: Stack[], layers: number, size: [number, number], srgb: boolean) =>
-    loadStacks(eng.device, list, { base: '/trees/', rank: 1, label, format: 'bc7', srgb, size, layers, finer });
+    loadStacks(eng.device, list, { base: '/trees/', rank: 2, label, format: 'bc7', srgb, size, layers, finer });
   const [color, light, detail, survey, ...meshes] = await Promise.all([
     stacks('tree pictures', im.color, im.layers, [im.width, im.height], true),
     stacks('tree light', im.light, im.layers, [im.width, im.height], false),
     stacks('needles and bark', tiles.pictures, tiles.layers, [tiles.size, tiles.size], false),
-    loadPacked('trees', 'trees.bin.gz', { shared: true, rank: 1 }),
+    loadPacked('trees', 'trees.bin.gz', { shared: true, rank: 2 }),
     ...FIRST.map(level),
   ]);
   const S = GPUBufferUsage.STORAGE, levels = files.map(() => false);

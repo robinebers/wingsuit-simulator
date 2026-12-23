@@ -314,7 +314,7 @@ export class Falls {
 
   private async loadTextures() {
     const { eng } = this;
-    const phase = await loadBytes(new URL('./data/phase.bin', import.meta.url).href, { rank: 2 });
+    const phase = await loadBytes(new URL('./data/phase.bin', import.meta.url).href, { rank: 3 });
     const use = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
     this.comets = eng.texture('comets', [128, 512, COMET_LAYERS], 'r8unorm', use, { mipLevelCount: 8 });
     // Nobody starts close enough to a fall to see its clumps.

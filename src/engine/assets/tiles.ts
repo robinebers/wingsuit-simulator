@@ -27,7 +27,7 @@ export interface LoadOptions {
   base?: string;
   signal?: AbortSignal;
   onProgress?: ProgressFn;
-  /** See RunOptions in pool.ts: 1 for the ground and what stands on it, 2 for the rest. Without it the first picture waits for the file. */
+  /** See RunOptions in pool.ts: 1 for the ground, 2 for trees and houses, 3 for the rest. Without it the first picture waits for the file. */
   rank?: number;
   /** Name for GPU debugging tools. */
   label?: string;

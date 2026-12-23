@@ -87,7 +87,7 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
 }
 
 // Modules that draw these things have asked for the same files already.
-const shared = { shared: true }, late = { shared: true, rank: 1 };
+const shared = { shared: true }, late = { shared: true, rank: 2 };
 const loadTrees = async (): Promise<TreeData> => { const { solid } = await loadPacked('trees', 'trees.bin.gz', late); return solid; };
 const loadBuildings = async (): Promise<BuildingData> => (await loadPacked('houses', 'buildings.bin.gz', late)).solid;
 async function loadCliffs(): Promise<CliffField> {

@@ -106,5 +106,5 @@ export class LifeData {
 let loading: Promise<LifeData> | undefined;
 /** Loads once, however many modules ask. ?life=<name> opens another build of the data. */
 export function loadLife(name = new URLSearchParams(location.search).get('life') || 'life'): Promise<LifeData> {
-  return (loading ??= loadPacked('records', `/life/${name}.bin.gz`, { rank: 2 }).then(({ data, about }) => new LifeData(about, data.buffer)));
+  return (loading ??= loadPacked('records', `/life/${name}.bin.gz`, { rank: 3 }).then(({ data, about }) => new LifeData(about, data.buffer)));
 }

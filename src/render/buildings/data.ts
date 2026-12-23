@@ -26,8 +26,8 @@ export interface BuildingData {
 export async function loadBuildings(eng: Engine): Promise<BuildingData> {
   const finer: FinerSet = { order: 30, mip: 3 };
   const [h, photo] = await Promise.all([
-    loadPacked('houses', 'buildings.bin.gz', { shared: true, rank: 1 }),
-    loadTexture(eng.device, 'buildings_roofs.avif', { rank: 1, srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer }),
+    loadPacked('houses', 'buildings.bin.gz', { shared: true, rank: 2 }),
+    loadTexture(eng.device, 'buildings_roofs.avif', { rank: 2, srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer }),
   ]);
   const V = GPUBufferUsage.VERTEX, S = GPUBufferUsage.STORAGE;
   const boxes = eng.buffer('buildings boxes', h.allBoxes * 32, V);
