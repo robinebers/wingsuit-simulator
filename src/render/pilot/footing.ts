@@ -11,10 +11,10 @@ export class Footing {
 
   reset() { this.age = Infinity; }
 
-  /** Call every frame with the four contact points in world space. */
-  ask(eng: Engine, points: Vec3[]) {
+  /** Call in every prepare() with the four contact points in world space. */
+  ask(eng: Engine, encoder: GPUCommandEncoder, points: Vec3[]) {
     this.age++;
-    const heights = (eng.module('terrain') as TerrainModule | undefined)?.heights(points);
+    const heights = (eng.module('terrain') as TerrainModule | undefined)?.heights(points, encoder);
     if (!heights) return;
     this.height.set(heights);
     this.age = 0;

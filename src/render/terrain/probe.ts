@@ -20,15 +20,15 @@ export class GroundProbe {
 
   constructor(private eng: Engine, private tree: ChunkTree, private mesher: Mesher) {}
 
-  /** Elevations below the points, or null as long as something is missing. */
-  heights(points: readonly Vec3[]): number[] | null {
+  /** Elevations below the points, or null as long as something is missing. `encoder` already holds the copies into the pools. */
+  heights(points: readonly Vec3[], encoder: GPUCommandEncoder): number[] | null {
     let ready = true;
     const near = new Set<Chunk>();
     const heights = points.map((p) => {
       let top = -Infinity;
       for (const c of this.tree.column(p[0], p[2], p[1] - BELOW, p[1] + ABOVE)) {
         near.add(c);
-        const mesh = this.mesh(c);
+        const mesh = this.mesh(c, encoder);
         if (mesh) top = Math.max(top, highest(mesh, p[0] - c.x, p[2] - c.z, p[1] + ABOVE - c.y) + c.y);
         else ready = false;
       }
@@ -38,20 +38,18 @@ export class GroundProbe {
     return ready && heights.every((h) => h > -Infinity) ? heights : null;
   }
 
-  private mesh(c: Chunk): Float32Array | null {
+  private mesh(c: Chunk, encoder: GPUCommandEncoder): Float32Array | null {
     if (c.state !== State.Stored) return null;
     const known = this.meshes.get(c);
     if (known?.vertex === c.vertex) return known.corners;
     const mesh = { vertex: c.vertex, corners: null as Float32Array | null };
     this.meshes.set(c, mesh);
-    const { device, queue } = this.eng;
     const vertexBytes = c.vertices * VERTEX_BYTES;
-    const read = device.createBuffer({ label: 'terrain probe', size: vertexBytes + c.quads * QUAD_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-    const encoder = device.createCommandEncoder({ label: 'terrain probe' });
+    const read = this.eng.device.createBuffer({ label: 'terrain probe', size: vertexBytes + c.quads * QUAD_BYTES, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     encoder.copyBufferToBuffer(this.mesher.vertexBuffer, c.vertex * VERTEX_BYTES, read, 0, vertexBytes);
     encoder.copyBufferToBuffer(this.mesher.indexBuffer, c.quad * QUAD_BYTES, read, vertexBytes, c.quads * QUAD_BYTES);
-    queue.submit([encoder.finish()]);
-    read.mapAsync(GPUMapMode.READ).then(() => {
+    // The engine submits in this same task, so a microtask runs after the submit.
+    void Promise.resolve().then(() => read.mapAsync(GPUMapMode.READ)).then(() => {
       const data = new Uint16Array(read.getMappedRange());
       const unit = voxelSize(c.level) / 1024;
       const corners = new Float32Array(c.quads * 18);
