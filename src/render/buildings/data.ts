@@ -1,4 +1,4 @@
-import { type FinerSet, later, loadPacked, loadTexture, uploadSlowly } from '../../engine/assets';
+import { type FinerSet, finerSet, later, loadPacked, loadTexture, uploadSlowly } from '../../engine/assets';
 import { GROUPS, type HouseCell } from '../../engine/assets/packed/houses';
 import type { Engine } from '../../engine/engine';
 
@@ -24,7 +24,7 @@ export interface BuildingData {
 
 /** public/world/buildings.bin.gz and buildings_detail.bin.gz, see docs/assets/vectors.md. */
 export async function loadBuildings(eng: Engine): Promise<BuildingData> {
-  const finer: FinerSet = { order: 30, mip: 3 };
+  const finer = finerSet(30, 3);
   const [h, photo] = await Promise.all([
     loadPacked('houses', 'buildings.bin.gz', { shared: true, rank: 2 }),
     loadTexture(eng.device, 'buildings_roofs.avif', { rank: 2, srgb: false, compress: 'bc7-opaque', label: 'roof photos', size: [4096, 8192], finer }),

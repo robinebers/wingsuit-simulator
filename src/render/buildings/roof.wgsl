@@ -10,7 +10,7 @@ const R_TILE = 0u; const R_SLATE = 1u; const R_METAL = 2u; const R_SHINGLE = 3u;
 /** What the aerial photo shows on this spot of the roof, relative to the mean colour. 1 where there is no photo. */
 fn photoRatio(f: Face, p: vec2f, grad: vec4f) -> vec3f {
   if (f.peak == 0u) { return vec3f(1.0); }
-  let size = vec2f(textureDimensions(roofPhoto));
+  let size = vec2f(4096.0, 8192.0);  // of the full image, phones have half of it
   let o = vec2f(f32(f.line & 0xffffu), f32(f.line >> 16u)); let e = vec2f(f32(f.peak & 0xffffu), f32(f.peak >> 16u));
   let uv = (o + clamp(p * 5.0, vec2f(0.5), e - 0.5)) / size;
   let t = textureSampleGrad(roofPhoto, photoSampler, uv, grad.xy * 5.0 / size, grad.zw * 5.0 / size).rgb;

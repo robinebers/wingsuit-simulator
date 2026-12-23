@@ -41,11 +41,13 @@ export function laterTiles({ tile, tiles }: TileLevel, texture: GPUTexture, base
  *
  * A tile with a small version starts with that as its mip 1, and enlarged as its mip 0, see laterTiles().
  */
-export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileRef[], o: LoadOptions & { tile?: number } = {}): Promise<GPUTexture> {
+export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileRef[], o: LoadOptions & { tile?: number; /** Half the resolution. */ shrink?: boolean } = {}): Promise<GPUTexture> {
   if (Array.isArray(level)) {
     const tile = o.tile ?? 2048;
     level = { size: (1 + Math.max(...level.map((t) => Math.max(t.tx, t.ty)))) * tile, tile, tiles: level };
   }
+  // The small version of a tile has the size that is asked for already.
+  if (o.shrink) level = { ...level, size: level.size / 2, tile: level.tile / 2, tiles: level.tiles.map((t) => (t.small ? { ...t, ...t.small, small: undefined } : t)) };
   const { size, tile, tiles } = level;
   const label = o.label ?? 'color';
   checkTiles(level, label);
@@ -96,7 +98,7 @@ export async function loadColorLevel(device: GPUDevice, level: TileLevel | TileR
     await forEachLimit(tiles, PARALLEL, async ({ tx, ty, file, small }, i) => {
       const url = fileUrl(small?.file ?? file, o.base);
       const side = small ? half : tile;
-      const picture = await pool.run<'image'>({ kind: 'image', url }, { signal: abort.signal, onBytes: (b) => progress.received(i, b) });
+      const picture = await pool.run<'image'>({ kind: 'image', url, side: o.shrink ? tile : undefined }, { signal: abort.signal, onBytes: (b) => progress.received(i, b) });
       const slot = await slots.take();
       try {
         if (picture.width !== side || picture.height !== side) throw new AssetError(url, `The tile has ${picture.width} x ${picture.height} pixels instead of ${side} x ${side}`);

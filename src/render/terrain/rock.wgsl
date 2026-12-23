@@ -110,7 +110,7 @@ fn wallTexel(uv: vec2f, f: Footprint, layer: u32, index: f32, seed: f32, scale: 
   let c = pickPart(layer, index, seed, scale);
   let st = wallUv(uv, c);
 #if MESH
-  let lod = log2(f.metres * 2048.0 / c.size);
+  let lod = log2(f.metres * f32(textureDimensions(detailTex).x) / c.size);
   let d = vec4f(0.5, 0.5, 0.5, textureSampleLevel(detailTex, sLinearRepeat, st, layer, lod).a);
   let s = textureSampleLevel(surfaceTex, sLinearRepeat, st, layer, lod);
 #else
@@ -207,7 +207,7 @@ fn scanHeight(uv: vec2f, metres: f32, layer: u32, patches: f32) -> f32 {
   for (var k = 0; k < 2; k++) {
     if (unused(k, t)) { continue; }
     let c = pickPart(layer, i + f32(k), 2.0, 1.0);
-    let next = (textureSampleLevel(detailTex, sLinearRepeat, wallUv(uv, c), layer, log2(metres * 2048.0 / c.size)).a - materials.shape[layer].z) * c.relief;
+    let next = (textureSampleLevel(detailTex, sLinearRepeat, wallUv(uv, c), layer, log2(metres * f32(textureDimensions(detailTex).x) / c.size)).a - materials.shape[layer].z) * c.relief;
     if (k == 0 || t >= 1.0) { h = next; } else { h = mix(h, next, meet(t, h, next, materials.shape[layer].y)); }
   }
   return h;

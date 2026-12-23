@@ -67,7 +67,8 @@ async function loadLayers(device: GPUDevice, files: string[], format: BlockForma
   const { label, srgb, wrap } = o;
   const sets = o.finer && files.map((_, i) => (Array.isArray(o.finer) ? o.finer[i] : o.finer!));
   const first = sets ? sets[0].mip : 0;
-  const [w, h] = o.size;
+  const half = sets?.[0].half;
+  const [w, h] = half ? [o.size[0] / 2, o.size[1] / 2] : o.size;
   if (!files.length) throw new Error(`${label}: no images.`);
   if (w % 4 || h % 4) throw new Error(`${label}: compressed images need a width and height that are multiples of 4, not ${w} x ${h}.`);
   const mips = mipCount(w, h);
@@ -81,7 +82,7 @@ async function loadLayers(device: GPUDevice, files: string[], format: BlockForma
     texture.destroy();
     throw e;
   }
-  if (sets) pictures('', 0, first).forEach((p, i) => finer(device).add(sets[i], [p]));
+  if (sets) pictures(half ? 'half/' : '', 0, first).forEach((p, i) => finer(device).add(sets[i], [p]));
   return texture;
 }
 

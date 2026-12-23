@@ -11,7 +11,7 @@ export type Job =
   | { kind: 'gzip'; url: string; size?: number }
   | { kind: 'height'; url: string; samples: number; half?: { from: Range; to: Range } }
   | { kind: 'classes'; url: string; samples: number; half?: true }
-  | { kind: 'image'; url: string }
+  | { kind: 'image'; url: string; /** Pixels per side, when it should be smaller than the file. */ side?: number }
   | { kind: 'strips'; url: string }
   | { kind: 'packed'; url: string; shape: Shape; /** What the file builds on, see unpack(). */ base?: unknown }
   | { kind: 'glb'; url: string };

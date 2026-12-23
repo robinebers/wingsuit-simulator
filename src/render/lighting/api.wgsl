@@ -6,7 +6,7 @@
 //                       L1 is 4096 x 6144: all ridges at 4 m on top, only those beyond the cascades' reach at 8 m below
 //   horizonTex          rgb = vector sky visibility F: integral of the visible sky directions / pi, |F| = 1 in the open.
 //                       a = sqrt(relief / 3000 m), how high the surroundings rise above this texel
-//                       4096 x 5120: L1 at 4 m on top, L2 at 64 m in the lower left
+//                       4096 x 5120: L1 at 4 m on top, L2 at 64 m in the lower left (phones: half of it)
 //   bounceTex           2048 x 4096 atlas with mips, see LT_* below
 
 #include "render/lighting/shadow_edges.wgsl"
@@ -184,13 +184,14 @@ fn ltAround(abs_: vec3f, n: vec3f) -> LtAround {
   var hz: vec4f;
   var guv: vec2f;    // gather tile, mean radiance
   var gdx: f32;      // offset to the directional tile
+  let texel = 1.0 / f32(textureDimensions(horizonTex).x);
   if (ltEdge(uv1) > 0.0) {
-    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv1, vec2f(0.00013), vec2f(0.99987)) * vec2f(1.0, 0.8), 0.0);
+    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv1, vec2f(0.53248 * texel), vec2f(1.0 - 0.53248 * texel)) * vec2f(1.0, 0.8), 0.0);
     guv = clamp(uv1, vec2f(0.0005), vec2f(0.9995)) * vec2f(0.5, 0.25) + vec2f(0.0, 0.5);
     gdx = 0.5;
   } else {
     let uv2 = (abs_.xz - frame.levels[2].origin) * frame.levels[2].invSize;
-    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv2, vec2f(0.0005), vec2f(0.9995)) * vec2f(0.25, 0.2) + vec2f(0.0, 0.8), 0.0);
+    hz = textureSampleLevel(horizonTex, sLinearClamp, clamp(uv2, vec2f(2.048 * texel), vec2f(1.0 - 2.048 * texel)) * vec2f(0.25, 0.2) + vec2f(0.0, 0.8), 0.0);
     guv = clamp(uv2, vec2f(0.001), vec2f(0.999)) * vec2f(0.25, 0.125) + vec2f(0.5, 0.75);
     gdx = 0.25;
   }

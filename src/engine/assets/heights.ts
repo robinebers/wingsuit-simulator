@@ -94,6 +94,17 @@ function into<A extends Samples>(device: GPUDevice, texture: GPUTexture, cpu: A,
   };
 }
 
+/** A `Put` for a raster with half the resolution: the mean of 2 x 2 samples. All places and sizes have to be even. */
+function halved(put: Put<Uint16Array<ArrayBuffer>>): Put<Uint16Array<ArrayBuffer>> {
+  return (data, offset, stride, x, y, w, h) => {
+    const out = new Uint16Array((w * h) / 4);
+    for (let j = 0, o = 0; j < h; j += 2) {
+      for (let i = offset + j * stride, end = i + w; i < end; i += 2) out[o++] = (data[i] + data[i + 1] + data[i + stride] + data[i + stride + 1] + 2) >> 2;
+    }
+    put(out, 0, w / 2, x / 2, y / 2, w / 2, h / 2);
+  };
+}
+
 /** Fills mip 0 of `target` from mip 0 of `source` and every other mip from the one before. */
 function fillPyramid(device: GPUDevice, encoder: GPUCommandEncoder, source: GPUTexture, target: GPUTexture, first: GPURenderPipeline, next: GPURenderPipeline) {
   const view = (t: GPUTexture, mip: number) => t.createView({ baseMipLevel: mip, mipLevelCount: 1 });
@@ -146,9 +157,10 @@ export const heightPipelines = (device: GPUDevice) => Promise.all([
   reducer(device, 'average', 'r16unorm'),
 ]);
 
-/** Loads one height level: the raster with mips, its bounds pyramid and the samples for physics. `half` is the level around it. */
-export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo, onProgress?: ProgressFn, o: LoadOptions & Nested<Uint16Array<ArrayBuffer>> & { half?: HeightLevelInfo } = {}): Promise<HeightLevel> {
-  const { size, tile, min, max } = level;
+/** Loads one height level: the raster with mips, its bounds pyramid and the samples for physics. `half` is the level around it, `shrink` keeps every second sample per side only, as means. */
+export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo, onProgress?: ProgressFn, o: LoadOptions & Nested<Uint16Array<ArrayBuffer>> & { half?: HeightLevelInfo; shrink?: boolean } = {}): Promise<HeightLevel> {
+  const { tile, min, max } = level;
+  const size = o.shrink ? level.size / 2 : level.size;
   const label = o.label ?? 'height';
   requireFeatures(device, ['texture-formats-tier1'] as GPUFeatureName[], 'A height level');
   checkTiles(level, label);
@@ -163,7 +175,7 @@ export async function loadHeightLevel(device: GPUDevice, level: HeightLevelInfo,
   try {
     const half = await eachTile<Uint16Array<ArrayBuffer>>(device, level, { onProgress, ...o, label },
       (url, run) => pool.run<'height'>({ kind: 'height', url, samples: tile, half: o.half && { from: [min, max], to: [o.half.min, o.half.max] } }, run),
-      into(device, texture, cpu));
+      o.shrink ? halved(into(device, texture, cpu)) : into(device, texture, cpu));
 
     await generateMips(device, texture, { filter: 'average' });
     const [blocks, combine, first, next] = await pipelines;

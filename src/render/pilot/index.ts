@@ -4,7 +4,7 @@
  * public/pilot/pilot.bin.gz suit, gear, head and visor in three levels, clips, shapes of the cloth. See docs/assets/pilot.md
  * public/pilot/*_color.avif albedo + sheen, *_nra.avif tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
  */
-import { type FinerSet, finerSampler, loadLayerArray, loadPacked } from '../../engine/assets';
+import { type FinerSet, finerSampler, finerSet, loadLayerArray, loadPacked } from '../../engine/assets';
 import type { Figure } from '../../engine/assets/packed/figure';
 import { DEPTH_FORMAT, type Engine, type FrameInfo, GBUFFER_FORMATS, type Module, OPAQUE_DEPTH, SHADOW_FORMAT } from '../../engine/engine';
 import { quat, smoothstep, v3 } from '../../engine/math';
@@ -145,7 +145,7 @@ class Pilot implements Module {
     const base = { base: '/pilot/' };
     // The first picture does not wait for the parachute, the start of a flight does.
     this.flight = this.loadCanopy(eng, compiled).catch((e) => console.error('[parachute] could not be loaded:', e));
-    const finer: FinerSet = { order: 13.5, mip: 2 };
+    const finer = finerSet(13.5, 2);
     const [body, color, nra] = await Promise.all([
       loadPacked('figure', 'pilot.bin.gz', base),
       loadLayerArray(d, ['suit_color.avif', 'gear_color.avif'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour', finer }),
@@ -178,7 +178,7 @@ class Pilot implements Module {
   private async loadCanopy(eng: Engine, compiled: Promise<void>) {
     const d = eng.device;
     const base = { base: '/pilot/', rank: 1 };
-    const finer: FinerSet = { order: 40, mip: 2 };
+    const finer = finerSet(40, 2);
     const [wing, color, nra] = await Promise.all([
       loadPacked('figure', 'canopy.bin.gz', base),
       loadLayerArray(d, ['canopy_color.avif'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour', finer }),
