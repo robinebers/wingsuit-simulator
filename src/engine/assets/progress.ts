@@ -25,12 +25,13 @@ export class AssetProgress {
     return (loaded, total) => { if (total > 0) t.loaded = Math.max(t.loaded, Math.min(1, loaded / total) * t.total); };
   }
 
-  /** Wraps a loader's promise: completes its task on success and records the error on failure. */
+  /** Wraps a loader's promise: completes its task on success, with a mark in the browser's profiler, and records the error on failure. */
   async watch<T>(name: string, bytes: number, start: (onProgress: ProgressFn) => Promise<T>): Promise<T> {
     const report = this.task(name, bytes);
     try {
       const r = await start(report);
       report(1, 1);
+      performance.mark(name);
       return r;
     } catch (e) {
       this.errors.push(e as AssetError);

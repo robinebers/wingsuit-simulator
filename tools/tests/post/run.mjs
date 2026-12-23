@@ -43,7 +43,7 @@ const o = parseArgs(USAGE, {
   query: { type: 'str', arg: '"a=1&b=2"', help: 'extra URL parameters' },
   sun: { type: 'vec', len: 2, arg: 'az,el', help: 'sun azimuth and elevation in degrees' },
   weather: { type: 'str', arg: 'id', help: 'weather preset' },
-  rescale: { type: 'str', arg: 'frame:scale', help: 'change the render scale at a frame, as the quality controller does' },
+  rescale: { type: 'str', arg: 'frame:scale,..', help: 'change the render scale at these frames, as the frame pacing does' },
   cut: { type: 'str', arg: 'frame:path', help: 'cut to another path at a frame' },
   timeout: { type: 'num', def: 280, arg: 's', help: 'give up after this many seconds' },
   'ready-timeout': { type: 'num', def: 90, arg: 's', help: 'how long the app may take to start' },
@@ -93,7 +93,7 @@ await run(async () => {
   await app.page.evaluate(`(${inpage})()`);
   const fly = (method, ...a) => app.ev(`flight.${method}`, 120e3, (m, args) => window.__flight[m](...args), method, a);
   await app.settle(20);
-  await fly('begin', o.path, { fps: o.fps, params: pairs(o.set), state: pairs(o.state), glass: pairs(o.glass), sun: o.sun, weather: o.weather, cutAt: Number(o.cut?.split(':')[0] ?? -1), cutTo: o.cut?.split(':')[1], rescaleAt: Number(o.rescale?.split(':')[0] ?? -1), rescaleTo: Number(o.rescale?.split(':')[1] ?? 1) });
+  await fly('begin', o.path, { fps: o.fps, params: pairs(o.set), state: pairs(o.state), glass: pairs(o.glass), sun: o.sun, weather: o.weather, cutAt: Number(o.cut?.split(':')[0] ?? -1), cutTo: o.cut?.split(':')[1], rescale: pairs(o.rescale?.replaceAll(':', '=')) });
 
   const pre = o.name ? `${o.name}-` : '';
   const shots = [];

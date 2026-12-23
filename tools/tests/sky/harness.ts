@@ -7,6 +7,7 @@ import { World } from '/src/engine/world.ts';
 import { AssetProgress } from '/src/engine/assets/index.ts';
 import { createGameState, type Vec3 } from '/src/game/state.ts';
 import { createWeather } from '/src/game/weather.ts';
+import { start } from '../start.ts';
 
 const live = import.meta.glob('/src/**/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const frozen = import.meta.glob('./baseline/**/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -77,7 +78,7 @@ async function boot() {
   const world = new World(device);
   await (world as any).load(new AssetProgress());
   const state = createGameState();
-  await eng.init(world);
+  await start(eng, world);
   eng.resize(canvas.clientWidth * devicePixelRatio, canvas.clientHeight * devicePixelRatio, Number(params.get('scale') ?? 1));
 
   // ?weather=<preset> runs the real weather; any field of WeatherState can be pinned through set({ weather: {...} }).

@@ -11,15 +11,15 @@ moment. Public functions are in `api.wgsl` (through `shaders/light.wgsl`), units
 | `cloudShadow(abs)` | 0..1 of it that the clouds let through, right above, inside and below the deck |
 | `skyRadiance(dir)` | clear sky in a direction, no sun disc, no clouds |
 | `skyIrradiance(n)` | light of sky and clouds on a surface facing n. **No light from the ground**: a surface facing down gets almost nothing |
-| `skyReflection(dir, roughness)` | mirror image of sky, clouds and landscape around the camera, blurred for rough surfaces |
 | `applyAtmosphere(color, rel)` | air, haze, fog, rain **and clouds** in front of a forward shaded pixel |
 | `rainbow(dir)` | colour of sunlit drops in a view direction, for spray: multiply with sun illuminance and the optical depth of the drops |
 | `state.inCloud` | 0..1 cloud density around the camera, from a GPU readback, 2 to 3 frames late |
 
 ## Frame
 
-`prepare`: tables → light volume of the clouds (a slice per frame) → cloud shadow map (32 rows per frame) → sky light probe → air volume → camera
-probe → reflection map. `shade`: tiles → cloud rays → composite → motion vectors.
+`prepare`: tables → light volume of the clouds (a part of `BUILD` in `index.ts` per frame) → cloud shadow map (a 32nd per frame, less above 30 frames per
+second) → sky light probe → camera probe. `shade`: air volume, each column as deep as the picture is there → tiles → cloud rays → composite. The composite
+leaves the distance of a cloud that covers a surface in the alpha of the lit image; the post module's `prep.wgsl` moves such a pixel with the wind.
 
 | File | Job |
 |---|---|
@@ -29,9 +29,9 @@ probe → reflection map. `shade`: tiles → cloud rays → composite → motion
 | `clouds.wgsl` | the cloud field, one function of position, terrain and weather |
 | `volume.wgsl` | light volume and empty-space field |
 | `cloud_light.wgsl` | light inside clouds |
-| `tiles.wgsl`, `trace.wgsl`, `composite.wgsl`, `velocity.wgsl` | drawing |
+| `tiles.wgsl`, `trace.wgsl`, `composite.wgsl` | drawing |
 | `air.wgsl` | haze, fog, rain, light shafts |
-| `cloud_shadow.wgsl`, `probe.wgsl`, `environment.wgsl`, `camera_probe.wgsl` | light for everybody else |
+| `cloud_shadow.wgsl`, `probe.wgsl`, `camera_probe.wgsl` | light for everybody else |
 
 ## Air
 
@@ -52,7 +52,9 @@ Published values for a clear sky are met as well: zenith 1.7 kcd/m² at 36° sun
   (-560, 800). Clear air 260 m around the exit. Thick cloud over every shower (`showerAt`). Storm cells grow up to 5 km above the deck.
 - **Light.** Direct beam with the exact droplet phase function, a broad lobe for the next few scatterings, and radiative diffusion in closed form for the rest (see
   `cloudRadiance`). Sunlit tops come out at 20 to 25 kcd/m², undersides at 4 to 7, storm bases below 1.
-- **Light volume.** 384 x 384 x 48 texels on a warped grid (43 m in the middle, coarser outside, 65 km each way), rebuilt over 14 frames into a second copy and swapped.
+- **Light volume.** 384 x 384 x 48 texels on a warped grid (43 m in the middle, coarser outside, 65 km each way), rebuilt over 21 frames into a second copy and swapped. Nothing here may be
+  computed completely in one frame of a flight: a frame takes every n-th group of rows (`spreadRow`), so that each costs about the same. Only a cut, new
+  terrain or a sudden change of haze computes everything at once.
 - **Drawing.** One ray per 3 x 3 pixels, another pixel each frame; one per 4 x 4 inside a cloud. The history follows the clouds, a depth-aware upsample fills in
   what the history cannot. A coarse pass finds the parts of each ray that can hit cloud first.
 

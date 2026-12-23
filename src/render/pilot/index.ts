@@ -1,34 +1,24 @@
 /**
  * The pilot: suit, gear and helmet as one skinned mesh.
  *
- * public/pilot/pilot.glb   meshes suit, gear, head, visor (+ _lod1, _lod2), clips, morph targets. See docs/assets/pilot.md
- * public/pilot/*_color.png albedo + sheen, *_nra.png tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
+ * public/pilot/pilot.bin.gz suit, gear, head and visor in three levels, clips, shapes of the cloth. See docs/assets/pilot.md
+ * public/pilot/*_color.avif albedo + sheen, *_nra.avif tangent normal xy, roughness, occlusion. Layer 0 suit, layer 1 gear.
  */
-import { loadGLB, loadLayerArray, type GLB, type GLBPrimitive } from '../../engine/assets';
+import { type FinerSet, finerSampler, loadLayerArray, loadPacked } from '../../engine/assets';
+import type { Figure } from '../../engine/assets/packed/figure';
 import { DEPTH_FORMAT, type Engine, type FrameInfo, GBUFFER_FORMATS, type Module, OPAQUE_DEPTH, SHADOW_FORMAT } from '../../engine/engine';
 import { quat, smoothstep, v3 } from '../../engine/math';
 import type { GameState, Quat, Vec3 } from '../../game/state';
 import { Animator } from './anim';
 import { Footing } from './footing';
-import { CanopyState, MAX_SEGMENTS, packShapes, SEGMENT_WORDS } from './canopy';
+import { CanopyState, MAX_SEGMENTS, SEGMENT_WORDS } from './canopy';
 
-const VERTEX_WORDS = 10;
 /** See prevShift. Root frame, metres. */
 const HANG_VIEW: Vec3 = [0, -0.06, -0.27];
 const V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT, C = GPUShaderStage.COMPUTE;
 
 interface Range { first: number; count: number }
 type Group = 'body' | 'head' | 'visor';
-
-function octPack(x: number, y: number, z: number): number {
-  const l = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
-  let a = x / l, b = y / l;
-  if (z < 0) { const c = (1 - Math.abs(b)) * (a >= 0 ? 1 : -1), d = (1 - Math.abs(a)) * (b >= 0 ? 1 : -1); a = c; b = d; }
-  const s = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 32767) & 0xffff;
-  return (s(a) | (s(b) << 16)) >>> 0;
-}
-const snorm = (v: number) => Math.round(Math.min(1, Math.max(-1, v)) * 32767) & 0xffff;
-const un8 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
 
 class Pilot implements Module {
   readonly name = 'pilot';
@@ -46,6 +36,7 @@ class Pilot implements Module {
   private params!: GPUBuffer;
   private root!: GPUBuffer;
   private bones!: GPUBuffer;
+  private layouts!: Record<'skin' | 'draw' | 'shadow' | 'shape' | 'line', GPUBindGroupLayout>;
   private skinPipe!: GPUComputePipeline;
   private framePipe!: GPUComputePipeline;
   private drawPipe!: GPURenderPipeline;
@@ -66,7 +57,8 @@ class Pilot implements Module {
   private ripple: [number, number] = [0, 0];
   private lastTime = 0;
   // Parachute.
-  private canopy!: CanopyState;
+  flight?: Promise<void>;
+  private canopy: CanopyState | undefined;
   private canopyParams!: GPUBuffer;
   private canopyIndex!: GPUBuffer;
   private canopyCount = 0;
@@ -83,21 +75,10 @@ class Pilot implements Module {
   private canopyFresh = true;
   private clock = 0;
   private standing = false;
+  private grounded = false;
 
-  async init(eng: Engine) {
+  async pipelines(eng: Engine) {
     const d = eng.device;
-    const base = { base: '/pilot/' };
-    const [glb, chuteGlb, chuteColor, chuteNra, color, nra] = await Promise.all([
-      loadGLB('pilot.glb', base),
-      loadGLB('canopy.glb', base),
-      loadLayerArray(d, ['canopy_color.png'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour' }),
-      loadLayerArray(d, ['canopy_nra.png'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals' }),
-      loadLayerArray(d, ['suit_color.png', 'gear_color.png'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour' }),
-      loadLayerArray(d, ['suit_nra.png', 'gear_nra.png'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals' }),
-    ]);
-    this.anim = new Animator(glb);
-    const mesh = this.upload(eng, glb);
-
     const ro: GPUBufferBindingLayout = { type: 'read-only-storage' };
     const skinLayout = d.createBindGroupLayout({
       label: 'pilot skin',
@@ -113,14 +94,19 @@ class Pilot implements Module {
         { binding: 0, visibility: V, buffer: {} },
         ...[1, 2, 3, 4].map((binding) => ({ binding, visibility: V, buffer: ro })),
         ...[5, 6].map((binding) => ({ binding, visibility: F, texture: { viewDimension: '2d-array' as const } })),
+        { binding: 7, visibility: F, sampler: {} },
       ],
     });
     const shadowLayout = d.createBindGroupLayout({ label: 'pilot shadow', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+    const shapeLayout = d.createBindGroupLayout({ label: 'canopy shape', entries: [{ binding: 0, visibility: C, buffer: {} }, ...[1, 2, 3].map((binding) => ({ binding, visibility: C, buffer: ro })), ...[4, 5].map((binding) => ({ binding, visibility: C, buffer: { type: 'storage' as const } }))] });
+    const lineLayout = d.createBindGroupLayout({ label: 'canopy lines', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+    this.layouts = { skin: skinLayout, draw: drawLayout, shadow: shadowLayout, shape: shapeLayout, line: lineLayout };
     const empty = d.createBindGroupLayout({ entries: [] });
     const skinModule = eng.shader('render/pilot/skin.wgsl');
     const draw = eng.shader('render/pilot/draw.wgsl');
     const shadow = eng.shader('render/pilot/shadow.wgsl');
     const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `pilot ${entryPoint}`, layout: eng.pipelineLayout(skinLayout), compute: { module: skinModule, entryPoint } });
+    const canopy = this.canopyPipelines(eng, lineLayout, shapeLayout, empty);
     [this.skinPipe, this.framePipe, this.drawPipe, this.shadowPipe] = await Promise.all([
       compute('skin'), compute('frames'),
       d.createRenderPipelineAsync({
@@ -134,42 +120,13 @@ class Pilot implements Module {
         depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT },
       }),
     ]);
-
-    const st = GPUBufferUsage.STORAGE;
-    const pos = [0, 1].map((i) => eng.buffer(`pilot positions ${i}`, this.total * 16, st));
-    const frames = eng.buffer('pilot frames', this.total * 8, st);
-    this.params = eng.buffer('pilot params', this.p.byteLength, GPUBufferUsage.UNIFORM);
-    this.root = eng.buffer('pilot root', 160, GPUBufferUsage.UNIFORM);
-    this.bones = eng.buffer('pilot bones', this.anim.skin, st);
-    const b = (buffer: GPUBuffer) => ({ buffer });
-    for (const i of [0, 1]) {
-      this.skinBind.push(d.createBindGroup({ layout: skinLayout, entries: [this.params, mesh.verts, mesh.morphs, mesh.links, this.bones, pos[i], frames].map((x, binding) => ({ binding, resource: b(x) })) }));
-      this.drawBind.push(d.createBindGroup({
-        layout: drawLayout,
-        entries: [...[this.root, mesh.verts, pos[i], pos[1 - i], frames].map((x, binding) => ({ binding, resource: b(x) })), { binding: 5, resource: color.createView() }, { binding: 6, resource: nra.createView() }],
-      }));
-      this.shadowBind.push(d.createBindGroup({ layout: shadowLayout, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
-    }
-    await this.footing.init(eng);
-    await this.initCanopy(eng, chuteGlb, chuteColor, chuteNra, drawLayout, shadowLayout, empty);
-    this.ready = true;
+    await canopy;
   }
 
-  private async initCanopy(eng: Engine, glb: GLB, color: GPUTexture, nra: GPUTexture, drawLayout: GPUBindGroupLayout, shadowLayout: GPUBindGroupLayout, empty: GPUBindGroupLayout) {
-    const d = eng.device, st = GPUBufferUsage.STORAGE, mesh = glb.meshes.find((m) => m.name === 'canopy')!.primitives[0], n = mesh.positions.length / 3;
-    this.canopy = new CanopyState(glb, n);
-    const verts = eng.buffer('canopy vertices', packVertices([['canopy', mesh]], n), st), links = eng.buffer('canopy links', packLinks(glb.meshes.find((m) => m.name === 'canopy_links')!.primitives[0], n), st);
-    const shapes = packShapes(eng, glb), pos = [0, 1].map((i) => eng.buffer(`canopy positions ${i}`, n * 16, st)), frames = eng.buffer('canopy frames', n * 8, st);
-    this.canopyParams = eng.buffer('canopy params', this.canopy.params.byteLength, GPUBufferUsage.UNIFORM);
-    this.canopyRoot = eng.buffer('canopy root', 160, GPUBufferUsage.UNIFORM);
-    this.segments = eng.buffer('canopy lines', MAX_SEGMENTS * SEGMENT_WORDS * 4, st);
-    this.canopyIndex = eng.buffer('canopy indices', mesh.indices!, GPUBufferUsage.INDEX);
-    this.canopyCount = mesh.indices!.length;
-    const ro: GPUBufferBindingLayout = { type: 'read-only-storage' };
-    const layout = d.createBindGroupLayout({ label: 'canopy shape', entries: [{ binding: 0, visibility: C, buffer: {} }, ...[1, 2, 3].map((binding) => ({ binding, visibility: C, buffer: ro })), ...[4, 5].map((binding) => ({ binding, visibility: C, buffer: { type: 'storage' as const } }))] });
-    const lineLayout = d.createBindGroupLayout({ label: 'canopy lines', entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: ro }] });
+  private async canopyPipelines(eng: Engine, lineLayout: GPUBindGroupLayout, shapeLayout: GPUBindGroupLayout, empty: GPUBindGroupLayout) {
+    const d = eng.device;
     const module = eng.shader('render/pilot/canopy.wgsl'), lines = eng.shader('render/pilot/lines.wgsl', { SHADOW: false }), lineShadow = eng.shader('render/pilot/lines.wgsl', { SHADOW: true });
-    const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `canopy ${entryPoint}`, layout: eng.pipelineLayout(layout), compute: { module, entryPoint } });
+    const compute = (entryPoint: string) => d.createComputePipelineAsync({ label: `canopy ${entryPoint}`, layout: eng.pipelineLayout(shapeLayout), compute: { module, entryPoint } });
     [this.shapePipe, this.canopyFrames, this.linePipe, this.lineShadow] = await Promise.all([
       compute('shape'), compute('frames'),
       d.createRenderPipelineAsync({
@@ -181,72 +138,88 @@ class Pilot implements Module {
         primitive: { topology: 'triangle-list' }, depthStencil: { ...OPAQUE_DEPTH, format: SHADOW_FORMAT },
       }),
     ]);
-    const group = (l: GPUBindGroupLayout, list: (GPUBuffer | GPUTextureView)[]) => d.createBindGroup({ layout: l, entries: list.map((x, binding) => ({ binding, resource: x instanceof GPUBuffer ? { buffer: x } : x })) });
-    for (const i of [0, 1]) {
-      this.shapeBind.push(group(layout, [this.canopyParams, verts, shapes, links, pos[i], frames]));
-      this.canopyBind.push(group(drawLayout, [this.canopyRoot, verts, pos[i], pos[1 - i], frames, color.createView({ dimension: '2d-array' }), nra.createView({ dimension: '2d-array' })]));
-      this.canopyShadow.push(group(shadowLayout, [this.canopyRoot, pos[i]]));
-    }
-    this.lineBind = group(lineLayout, [this.canopyRoot, this.segments]);
   }
 
-  /** Packs all meshes into one vertex buffer and one index buffer with a range per group and level. */
-  private upload(eng: Engine, glb: GLB) {
-    const find = (n: string) => glb.meshes.find((m) => m.name === n)?.primitives[0];
-    const suit = find('suit')!, links = find('suit_links')!;
-    const parts: [Group, string, GLBPrimitive][] = [['body', 'suit', suit]];
-    for (const [g, n] of [['body', 'harness'], ['body', 'gear'], ['head', 'head'], ['visor', 'visor']] as [Group, string][]) { const p = find(n); if (p) parts.push([g, n, p]); }
-    this.suitCount = suit.positions.length / 3;
-    this.softCount = this.suitCount + (find('harness')?.positions.length ?? 0) / 3;
-    this.total = parts.reduce((s, [, , p]) => s + p.positions.length / 3, 0);
+  async init(eng: Engine, compiled: Promise<void>) {
+    const d = eng.device;
+    const base = { base: '/pilot/' };
+    // The first picture does not wait for the parachute, the start of a flight does.
+    this.flight = this.loadCanopy(eng, compiled).catch((e) => console.error('[parachute] could not be loaded:', e));
+    const finer: FinerSet = { order: 13.5, mip: 2 };
+    const [body, color, nra] = await Promise.all([
+      loadPacked('figure', 'pilot.bin.gz', base),
+      loadLayerArray(d, ['suit_color.avif', 'gear_color.avif'], { ...base, kind: 'detail-height', size: 4096, srgb: true, wrap: false, label: 'pilot colour', finer }),
+      loadLayerArray(d, ['suit_nra.avif', 'gear_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 4096, wrap: false, label: 'pilot normals', finer }),
+    ]);
+    this.anim = new Animator(body);
+    this.suitCount = body.cloth;
+    this.softCount = body.soft;
+    this.total = body.vertices;
+    this.ranges = body.about.ranges;
 
-    const start = new Map<string, number>();
-    const words = packVertices(parts.map(([, name, p]) => [name, p]), this.total, start);
-    const n = this.suitCount, soft = this.softCount, morph = new Uint32Array(suit.morphs.length * soft * 2), harness = find('harness');
-    suit.morphs.forEach((m, t) => {
-      const put = (q: Float32Array, at: number) => {
-        for (let i = 0; i < q.length / 3; i++) {
-          morph[(t * soft + at + i) * 2] = (snorm(q[i * 3]) | (snorm(q[i * 3 + 1]) << 16)) >>> 0;
-          morph[(t * soft + at + i) * 2 + 1] = snorm(q[i * 3 + 2]);
-        }
-      };
-      put(m.positions!, 0);
-      if (harness) put(harness.morphs[t].positions!, n);
-    });
-    const link = packLinks(links, n);
-    // Indices: level by level, body first, then head, then visor, so that neighbours can be drawn with one call.
-    const list: Uint32Array[] = [];
-    let at = 0;
-    for (const lod of [0, 1, 2])
-      for (const g of ['body', 'head', 'visor'] as Group[]) {
-        const first = at;
-        for (const [grp, name, p] of parts) {
-          if (grp !== g) continue;
-          const s = start.get(name)!, src = lod ? find(`${name}_lod${lod}`) : p;
-          if (!src) continue;
-          let idx = src.indices!.map((i) => s + i);
-          if (lod) {
-            // Coarse meshes name their vertices by number in the exporter's list (TEXCOORD_1). The full mesh knows which are its own.
-            const own = p.uv1 && new Map(Array.from({ length: p.uv1.length / 2 }, (_, i) => [p.uv1![i * 2], i]));
-            const at = (i: number) => { const v = src.uv1![i * 2]; return own ? own.get(v) ?? -1 : v; };
-            const keep: number[] = [];
-            for (let t = 0; t < src.indices!.length; t += 3) {
-              const q = [at(src.indices![t]), at(src.indices![t + 1]), at(src.indices![t + 2])];
-              if (q.every((v) => v >= 0)) keep.push(...q.map((v) => s + v));
-            }
-            idx = Uint32Array.from(keep);
-          }
-          list.push(idx);
-          at += idx.length;
-        }
-        this.ranges[g].push({ first, count: at - first });
-      }
-    const all = new Uint32Array(at);
-    let w = 0;
-    for (const x of list) { all.set(x, w); w += x.length; }
-    this.index = eng.buffer('pilot indices', all, GPUBufferUsage.INDEX);
     const st = GPUBufferUsage.STORAGE;
-    return { verts: eng.buffer('pilot vertices', words, st), morphs: eng.buffer('pilot morphs', morph, st), links: eng.buffer('pilot links', link, st) };
+    const verts = eng.buffer('pilot vertices', body.verts, st), morphs = eng.buffer('pilot morphs', body.morphs, st), links = eng.buffer('pilot links', body.links, st);
+    this.index = eng.buffer('pilot indices', body.indices, GPUBufferUsage.INDEX);
+    const pos = [0, 1].map((i) => eng.buffer(`pilot positions ${i}`, this.total * 16, st));
+    const frames = eng.buffer('pilot frames', this.total * 8, st);
+    this.params = eng.buffer('pilot params', this.p.byteLength, GPUBufferUsage.UNIFORM);
+    this.root = eng.buffer('pilot root', 160, GPUBufferUsage.UNIFORM);
+    this.bones = eng.buffer('pilot bones', this.anim.skin, st);
+    const b = (buffer: GPUBuffer) => ({ buffer });
+    for (const i of [0, 1]) {
+      this.skinBind.push(d.createBindGroup({ layout: this.layouts.skin, entries: [this.params, verts, morphs, links, this.bones, pos[i], frames].map((x, binding) => ({ binding, resource: b(x) })) }));
+      this.shadowBind.push(d.createBindGroup({ layout: this.layouts.shadow, entries: [this.root, pos[i]].map((x, binding) => ({ binding, resource: b(x) })) }));
+    }
+    this.drawBind = this.drawGroups(eng, finer, [this.root, verts, pos, frames, color, nra], (g) => { this.drawBind = g; });
+    await compiled;
+    this.ready = true;
+  }
+
+  private async loadCanopy(eng: Engine, compiled: Promise<void>) {
+    const d = eng.device;
+    const base = { base: '/pilot/', rank: 1 };
+    const finer: FinerSet = { order: 40, mip: 2 };
+    const [wing, color, nra] = await Promise.all([
+      loadPacked('figure', 'canopy.bin.gz', base),
+      loadLayerArray(d, ['canopy_color.avif'], { ...base, kind: 'detail-height', size: 2048, srgb: true, wrap: false, label: 'canopy colour', finer }),
+      loadLayerArray(d, ['canopy_nra.avif'], { ...base, kind: 'normal-rough-ao', size: 2048, wrap: false, label: 'canopy normals', finer }),
+    ]);
+    await compiled;
+    this.initCanopy(eng, wing, color, nra, finer);
+  }
+
+  /** The bind groups for both sets of positions, now and whenever finer mips may be used. */
+  private drawGroups(eng: Engine, finer: FinerSet, [root, verts, pos, frames, color, nra]: [GPUBuffer, GPUBuffer, GPUBuffer[], GPUBuffer, GPUTexture, GPUTexture], changed: (g: GPUBindGroup[]) => void) {
+    const { device } = eng;
+    const make = (mip: number) => [0, 1].map((i) => device.createBindGroup({
+      layout: this.layouts.draw,
+      entries: [
+        ...[root, verts, pos[i], pos[1 - i], frames].map((buffer) => ({ buffer })),
+        ...[color, nra].map((t) => t.createView({ dimension: '2d-array' })), finerSampler(device, mip, { maxAnisotropy: 8 }),
+      ].map((resource, binding) => ({ binding, resource })),
+    }));
+    finer.onFiner = (mip) => changed(make(mip));
+    return make(finer.mip);
+  }
+
+  private initCanopy(eng: Engine, wing: Figure, color: GPUTexture, nra: GPUTexture, finer: FinerSet) {
+    const d = eng.device, st = GPUBufferUsage.STORAGE, n = wing.vertices;
+    const canopy = new CanopyState(wing);
+    const verts = eng.buffer('canopy vertices', wing.verts, st), links = eng.buffer('canopy links', wing.links, st);
+    const shapes = eng.buffer('canopy shapes', wing.morphs, st), pos = [0, 1].map((i) => eng.buffer(`canopy positions ${i}`, n * 16, st)), frames = eng.buffer('canopy frames', n * 8, st);
+    this.canopyParams = eng.buffer('canopy params', canopy.params.byteLength, GPUBufferUsage.UNIFORM);
+    this.canopyRoot = eng.buffer('canopy root', 160, GPUBufferUsage.UNIFORM);
+    this.segments = eng.buffer('canopy lines', MAX_SEGMENTS * SEGMENT_WORDS * 4, st);
+    this.canopyIndex = eng.buffer('canopy indices', wing.indices, GPUBufferUsage.INDEX);
+    this.canopyCount = wing.indices.length;
+    const group = (l: GPUBindGroupLayout, list: (GPUBuffer | GPUTextureView)[]) => d.createBindGroup({ layout: l, entries: list.map((x, binding) => ({ binding, resource: x instanceof GPUBuffer ? { buffer: x } : x })) });
+    for (const i of [0, 1]) {
+      this.shapeBind.push(group(this.layouts.shape, [this.canopyParams, verts, shapes, links, pos[i], frames]));
+      this.canopyShadow.push(group(this.layouts.shadow, [this.canopyRoot, pos[i]]));
+    }
+    this.canopyBind = this.drawGroups(eng, finer, [this.canopyRoot, verts, pos, frames, color, nra], (g) => { this.canopyBind = g; });
+    this.lineBind = group(this.layouts.line, [this.canopyRoot, this.segments]);
+    this.canopy = canopy;
   }
 
   update(eng: Engine, f: FrameInfo) {
@@ -266,10 +239,15 @@ class Pilot implements Module {
     this.lastTime = s.time;
     const jump = step < 0 || step > s.dt + 0.25;
     if (jump) this.fresh = true;
-    this.anim.pack(this.canopy.empty, this.canopy.handleOnPack);
-    this.standing = s.phase === 'title' || s.phase === 'countdown' || (s.phase === 'landed' && s.canopy > 0);
-    if (!this.standing || jump) this.footing.reset();
-    this.anim.ground(this.standing && this.footing.age < 30 ? this.footing.height : null, s.pos[1]);
+    this.anim.pack(this.canopy?.empty ?? 0, this.canopy?.handleOnPack ?? true);
+    const stood = this.standing, atExit = s.phase === 'title' || s.phase === 'countdown';
+    this.standing = atExit || (s.phase === 'landed' && s.canopy > 0);
+    const moved = jump || !stood || v3.length(v3.sub(s.pos, this.prevPos)) > 5; // to another exit
+    if (!this.standing || moved) this.footing.reset(atExit ? s.pos : undefined);
+    // The first answer at an exit puts him on the ground at once. That is no movement and must not streak.
+    if (atExit && this.footing.height && !this.grounded) this.fresh = true;
+    this.grounded = !!this.footing.height;
+    this.anim.ground(this.footing.height, s.pos[1], moved);
     this.anim.pov = this.helmet;
     this.anim.update(s, Math.min(s.dt, 0.1), jump);
     eng.queue.writeBuffer(this.bones, 0, this.anim.skin);
@@ -290,16 +268,19 @@ class Pilot implements Module {
     r[25] = this.helmet ? 1 - hang : 0;
     r[24] = 489; // ripstop squares of 5.5 mm across the suit atlas (2.69 m)
     eng.queue.writeBuffer(this.root, 0, r);
-    r[25] = 0;
-    r[26] = this.helmet ? 0 : 1; // the parachute never covers an outside camera
-    r[24] = 1354; // and across the canopy atlas (7.45 m)
-    eng.queue.writeBuffer(this.canopyRoot, 0, r);
-    const A = this.anim, base = this.canopy.riserBase;
-    this.canopyFresh = f.cut || this.fresh || !this.canopy.visible;
-    this.canopy.update(s, sdt, { left: A.palm('L'), right: A.palm('R') }, [A.carry('spine2', base[0]), A.carry('spine2', base[1])], A.brakes, this.canopyFresh);
-    if (this.canopy.visible) {
-      eng.queue.writeBuffer(this.canopyParams, 0, this.canopy.params);
-      eng.queue.writeBuffer(this.segments, 0, this.canopy.segments, 0, Math.max(1, this.canopy.count) * SEGMENT_WORDS);
+    const { canopy } = this;
+    if (canopy) {
+      r[25] = 0;
+      r[26] = this.helmet ? 0 : 1; // the parachute never covers an outside camera
+      r[24] = 1354; // and across the canopy atlas (7.45 m)
+      eng.queue.writeBuffer(this.canopyRoot, 0, r);
+      const A = this.anim, base = canopy.riserBase;
+      this.canopyFresh = f.cut || this.fresh || !canopy.visible;
+      canopy.update(s, sdt, { left: A.palm('L'), right: A.palm('R') }, [A.carry('spine2', base[0]), A.carry('spine2', base[1])], A.brakes, this.canopyFresh);
+      if (canopy.visible) {
+        eng.queue.writeBuffer(this.canopyParams, 0, canopy.params);
+        eng.queue.writeBuffer(this.segments, 0, canopy.segments, 0, Math.max(1, canopy.count) * SEGMENT_WORDS);
+      }
     }
     this.prevPos = [...s.pos]; this.prevQuat = [...s.quat]; this.prevCam = [...cam.pos];
   }
@@ -336,14 +317,15 @@ class Pilot implements Module {
     if (f.cut || this.fresh) dispatch(this.skinBind[this.flip ^ 1]);
     dispatch(this.skinBind[this.flip]);
     this.fresh = false;
-    if (!this.canopy.visible) return;
+    if (!this.canopy?.visible) return;
+    const n = this.canopy.total;
     const shape = (bind: GPUBindGroup) => {
       const pass = f.encoder.beginComputePass({ label: 'canopy shape', timestampWrites: eng.profiler.pass('pilot skin') });
       pass.setBindGroup(0, bind);
       pass.setPipeline(this.shapePipe);
-      pass.dispatchWorkgroups(Math.ceil(this.canopy.total / 64));
+      pass.dispatchWorkgroups(Math.ceil(n / 64));
       pass.setPipeline(this.canopyFrames);
-      pass.dispatchWorkgroups(Math.ceil(this.canopy.total / 64));
+      pass.dispatchWorkgroups(Math.ceil(n / 64));
       pass.end();
     };
     if (this.canopyFresh) shape(this.shapeBind[this.flip ^ 1]);
@@ -358,7 +340,7 @@ class Pilot implements Module {
     pass.setIndexBuffer(this.index, 'uint32');
     const lod = cascade === 0 ? 0 : 1, a = this.ranges.body[lod], c = this.ranges.visor[lod];
     pass.drawIndexed(c.first + c.count - a.first, 1, a.first);
-    if (!this.canopy.visible) return;
+    if (!this.canopy?.visible) return;
     pass.setBindGroup(2, this.canopyShadow[this.flip]);
     pass.setIndexBuffer(this.canopyIndex, 'uint32');
     pass.drawIndexed(this.canopyCount);
@@ -370,14 +352,14 @@ class Pilot implements Module {
   gbuffer(eng: Engine, f: FrameInfo, pass: GPURenderPassEncoder) {
     if (!this.ready || !this.visible) return;
     const dist = v3.length(v3.sub(f.state.pos, f.view.pos));
-    const px = (1.8 / Math.max(dist, 0.1)) / (2 * Math.tan(f.view.fovY / 2)) * eng.renderSize[1];
+    const px = (1.8 / Math.max(dist, 0.1)) / (2 * Math.tan(f.view.fovY / 2)) * eng.displaySize[1] * eng.maxScale; // not of the present render scale: the change would show
     const lod = px > 260 ? 0 : px > 60 ? 1 : 2;
     pass.setPipeline(this.drawPipe);
     pass.setBindGroup(2, this.drawBind[this.flip]);
     pass.setIndexBuffer(this.index, 'uint32');
     const a = this.ranges.body[lod], c = this.ranges.visor[lod];
     pass.drawIndexed(this.helmet ? a.count : c.first + c.count - a.first, 1, a.first);
-    if (!this.canopy.visible) return;
+    if (!this.canopy?.visible) return;
     pass.setBindGroup(2, this.canopyBind[this.flip]);
     pass.setIndexBuffer(this.canopyIndex, 'uint32');
     pass.drawIndexed(this.canopyCount);
@@ -385,41 +367,6 @@ class Pilot implements Module {
     pass.setBindGroup(2, this.lineBind);
     pass.draw(6, this.canopy.count);
   }
-}
-
-/** Vertices of common.wgsl. Texture layer 0 for the suit and the canopy, 1 for everything else. */
-function packVertices(parts: [string, GLBPrimitive][], total: number, start = new Map<string, number>()): Uint8Array<ArrayBuffer> {
-  const words = new ArrayBuffer(total * VERTEX_WORDS * 4), f32 = new Float32Array(words), u32 = new Uint32Array(words);
-  let o = 0;
-  for (const [name, p] of parts) {
-    start.set(name, o);
-    const n = p.positions.length / 3, layer = name === 'suit' || name === 'canopy' ? 0 : 1, c = p.colors!, j = p.joints, w = p.weights, N = p.normals!, T = p.tangents!;
-    for (let i = 0; i < n; i++, o++) {
-      const k = o * VERTEX_WORDS, shade = Math.round(c[i * 4 + 3] * 255) & 15;
-      f32[k] = p.positions[i * 3]; f32[k + 1] = p.positions[i * 3 + 1]; f32[k + 2] = p.positions[i * 3 + 2];
-      u32[k + 3] = (un8(c[i * 4]) | (un8(c[i * 4 + 1]) << 8) | (un8(c[i * 4 + 2]) << 16) | ((shade | (T[i * 4 + 3] < 0 ? 16 : 0) | (layer << 5)) << 24)) >>> 0;
-      if (j && w) {
-        u32[k + 4] = (j[i * 4] | (j[i * 4 + 1] << 8) | (j[i * 4 + 2] << 16) | (j[i * 4 + 3] << 24)) >>> 0;
-        u32[k + 5] = (un8(w[i * 4]) | (un8(w[i * 4 + 1]) << 8) | (un8(w[i * 4 + 2]) << 16) | (un8(w[i * 4 + 3]) << 24)) >>> 0;
-      }
-      u32[k + 6] = octPack(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]);
-      u32[k + 7] = octPack(T[i * 4], T[i * 4 + 1], T[i * 4 + 2]);
-      f32[k + 8] = p.uv0![i * 2]; f32[k + 9] = p.uv0![i * 2 + 1];
-    }
-  }
-  return new Uint8Array(words);
-}
-
-/** Four neighbours, the tangent weights and the side of the fabric per vertex. */
-function packLinks(p: GLBPrimitive, n: number): Uint32Array<ArrayBuffer> {
-  const link = new Uint32Array(n * 4), j = p.joints!, a = p.positions;
-  for (let i = 0; i < n; i++) {
-    link[i * 4] = (j[i * 4] | (j[i * 4 + 1] << 16)) >>> 0;
-    link[i * 4 + 1] = (j[i * 4 + 2] | (j[i * 4 + 3] << 16)) >>> 0;
-    link[i * 4 + 2] = (snorm(a[i * 3]) | (snorm(a[i * 3 + 1]) << 16)) >>> 0;
-    link[i * 4 + 3] = a[i * 3 + 2] > 0 ? 1 : 0;
-  }
-  return link;
 }
 
 /** Rotation and translation as three rows of four. */

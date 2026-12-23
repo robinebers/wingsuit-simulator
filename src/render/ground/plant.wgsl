@@ -1,4 +1,4 @@
-// Draws the plant meshes of public/ground/plants.bin and, far away, flowers as coloured dots.
+// Draws the plant meshes of public/ground/plants.bin.gz and, far away, flowers as coloured dots.
 #include "render/ground/instance.wgsl"
 #if SHADOW
 #include "shaders/shadowpass.wgsl"

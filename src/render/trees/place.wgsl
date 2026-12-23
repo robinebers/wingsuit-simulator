@@ -14,6 +14,10 @@ struct Job { first: u32, count: u32, _a: u32, _b: u32 }
 @group(2) @binding(5) var<storage, read> feet: array<f32>;       // elevation for trees on the valley walls, NaN = on the terrain
 
 const GRID0 = vec2f(-8192.0);
+/** A group takes one cell and shares its trees out among this many invocations. */
+const LANES = 32u;
+var<workgroup> lows: array<f32, LANES>;
+var<workgroup> highs: array<f32, LANES>;
 
 fn pick(species: u32, h: f32, r: f32, dense: f32, y: f32, seed: u32) -> u32 {
   let q = hashUf(seed * 7919u + u32(h * 4.0) * 131u + 17u);
@@ -36,7 +40,7 @@ fn pick(species: u32, h: f32, r: f32, dense: f32, y: f32, seed: u32) -> u32 {
   }
 }
 
-@compute @workgroup_size(1) fn main(@builtin(workgroup_id) id: vec3u) {
+@compute @workgroup_size(LANES) fn main(@builtin(workgroup_id) id: vec3u, @builtin(local_invocation_index) lane: u32) {
   let c = job.first + id.x + id.y * 256u;
   if (c >= job.first + job.count) { return; }
   let cell = cells[c];
@@ -45,7 +49,7 @@ fn pick(species: u32, h: f32, r: f32, dense: f32, y: f32, seed: u32) -> u32 {
   let origin = GRID0 + vec2f(f32(col), f32(row)) * 64.0;
   var lo = 1e9;
   var hi = -1e9;
-  for (var k = 0u; k < cell.count; k++) {
+  for (var k = lane; k < cell.count; k += LANES) {
     let i = cell.first + k;
     let t = raw[i];
     let p = vec2f(t.x, t.z);
@@ -111,6 +115,14 @@ fn pick(species: u32, h: f32, r: f32, dense: f32, y: f32, seed: u32) -> u32 {
     trees[i] = o;
     lo = min(lo, y);
     hi = max(hi, y + h * 1.05);
+  }
+  lows[lane] = lo;
+  highs[lane] = hi;
+  workgroupBarrier();
+  if (lane > 0u) { return; }
+  for (var l = 1u; l < LANES; l++) {
+    lo = min(lo, lows[l]);
+    hi = max(hi, highs[l]);
   }
   cells[c].yMin = lo;
   cells[c].yMax = hi;

@@ -16,7 +16,7 @@ struct WaterU {
 }
 
 @group(1) @binding(0) var<uniform> water: WaterU;
-@group(1) @binding(1) var sceneDepth: texture_depth_2d;
+@group(1) @binding(1) var sceneDepth: texture_2d<f32>;
 @group(1) @binding(2) var spray3: texture_3d<f32>;
 @group(1) @binding(3) var<storage, read> points: array<vec4f>;     // stream points x 3: see hydro.ts
 @group(1) @binding(4) var<storage, read> table: array<vec4f>;      // falls, see hydro.ts
@@ -36,7 +36,7 @@ fn boxCorner(vi: u32) -> u32 { return ((0x287au >> vi) & 1u) | (((0x02afu >> vi)
 
 /** What the ground looks like through this pixel. Returns rel, w = 0 for the sky. */
 fn groundAt(px: vec2f) -> vec4f {
-  let d = textureLoad(sceneDepth, vec2i(px), 0);
+  let d = textureLoad(sceneDepth, vec2i(px), 0).x;
   if (d <= 0.0) { return vec4f(0.0); }
   return vec4f(relFromDepth(px * frame.invRenderSize, d), 1.0);
 }

@@ -1,11 +1,16 @@
 /** The world raster loaders against independent references. */
 import * as assets from '../../../src/engine/assets';
+import { classIn } from '../../../src/engine/assets/decode';
+import { loadStrips } from '../../../src/engine/assets/finer';
 import { buildPyramid } from '../../../src/sim/world';
 import { compare, psnrOf } from './measure';
 import { errors, makeDevice, readTexture, StallMeter, type TestResult, trackMemory } from './harness';
 
 type Tile = assets.TileRef & { sum?: number; wsum?: number };
 type Level = Omit<assets.HeightLevelInfo, 'tiles'> & { tiles: Tile[] };
+
+/** Is a part of this tile made from the finer level? Its checksum is about the file alone. */
+const mixed = ({ inner, tile }: Level, { tx, ty }: Tile) => !!inner && [[tx, inner.x], [ty, inner.y]].every(([t, a]) => (t + 1) * tile > a && t * tile < a + inner.size);
 
 /** Test tiles by default, `src=real` for the project's own files in public/world. */
 async function manifest(kind: 'height' | 'surf' | 'color', p: URLSearchParams): Promise<{ level: Level; base: string }> {
@@ -25,11 +30,13 @@ export const tests = {
     const device = await makeDevice();
     const { level, base } = await manifest('height', p);
     const memory = trackMemory(device);
-    if (p.has('warm')) await assets.loadHeightLevel(device, level, undefined, { base }).then((h) => { h.texture.destroy(); h.minmax.destroy(); });
+    if (p.has('warm') && !level.inner) await assets.loadHeightLevel(device, level, undefined, { base }).then((h) => { h.texture.destroy(); h.minmax.destroy(); });
     const seen: number[] = [];
     const meter = new StallMeter().start();
+    const finer = level.inner && assets.loadHeightLevel(device, (await assets.loadJSON<any>('heights.json')).levels.L0, undefined, { half: level });
+    await finer;
     const t0 = performance.now();
-    const h = await assets.loadHeightLevel(device, level, (a, b) => seen.push(a / b), { base });
+    const h = await assets.loadHeightLevel(device, level, (a, b) => seen.push(a / b), { base, finer });
     const ms = performance.now() - t0;
     await device.queue.onSubmittedWorkDone();
     const gpuDone = performance.now() - t0;
@@ -39,6 +46,7 @@ export const tests = {
 
     // 1. CPU samples against the checksums that the Python producer wrote into the manifest.
     for (const t of level.tiles) {
+      if (mixed(level, t)) continue;
       let sum = 0, wsum = 0;
       for (let y = 0, k = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * n + t.tx * T; x < T; x++, i++, k++) {
         sum = (sum + h.cpu[i]) >>> 0;
@@ -89,16 +97,17 @@ export const tests = {
     const device = await makeDevice();
     const { level, base } = await manifest('surf', p);
     const meter = new StallMeter().start(), t0 = performance.now();
-    const s = await assets.loadSurfaceLevel(device, level, undefined, { base });
+    const finer = level.inner && assets.loadSurfaceLevel(device, (await assets.loadJSON<any>('imagery.json')).levels.L0.surf, undefined, { half: true });
+    const s = await assets.loadSurfaceLevel(device, level, undefined, { base, finer });
     await device.queue.onSubmittedWorkDone();
     const ms = performance.now() - t0, stall = meter.stop();
     const got = await readTexture(device, s.texture, 1);
     let wrong = 0;
     for (let i = 0; i < got.length; i++) if (got[i] !== s.cpu[i]) wrong++;
     const T = level.tile, badSums = level.tiles.filter((t) => {
-      if (t.sum === undefined) return false;
+      if (t.sum === undefined || mixed(level, t)) return false;
       let sum = 0;
-      for (let y = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * s.size + t.tx * T; x < T; x++, i++) sum += s.cpu[i];
+      for (let y = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * s.size + t.tx * T; x < T; x++, i++) sum += classIn(s.cpu, i);
       return sum % 4294967296 !== t.sum;
     }).length;
     return { ok: !wrong && !badSums && !errors.length, errors, ms: Math.round(ms), stall, wrong, badSums };
@@ -120,8 +129,19 @@ export const tests = {
     if (!p.has('quiet')) meter.start();
     const tex = await assets.loadColorLevel(device, level, { base, onProgress: (a, b) => seen.push(a / b) });
     const ms = Math.round(performance.now() - t0), stall = meter.stop();
-    const resident = memory.live, head = { ms, stall, residentMB: Math.round(resident / 1e6), peakTemporaryMB: Math.round((memory.peak - resident) / 1e6), left: memory.left().slice(0, 4), megabytesLoaded: +(level.tiles.reduce((s, t) => s + t.bytes, 0) / 1e6).toFixed(1) };
+    const resident = memory.live, head = { ms, stall, residentMB: Math.round(resident / 1e6), peakTemporaryMB: Math.round((memory.peak - resident) / 1e6), left: memory.left().slice(0, 4), megabytesLoaded: +(level.tiles.reduce((s, t) => s + (t.small ?? t).bytes, 0) / 1e6).toFixed(1) };
     if (p.has('fast')) return { ok: !errors.length, errors, ...head };
+
+    // Tiles that began at half the resolution, completed as the game does it.
+    const later = assets.laterTiles(level, tex, base);
+    if (later.length) {
+      const encoder = await assets.GradualEncoder.create(device, later[0].options);
+      for (const t of later) {
+        const done = encoder.add(await loadStrips(t.url, t.options.size), t.texture, t.to);
+        await Promise.all([encoder.finish(), done]);
+      }
+      encoder.destroy();
+    }
 
     const n = level.size, T = level.tile;
     const ref = device.createTexture({ label: 'reference', format: 'rgba8unorm-srgb', size: [n, n], mipLevelCount: tex.mipLevelCount, usage: 0x1f & ~8 });

@@ -1,9 +1,8 @@
 /** Trees: real positions from laser data, culled and sorted into levels of detail on the GPU. See docs/assets/trees.md. */
 import { CASCADES, GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, type Engine, type FrameInfo, type Module } from '../../engine/engine';
-import { loadCliffField, standOnCliffs, TERRAIN_DRAWS_CLIFFS, type CliffField } from './cliffs';
-import { loadTrees, type TreeData } from './data';
-import { yieldToMain } from '../../engine/assets/gpu';
-import { cleanSurvey } from './survey';
+import type { Trees } from '../../engine/assets/packed/trees';
+import { loadManifest, loadTrees, type TreeData } from './data';
+import { finerSampler } from '../../engine/assets';
 
 /** Switch distances for a 25 m tree with the game's lens, metres; the last one is where trees end. */
 const LOD = [28, 66, 155, 11500];
@@ -22,21 +21,16 @@ const INSTANCE = 32;
 const OWN_SHADOW_TEXEL = 0.065;
 const SHADOW_LEVELS: [number, number][] = [[0.06, 2], [0.45, 3]];
 
-interface Prepared { survey: Uint8Array<ArrayBuffer>; feet: Float32Array<ArrayBuffer>; on: GPUTexture[] }
-
 export default function createTrees(): Module {
   let data: TreeData;
   let view: GPUBuffer, chunks: GPUBuffer, dispatch: GPUBuffer, dispatchArgs: GPUBuffer, args: GPUBuffer, instances: GPUBuffer;
   let cullGroup: GPUBindGroup, drawGroup: GPUBindGroup, empty: GPUBindGroup;
-  let place: { pipeline: GPUComputePipeline; layout: GPUBindGroupLayout };
+  let place: GPUComputePipeline;
+  let placeLayout: GPUBindGroupLayout, cullLayout: GPUBindGroupLayout, drawLayout: GPUBindGroupLayout;
   let cull: Record<'cellMain' | 'clampChunks' | 'treeMain' | 'finish', GPUComputePipeline>;
   let mesh: GPURenderPipeline[] = [];
   let impostor: GPURenderPipeline;
   let casters: GPURenderPipeline[] = [];
-  let placedOn: GPUTexture[] = [];
-  let walls: CliffField | null = null;
-  let prepared: Prepared | null = null;
-  let preparing: Promise<void> | null = null;
   /** Changed by tools/tests/trees/bench.mjs only. */
   const tune = { lod: [...LOD], thin: [...THIN], skip: [] as number[] };
   const firsts = CAPS.map((_, i) => CAPS.slice(0, i).reduce((a, b) => a + b, 0));
@@ -48,57 +42,37 @@ export default function createTrees(): Module {
   const vu = new Uint32Array(vb);
   const template = new Uint32Array(LISTS * 4);
 
-  const rasters = (eng: Engine) => [...eng.world.height, eng.world.color[0], eng.world.color[1]];
-  const same = (a: GPUTexture[], b: GPUTexture[]) => a.length === b.length && a.every((t, i) => t === b[i]);
-
-  /** CPU part of placing the trees: corrects the survey and finds ledges on the walls. In slices, so that the page stays alive. */
-  async function prepareSurvey(eng: Engine): Promise<Prepared> {
-    const on = rasters(eng);
-    const survey = data.raw.slice();
-    const feet = new Float32Array(data.count).fill(NaN);
-    const ground = (x: number, z: number) => eng.world.heightAt(x, z);
-    for (let i = 0; i < data.count; i += 60000) {
-      const n = Math.min(60000, data.count - i);
-      const part = survey.subarray(i * 12, (i + n) * 12);
-      cleanSurvey(part, n, ground);
-      if (walls) feet.set(standOnCliffs(part, n, walls, ground).feet, i);
-      await yieldToMain();
-    }
-    return { survey, feet, on };
-  }
-
-  /** GPU part, in several submits so that no single one blocks the GPU for long. */
-  function placeAll(eng: Engine, p: Prepared) {
+  /** Puts all trees on the ground, one piece after another, so that the frames in between do not wait for long. */
+  async function placeAll(eng: Engine, survey: Trees) {
     const S = GPUBufferUsage.STORAGE;
-    const raw = eng.buffer('tree survey', p.survey, S);
-    const lift = eng.buffer('tree feet on walls', p.feet, S);
-    const starts = eng.buffer('tree cell starts', data.starts, S);
-    const jobs: GPUBuffer[] = [];
-    const slice = 4096;
+    const raw = eng.buffer('tree survey', survey.records, S);
+    const lift = eng.buffer('tree feet on walls', survey.feet, S);
+    const starts = eng.buffer('tree cell starts', survey.starts, S);
+    const slice = 2048;
     for (let first = 0; first < data.cellCount; first += slice) {
       const count = Math.min(slice, data.cellCount - first);
       const job = eng.buffer('tree job', new Uint32Array([first, count, 0, 0]), GPUBufferUsage.UNIFORM);
-      jobs.push(job);
       const enc = eng.device.createCommandEncoder({ label: 'place trees' });
       const p = enc.beginComputePass({ label: 'place trees' });
-      p.setPipeline(place.pipeline);
+      p.setPipeline(place);
       p.setBindGroup(0, eng.bind.frame);
       p.setBindGroup(2, eng.device.createBindGroup({
-        layout: place.layout,
+        layout: placeLayout,
         entries: [raw, starts, data.trees, data.cells, job, lift].map((buffer, binding) => ({ binding, resource: { buffer } })),
       }));
       p.dispatchWorkgroups(256, Math.ceil(count / 256));
       p.end();
       eng.queue.submit([enc.finish()]);
+      await eng.queue.onSubmittedWorkDone();
+      job.destroy();
     }
-    void eng.queue.onSubmittedWorkDone().then(() => [raw, lift, starts, ...jobs].forEach((b) => b.destroy()));
-    placedOn = p.on;
+    [raw, lift, starts].forEach((b) => b.destroy());
   }
 
   return {
     name: 'trees',
 
-    async init(eng) {
+    async pipelines(eng) {
       const { device } = eng;
       const C = GPUShaderStage.COMPUTE, V = GPUShaderStage.VERTEX, F = GPUShaderStage.FRAGMENT;
       const ro = (binding: number, visibility: number) => ({ binding, visibility, buffer: { type: 'read-only-storage' as const } });
@@ -107,21 +81,17 @@ export default function createTrees(): Module {
       const none = device.createBindGroupLayout({ label: 'empty', entries: [] });
       empty = device.createBindGroup({ layout: none, entries: [] });
 
-      const placeLayout = device.createBindGroupLayout({ label: 'place trees', entries: [ro(0, C), ro(1, C), rw(2), rw(3), uni(4, C), ro(5, C)] });
-      const cullLayout = device.createBindGroupLayout({ label: 'cull trees', entries: [uni(0, C), ro(1, C), ro(2, C), ro(3, C), rw(4), rw(5), rw(6), rw(7)] });
+      placeLayout = device.createBindGroupLayout({ label: 'place trees', entries: [ro(0, C), ro(1, C), rw(2), rw(3), uni(4, C), ro(5, C)] });
+      cullLayout = device.createBindGroupLayout({ label: 'cull trees', entries: [uni(0, C), ro(1, C), ro(2, C), ro(3, C), rw(4), rw(5), rw(6), rw(7)] });
       const tex = (binding: number) => ({ binding, visibility: F, texture: { viewDimension: '2d-array' as const } });
-      const drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6)] });
+      drawLayout = device.createBindGroupLayout({ label: 'draw trees', entries: [uni(0, V | F), ro(1, V | F), ro(2, V), ro(3, V), tex(4), tex(5), tex(6), ...[7, 8].map((binding) => ({ binding, visibility: F, sampler: {} }))] });
 
-      const cliffs = new URLSearchParams(location.search).get('treecliffs');   // 1 or 0 overrides, for tests
-      const loading = Promise.all([loadTrees(eng), (cliffs ? cliffs === '1' : TERRAIN_DRAWS_CLIFFS) ? loadCliffField() : null]);
       const compute = (path: string, entryPoint: string, layout: GPUBindGroupLayout) =>
         device.createComputePipelineAsync({ label: `${path} ${entryPoint}`, layout: eng.pipelineLayout(eng.layouts.frame, none, layout), compute: { module: eng.shader(`render/trees/${path}`), entryPoint } });
       const targets = GBUFFER_FORMATS.map((format) => ({ format }));
       const camera = eng.pipelineLayout(eng.layouts.frame, none, drawLayout);
       const sun = eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, drawLayout);
-      [data, walls] = await loading;
-      const surveying = prepareSurvey(eng);
-      const { trianglesPerLevel: tris, firstVertex } = data.manifest.vertex;
+      const { trianglesPerLevel: tris, firstVertex } = (await loadManifest()).vertex;
       const defines = (level: number) => ({
         LEVEL: level, FIRST: firstVertex[level], COUNT: tris[level] * 3, NEAR: level === 4,
         CARD: level === 4 ? 'shape.fine.x' : 'shape.sprig.x', COVER: level === 4 ? 'shape.fine.y' : 'shape.sprig.y',
@@ -149,13 +119,17 @@ export default function createTrees(): Module {
         })),
         device.createRenderPipelineAsync({ label: 'tree shadow outlines', layout: sun, vertex: { module: eng.shader('render/trees/board.wgsl') }, primitive: { topology: 'triangle-list' }, depthStencil: shadowDepth }),
       ]);
-      place = { pipeline: placePipe, layout: placeLayout };
+      place = placePipe;
       cull = { cellMain: cells, clampChunks: clamp, treeMain: trees, finish };
       mesh = meshes;
       impostor = imp;
       casters = [...shadows, board];
+    },
 
-      prepared = await surveying;
+    async init(eng, compiled) {
+      const { device } = eng;
+      data = await loadTrees(eng);
+      const { trianglesPerLevel: tris } = data.manifest.vertex;
       const S = GPUBufferUsage.STORAGE;
       view = eng.buffer('trees view', 768, GPUBufferUsage.UNIFORM);
       chunks = eng.buffer('tree chunks', CHUNKS * 8, S);
@@ -166,26 +140,25 @@ export default function createTrees(): Module {
       const buf = (binding: number, buffer: GPUBuffer) => ({ binding, resource: { buffer } });
       cullGroup = device.createBindGroup({ label: 'cull trees', layout: cullLayout, entries: [buf(0, view), buf(1, data.variants), buf(2, data.cells), buf(3, data.trees), buf(4, chunks), buf(5, dispatch), buf(6, args), buf(7, instances)] });
       const all = (t: GPUTexture) => t.createView({ dimension: '2d-array' });
-      drawGroup = device.createBindGroup({
+      const draw = (mip: number) => device.createBindGroup({
         label: 'draw trees', layout: drawLayout,
-        entries: [buf(0, view), buf(1, data.variants), buf(2, data.verts), buf(3, instances), { binding: 4, resource: all(data.detail) }, { binding: 5, resource: all(data.color) }, { binding: 6, resource: all(data.light) }],
+        entries: [buf(0, view), buf(1, data.variants), buf(2, data.verts), buf(3, instances), { binding: 4, resource: all(data.detail) }, { binding: 5, resource: all(data.color) }, { binding: 6, resource: all(data.light) },
+          { binding: 7, resource: finerSampler(device, mip, { addressModeU: 'repeat', addressModeV: 'repeat', maxAnisotropy: 8 }) }, { binding: 8, resource: finerSampler(device, mip) }],
       });
+      drawGroup = draw(data.finer.mip);
+      data.finer.onFiner = (mip) => { drawGroup = draw(mip); };
       for (let l = 0; l < LISTS; l++) template.set([4, 0, 0, firsts[l]], l * 4);
       for (let l = 0; l < 6; l++) template[l * 4] = tris[l % 3] * 3;
       template[NEAR_LIST * 4] = tris[4] * 3;
       vu.set(CAPS, 608 / 4);
       vu.set(firsts, 688 / 4);
       (globalThis as { __trees?: unknown }).__trees = { args, data, eng, caps: CAPS, tune };
+      await Promise.all([compiled, eng.loaded]);
+      await placeAll(eng, data.survey!);
+      data.survey = null;
     },
 
     prepare(eng, f: FrameInfo) {
-      if (prepared) {
-        placeAll(eng, prepared);
-        prepared = null;
-      } else if (!preparing && !same(rasters(eng), placedOn)) {
-        // Finer heights have arrived. The trees stay where they are until the new positions are ready.
-        preparing = prepareSurvey(eng).then((p) => { prepared = p; }, (e) => console.error('[trees] placing failed:', e)).finally(() => { preparing = null; });
-      }
       const { view: cam } = f;
       const cx = Math.floor(cam.pos[0] / 64);
       const cz = Math.floor(cam.pos[2] / 64);
@@ -193,8 +166,10 @@ export default function createTrees(): Module {
       vi.set([cx, cz], 464 / 4);
       vu.set([data.cellCount, CHUNKS], 472 / 4);
       vf.set([cam.pos[0] - cx * 64, cam.pos[1], cam.pos[2] - cz * 64, (2 * Math.tan(cam.fovY / 2)) / eng.renderSize[1] / 0.0011], 480 / 4);
-      vf.set(tune.lod, 496 / 4);
+      // A level that is still on its way is left out: the next coarser one is drawn up to the camera.
+      tune.lod.forEach((d, i) => { vf[496 / 4 + i] = data.levels[i] || i > 2 ? d : 1e-3; });
       vf.set(tune.thin, 512 / 4);
+      if (!data.levels[4]) vf[512 / 4 + 3] = -1e6;
       const tris = data.manifest.vertex.trianglesPerLevel;
       eng.cascades.forEach((c, i) => {
         vf.set(c.planes, (80 + i * 96) / 4);

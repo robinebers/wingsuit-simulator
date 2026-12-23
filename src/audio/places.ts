@@ -5,7 +5,7 @@ import type { Vec3 } from '../game/state';
  * Rivers, bell towers and cableways come from OpenStreetMap (ODbL), heights and open meadows from swisstopo data.
  */
 
-/** The parts of public/world/hydro.json that matter for sound. */
+/** A waterfall as in public/world/falls.json. */
 export interface Fall {
   name?: string | null;
   lip: number[];
@@ -18,7 +18,7 @@ export interface Fall {
 
 /** Everything the game can tell the sound about the world. All optional, the built-in places fill the gaps. */
 export interface ListenerWorld {
-  /** `falls` of public/world/hydro.json. The whole parsed file can be passed as it is. */
+  /** `falls` of public/world/falls.json. The whole parsed file can be passed as it is. */
   falls?: Fall[];
   /** Polylines along flowing rivers. */
   rivers?: Vec3[][];
@@ -32,7 +32,7 @@ export interface ListenerWorld {
   groundAt?(x: number, z: number): number;
 }
 
-/** The great falls of the valley, used until hydro.json arrives. */
+/** The great falls of the valley, used until falls.json arrives. */
 export const FALLS: Fall[] = [
   { name: 'Staubbachfall', lip: [-2290, 1105, -2905], foot: [-2215, 830, -2944], flow: 0.3, drop: 275 },
   { name: 'Spissbachfall', lip: [-2364, 1229, -2189], foot: [-2307, 1016, -2227], flow: 0.12, drop: 213 },

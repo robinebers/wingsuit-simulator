@@ -26,44 +26,61 @@ fn layersAt(p: vec3f, ny: f32) -> Layers {
   // Class rasters have 1 m (level 0) and 2 m (level 1) cells. Noise breaks their borders up, roads and houses stay straight.
   let n = noiseAt(p, 1.9);
   let l = select(1u, 0u, insideClassLevel0(p.xz));
-  let dim = vec2f(select(textureDimensions(surfL1), textureDimensions(surfL0), l == 0u));
+  let dim = f32(classSamples(l));
   let st = levelUvOf(l, p.xz) * dim + (n.xy - 0.5) * 1.1 - 0.5;
   let base = vec2i(floor(st));
   let f = fract(st);
-  var share: array<f32, 12>;
+  var share: Shares;
   var water = 0.0;
   let alpine = smoothstep(2350.0, 2900.0, p.y + (n.z - 0.5) * 500.0);
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);
     let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-    let q = clamp(base + o, vec2i(0), vec2i(dim) - 1);
-    var c = 0u;
-    if (l == 0u) { c = textureLoad(surfL0, q, 0).r; } else { c = textureLoad(surfL1, q, 0).r; }
+    let q = clamp(base + o, vec2i(0), vec2i(i32(dim) - 1));
+    let c = classTexel(l, vec2u(q));
+    var layer = GRAVEL;
+    var other = GRAVEL;   // takes `part` of it
+    var part = 0.0;
     switch (c) {
-      case 0u: { share[GNEISS] += w * alpine; share[SCREE] += w * (1.0 - alpine); }
-      case 1u: { share[SCREE] += w; }
-      case 2u: { share[SNOW] += w; }
-      case 3u: { share[ICE] += w; }
-      case 4u: { let steep = smoothstep(0.76, 0.62, ny); share[MEADOW] += w * (1.0 - steep); share[LEDGES] += w * steep; }
-      case 5u: { let steep = smoothstep(0.71, 0.53, ny); share[FOREST] += w * (1.0 - steep); share[LEDGES] += w * steep; }
-      case 7u: { share[ASPHALT] += w; }
-      case 8u: { water += w; share[RIVERBED] += w; }
-      case 10u: { share[RIVERBED] += w; }
-      default: { share[GRAVEL] += w; }
+      case 0u: { layer = SCREE; other = GNEISS; part = alpine; }
+      case 1u: { layer = SCREE; }
+      case 2u: { layer = SNOW; }
+      case 3u: { layer = ICE; }
+      case 4u: { layer = MEADOW; other = LEDGES; part = smoothstep(0.76, 0.62, ny); }
+      case 5u: { layer = FOREST; other = LEDGES; part = smoothstep(0.71, 0.53, ny); }
+      case 7u: { layer = ASPHALT; }
+      case 8u: { water += w; layer = RIVERBED; }
+      case 10u: { layer = RIVERBED; }
+      default: {}
     }
+    addShare(&share, layer, w * (1.0 - part));
+    addShare(&share, other, w * part);
   }
-  var out = Layers(MEADOW, MEADOW, 0.0, water);
-  var best = -1.0; var second = -1.0;
-  for (var k = 0u; k < 12u; k++) {
-    if (share[k] > best) { out.b = out.a; second = best; out.a = k; best = share[k]; }
-    else if (share[k] > second) { out.b = k; second = share[k]; }
-  }
-  out.t = max(second, 0.0) / max(best + max(second, 0.0), 1e-3);
-  return out;
+  let first = largest(share);
+  addShare(&share, first.layer, -9.0);
+  let second = largest(share);
+  return Layers(first.layer, second.layer, second.share / max(first.share + second.share, 1e-3), water);
+}
+
+/** A share for each of the 12 layers. An array with a computed index would live in slow memory. */
+struct Shares { a: vec4f, b: vec4f, c: vec4f }
+fn addShare(s: ptr<function, Shares>, layer: u32, w: f32) {
+  let at = vec4u(0u, 1u, 2u, 3u);
+  (*s).a += select(vec4f(0.0), vec4f(w), at == vec4u(layer));
+  (*s).b += select(vec4f(0.0), vec4f(w), at + 4u == vec4u(layer));
+  (*s).c += select(vec4f(0.0), vec4f(w), at + 8u == vec4u(layer));
+}
+struct Share { layer: u32, share: f32 }
+fn largest(s: Shares) -> Share {
+  let m = max(max(s.a, s.b), s.c);
+  let most = max(max(m.x, m.y), max(m.z, m.w));
+  let four = select(select(s.c, s.b, any(s.b == vec4f(most))), s.a, any(s.a == vec4f(most))) == vec4f(most);
+  let start = select(select(8u, 4u, any(s.b == vec4f(most))), 0u, any(s.a == vec4f(most)));
+  return Share(start + select(select(select(3u, 2u, four.z), 1u, four.y), 0u, four.x), most);
 }
 fn insideClassLevel0(p: vec2f) -> bool {
   let q = p - frame.levels[0].origin;
-  return textureDimensions(surfL0).x > 1u && all(q > vec2f(2.0)) && all(q < vec2f(frame.levels[0].size - 2.0));
+  return classSamples(0u) > 1u && all(q > vec2f(2.0)) && all(q < vec2f(frame.levels[0].size - 2.0));
 }
 
 struct Ground {
@@ -85,8 +102,9 @@ fn groundTexel(p: vec2f, dx: vec2f, dy: vec2f, layer: u32, index: f32, angle: f3
   // East and south to right and down in the image.
   let m = mat2x2f(c, -s, s, c);
   let st = m * p / size + r.wx * 7.0;
-  let d = textureSampleGrad(detailTex, sLinearRepeat, st, layer, m * dx / size, m * dy / size);
-  let q = textureSampleGrad(surfaceTex, sLinearRepeat, st, layer, m * dx / size, m * dy / size);
+  let k = finest(layer, m * dx / size, m * dy / size);
+  let d = textureSampleGrad(detailTex, sLinearRepeat, st, layer, k[0], k[1]);
+  let q = textureSampleGrad(surfaceTex, sLinearRepeat, st, layer, k[0], k[1]);
   let g = slopeOf(q.rg, 1.0) * vec2f(1.0, -1.0);   // along image right and down
   let w = g * m;                                   // back to east and south
   return Ground((d.a - materials.shape[layer].z) * materials.shape[layer].y, vec3f(w.x, 0.0, w.y), d.rgb * 2.0, q.b, q.a);
@@ -107,11 +125,13 @@ fn groundLayer(p: vec3f, dx: vec3f, dy: vec3f, layer: u32, facing: vec2f) -> Gro
     turn = vec2f(hash21(floor(k), 3.0).x, hash21(floor(k) + 1.0, 3.0).x) * 6.2831853;
   }
   let t = smoothstep(0.35, 0.65, fract(k));
-  if (t <= 0.0) { return groundTexel(p.xz, dx.xz, dy.xz, layer, floor(k), turn.x); }
-  if (t >= 1.0) { return groundTexel(p.xz, dx.xz, dy.xz, layer, floor(k) + 1.0, turn.y); }
-  let a = groundTexel(p.xz, dx.xz, dy.xz, layer, floor(k), turn.x);
-  let b = groundTexel(p.xz, dx.xz, dy.xz, layer, floor(k) + 1.0, turn.y);
-  return mixGround(a, b, meet(t, a.height, b.height, materials.shape[layer].y));
+  var g: Ground;
+  for (var i = 0; i < 2; i++) {
+    if (unused(i, t)) { continue; }
+    let next = groundTexel(p.xz, dx.xz, dy.xz, layer, floor(k) + f32(i), turn[i]);
+    if (i == 0 || t >= 1.0) { g = next; } else { g = mixGround(g, next, meet(t, g.height, next.height, materials.shape[layer].y)); }
+  }
+  return g;
 }
 
 /** The same layer on a steep face, seen horizontally. */
@@ -122,10 +142,23 @@ fn groundWall(p: vec3f, dx: vec3f, dy: vec3f, layer: u32, facing: vec2f, metres:
   return Ground(w.height, select(vec3f(w.slope, 0.0), vec3f(0.0, w.slope.yx), x), w.detail, w.rough, w.occlusion);
 }
 
-fn groundMaterial(p: vec3f, dx: vec3f, dy: vec3f, layer: u32, ny: f32, facing: vec2f, metres: f32) -> Ground {
+/** The ground material at p and the share of the second layer in it. */
+struct Material { ground: Ground, t: f32 }
+fn groundMaterial(p: vec3f, dx: vec3f, dy: vec3f, l: Layers, ny: f32, facing: vec2f, metres: f32) -> Material {
   let side = smoothstep(0.66, 0.52, ny);
-  if (side <= 0.0) { return groundLayer(p, dx, dy, layer, facing); }
-  let w = groundWall(p, dx, dy, layer, facing, metres);
-  if (side >= 1.0) { return w; }
-  return mixGround(groundLayer(p, dx, dy, layer, facing), w, side);
+  var m: Material;
+  for (var k = 0; k < 2; k++) {
+    if (k == 1 && l.t <= 0.04) { break; }
+    let layer = select(l.a, l.b, k == 1);
+    var g: Ground;
+    if (side < 1.0) { g = groundLayer(p, dx, dy, layer, facing); }
+    if (side > 0.0) {
+      let w = groundWall(p, dx, dy, layer, facing, metres);
+      if (side >= 1.0) { g = w; } else { g = mixGround(g, w, side); }
+    }
+    if (k == 0) { m.ground = g; continue; }
+    m.t = smoothstep(0.32, 0.68, l.t + (g.height - m.ground.height) * 1.6);
+    m.ground = mixGround(m.ground, g, m.t);
+  }
+  return m;
 }

@@ -17,8 +17,10 @@ export type ProgressFn = (loaded: number, total: number) => void;
 
 export interface FetchOptions {
   signal?: AbortSignal;
-  /** Further attempts after a failed one. Default 3. */
+  /** Further attempts after a failed one. The default of 3 takes three seconds, 9 half a minute, 60 five minutes. */
   retries?: number;
+  /** Downloads that others may overtake. */
+  low?: boolean;
   /** Called with the bytes received so far. Can go back to 0 when an attempt is repeated. */
   onBytes?: (received: number, total: number) => void;
 }
@@ -44,13 +46,13 @@ export async function fetchBytes(url: string, o: FetchOptions = {}): Promise<Arr
         throw new AssetError(url, `${why}, gave up after ${n} attempt${n > 1 ? 's' : ''}`, (e as AssetError).status, e);
       }
       o.onBytes?.(0, 0);
-      await wait(200 * 2 ** (n - 1) * (0.75 + Math.random() / 2), o.signal);
+      await wait(Math.min(5000, 200 * 3 ** (n - 1)) * (0.75 + Math.random() / 2), o.signal);
     }
   }
 }
 
 async function attempt(url: string, o: FetchOptions): Promise<ArrayBuffer> {
-  const res = await fetch(url, { signal: o.signal });
+  const res = await fetch(url, { signal: o.signal, priority: o.low ? 'low' : 'auto' });
   if (!res.ok) throw new AssetError(url, `HTTP ${res.status} ${res.statusText}`.trim(), res.status);
   // Dev servers and many hosts answer a missing file with their start page and status 200.
   if (res.headers.get('content-type')?.includes('text/html') && !/\.html?$/i.test(new URL(url, 'http://x').pathname)) {
@@ -63,18 +65,28 @@ async function attempt(url: string, o: FetchOptions): Promise<ArrayBuffer> {
     return data;
   }
   // Reads straight into the final buffer. Collecting chunks would leave twice the file as garbage in every worker.
-  const reader = res.body.getReader({ mode: 'byob' });
+  const reader = bytesReader(res.body);
   let buffer = new ArrayBuffer(total);
   let size = 0;
   while (size < total) {
-    const { done, value } = await reader.read(new Uint8Array(buffer, size, total - size));
-    if (value) buffer = value.buffer;
-    if (done) throw new Error(`body ended after ${size} of ${total} bytes`);
+    const { done, value } = reader ? await reader.read(new Uint8Array(buffer, size, total - size)) : await chunk(res.body);
+    if (done || !value) throw new Error(`body ended after ${size} of ${total} bytes`);
+    if (reader) buffer = value.buffer as ArrayBuffer;
+    else new Uint8Array(buffer).set(value, size);
     size += value.length;
     o.onBytes?.(size, total);
   }
-  await reader.cancel();
+  await reader?.cancel();
   return buffer;
+}
+
+/** Undefined in Safari before 26.4, which hands out chunks of its own. */
+function bytesReader(body: ReadableStream<Uint8Array>) {
+  try { return body.getReader({ mode: 'byob' }); } catch { return undefined; }
+}
+async function chunk(body: ReadableStream<Uint8Array>) {
+  const reader = body.getReader();
+  try { return await reader.read(); } finally { reader.releaseLock(); }
 }
 
 /** Gives the memory of a buffer back now instead of at some later garbage collection. */

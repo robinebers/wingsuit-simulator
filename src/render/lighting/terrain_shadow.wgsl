@@ -8,6 +8,7 @@
 // tile that leaves out every ridge nearer than `skip` rows: near the camera those are in the shadow cascades, as real
 // geometry instead of a raster.
 #include "shaders/world.wgsl"
+#include "render/lighting/shadow_edges.wgsl"
 
 struct Sweep {
   toSun: vec2f,      // horizontal unit vector towards the sun
@@ -31,7 +32,7 @@ struct Lines { a: vec4f, b: vec4f, c: vec4f, d: vec4f }
 
 @group(1) @binding(0) var<uniform> sw: Sweep;
 @group(1) @binding(1) var<storage, read_write> carry: array<Lines>;
-@group(1) @binding(2) var outTex: texture_storage_2d<rg32float, write>;
+@group(1) @binding(2) var outTex: texture_storage_2d<rg16unorm, write>;
 #if FROM_L2
 @group(1) @binding(3) var parentTex: texture_2d<f32>;
 @group(1) @binding(4) var cliffTex: texture_2d<f32>;
@@ -58,7 +59,7 @@ fn seed(minor: f32, major: f32) -> vec4f {
   var s = vec4f(-1e4, 0.0, -1e4, 0.0);
 #if FROM_L2
   if (frame.levels[2].valid > 0.5) {
-    let e = textureSampleLevel(parentTex, sLinearClamp, levelUv(2u, p), 0.0).rg;
+    let e = shadowEdges(parentTex, levelUv(2u, p));
     s = vec4f(e.x, 0.0, e.y, 0.0);
   }
 #else
@@ -103,7 +104,7 @@ fn emit(a: vec4f, b: vec4f, x: f32, k: i32, major: i32, ratio: i32, size: i32, o
   if (centre >= at + 1.0 || i < 0.0 || i >= f32(size)) { return; }
   let e = mix(a, b, centre - at);
   let up = back * sw.stepLen;
-  textureStore(outTex, origin + coord(i32(i), major / ratio), vec4f(e.x + up * sw.tanUpper, e.z + up * sw.tanLower, 0.0, 0.0));
+  textureStore(outTex, origin + coord(i32(i), major / ratio), vec4f((e.xz + up * vec2f(sw.tanUpper, sw.tanLower)) / SHADOW_EDGE_TOP, 0.0, 0.0));
 }
 
 @compute @workgroup_size(64) fn sweep(@builtin(global_invocation_id) id: vec3u) {

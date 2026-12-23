@@ -38,6 +38,8 @@ export default function createLighting(): Module {
   let gtaoBind: GPUBindGroup[];
   let resolveBind: GPUBindGroup[];
   let half: [number, number] = [1, 1];
+  /** Size of the last frame's ambient occlusion: the render scale may change at any time. */
+  let before: GPUBuffer;
 
   /** Height rasters the maps were built from. */
   let seen: GPUTexture[] = [];
@@ -59,49 +61,63 @@ export default function createLighting(): Module {
 
   return {
     name: 'lighting',
-    async init(eng) {
+    get pending() {
+      return shadows.pending + ground.pending;
+    },
+    async pipelines(eng) {
       const d = eng.device;
       const { frame, light } = eng.layouts;
       const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
-      prepLayout = L(tex(0, 'depth'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'r32float'), store(4, 'rgba16float'));
-      gtaoLayout = L(tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'rgba16float'));
+      prepLayout = L(tex(0, 'depth'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'r32float'), store(4, 'rgba16float'), store(5, 'r32float'));
+      gtaoLayout = L(tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'rgba16float'), { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: {} });
+      before = eng.buffer('ao size before', 16, GPUBufferUsage.UNIFORM);
       resolveLayout = L(tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3, 'depth'), tex(4, 'unfilterable-float'), store(5, 'rgba16float'));
       const pipe = (label: string, file: string, defines: Record<string, string | number | boolean>, ...groups: GPUBindGroupLayout[]) =>
         d.createComputePipelineAsync({ label, layout: eng.pipelineLayout(...groups), compute: { module: eng.shader(`render/lighting/${file}.wgsl`, defines) } });
 
       shadows = new TerrainShadows(eng);
       ground = new GroundLight(eng);
-      fit = new CascadeFit(eng, tune);
-      const floor = (fit.floor = await CliffFloor.load(eng));
-      tune.debug = params.get('debug') ?? '';
       [prep, gtao, resolve] = await Promise.all([
         pipe('ao prep', 'ao', { PREP: true }, frame, prepLayout),
         pipe('gtao', 'ao', { GTAO: true }, frame, gtaoLayout),
         pipe('resolve', 'resolve', { DEBUG: params.has('debug') }, frame, light, resolveLayout),
-        shadows.init(floor),
-        ground.init(floor),
+        shadows.pipelines(),
+        ground.pipelines(),
       ]);
+    },
+
+    async init(eng, compiled) {
+      fit = new CascadeFit(eng, tune);
+      const floor = (fit.floor = await CliffFloor.load(eng));
+      tune.debug = params.get('debug') ?? '';
+      shadows.init(floor);
+      ground.init(floor);
+      // The horizon map takes half a second on an M1: start before the first frame.
+      void Promise.all([eng.loaded, compiled]).then(() => follow(eng), () => {});
       if (params.has('lighttest')) {
         testObjects = (await import('./testObjects')).default();
-        await testObjects.init?.(eng);
+        await testObjects.init?.(eng, compiled);
       }
     },
 
     resize(eng) {
       const d = eng.device;
-      const [w, h] = eng.renderSize;
-      half = [Math.ceil(w / 2), Math.ceil(h / 2)];
+      // Room for the largest render scale, whatever the present one is.
+      const { width: w, height: h } = eng.targets.hdr;
       own.forEach((t) => t.destroy());
-      const mk = (label: string, format: GPUTextureFormat) => eng.texture(label, half, format);
+      const mk = (label: string, format: GPUTextureFormat) => eng.texture(label, [Math.ceil(w / 2), Math.ceil(h / 2)], format);
       const [z, nv, a, b] = (own = [mk('ao depth', 'r32float'), mk('ao normal', 'rgba16float'), mk('ao 0', 'rgba16float'), mk('ao 1', 'rgba16float')]);
-      const group = (layout: GPUBindGroupLayout, ...list: GPUTexture[]) => d.createBindGroup({ layout, entries: list.map((t, binding) => ({ binding, resource: t.createView() })) });
+      const group = (layout: GPUBindGroupLayout, ...list: (GPUTexture | GPUBuffer)[]) =>
+        d.createBindGroup({ layout, entries: list.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t.createView() })) });
       const t = eng.targets;
-      prepBind = group(prepLayout, t.depth, t.normal, t.velocity, z, nv);
-      gtaoBind = [group(gtaoLayout, z, nv, b, a), group(gtaoLayout, z, nv, a, b)];
+      prepBind = group(prepLayout, t.depth, t.normal, t.velocity, z, nv, t.farthest);
+      gtaoBind = [group(gtaoLayout, z, nv, b, a, before), group(gtaoLayout, z, nv, a, b, before)];
       resolveBind = [a, b].map((ao) => group(resolveLayout, t.albedo, t.normal, t.material, t.depth, ao, t.hdr));
     },
 
     update(eng, f) {
+      eng.queue.writeBuffer(before, 0, new Float32Array(half));
+      half = [Math.ceil(eng.renderSize[0] / 2), Math.ceil(eng.renderSize[1] / 2)];
       fit.update(f, sunDirection(f.state.sunAzimuth, Math.max(f.state.sunElevation, 0.004)));
       eng.shadowParams[2] = Math.max(0, DEBUG_VIEWS.indexOf(tune.debug ?? ''));
       testObjects?.update?.(eng, f);
@@ -112,7 +128,7 @@ export default function createLighting(): Module {
       const before = shadows.sun;
       shadows.encode(f, sunDirection(f.state.sunAzimuth, f.state.sunElevation));
       if (before !== shadows.sun && (!before || Math.hypot(...before.map((v, i) => v - shadows.sun![i])) > 0.02)) ground.refresh();
-      ground.encode(f, tune.bounce);
+      ground.encode(f, tune.bounce, f.warm);
     },
 
     shadow: (eng, f, pass, cascade) => testObjects?.shadow?.(eng, f, pass, cascade),

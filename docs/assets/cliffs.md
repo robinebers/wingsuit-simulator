@@ -11,6 +11,8 @@ built from the laser points of swissSURFACE3D. Frame and L0 grid are those of `d
 | `public/world/cliffmask_L0_<tx>_<ty>.gz` | where the field replaces the height raster |
 | `public/world/cliffs_sdf.bin.gz` | coarse field, 2 m lattice, reaches 12 m, for physics |
 
+The two `.bin.gz` are shipped packed (`assets.md`, `node tools/pack/pack.mjs <plain> cliffs`) and become exactly what is described here again.
+
 **Sign everywhere: negative inside the rock, positive in the air.** Distances are metres.
 
 ## Fine field

@@ -2,7 +2,7 @@ import type { Engine, FrameInfo } from '../../engine/engine';
 import { LEVELS } from '../../engine/world';
 import type { Vec3 } from '../../game/state';
 import { REACH } from './cascades';
-import type { CliffFloor } from './cliffFloor';
+import { cliffDefines, type CliffFloor } from './cliffFloor';
 import { Slots, store, tex } from './slots';
 
 const SUN_RADIUS = 0.00465;
@@ -16,7 +16,6 @@ interface Map {
   level: 1 | 2;
   texture: GPUTexture;
   carry: GPUBuffer;
-  pipeline: GPUComputePipeline;
   bind: GPUBindGroup;
 }
 
@@ -28,34 +27,45 @@ export class TerrainShadows {
   version = 0;
   private maps!: Map[];
   private slots: Slots;
+  private layouts = {} as Record<1 | 2, GPUBindGroupLayout>;
+  private pipes = {} as Record<1 | 2, GPUComputePipeline>;
   private job: { sun: Vec3; map: number; row: number } | null = null;
 
   constructor(private eng: Engine) {
     this.slots = new Slots(eng, 'terrain shadow jobs', 64);
   }
 
-  async init(floor: CliffFloor) {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    const make = async (level: 1 | 2, parent?: GPUTexture): Promise<Map> => {
-      const texture = eng.texture(`terrain shadow L${level}`, [SIZE, level === 1 ? SIZE * 1.5 : SIZE], 'rg32float');
-      // Two lines per invocation, and up to twice as many lines as texels when the sun shines along the diagonal.
-      const carry = eng.buffer(`terrain shadow carry L${level}`, (LEVELS[level].samples * 2 + 64) * 64, GPUBufferUsage.STORAGE);
-      const layout = d.createBindGroupLayout({
+    const make = async (level: 1 | 2) => {
+      const layout = this.layouts[level] = d.createBindGroupLayout({
         entries: [
           Slots.layout,
           { binding: 1, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } },
-          store(2, 'rg32float'),
-          ...(parent ? [tex(3), tex(4, 'unfilterable-float')] : []),
+          store(2, 'rg16unorm'),
+          ...(level === 1 ? [tex(3, 'unfilterable-float'), tex(4, 'unfilterable-float')] : []),
         ],
       });
-      const pipeline = await d.createComputePipelineAsync({
+      const defines = await cliffDefines();
+      this.pipes[level] = await d.createComputePipelineAsync({
         label: `terrain shadow L${level}`,
         layout: eng.pipelineLayout(eng.layouts.frame, layout),
-        compute: { module: eng.shader('render/lighting/terrain_shadow.wgsl', { LEVEL: level, FROM_L2: level === 1, CLIFF_X: floor.x, CLIFF_Y: floor.y }) },
+        compute: { module: eng.shader('render/lighting/terrain_shadow.wgsl', { LEVEL: level, FROM_L2: level === 1, ...defines }) },
       });
+    };
+    await Promise.all([make(2), make(1)]);
+  }
+
+  init(floor: CliffFloor) {
+    const { eng } = this;
+    const d = eng.device;
+    const make = (level: 1 | 2, parent?: GPUTexture): Map => {
+      const texture = eng.texture(`terrain shadow L${level}`, [SIZE, level === 1 ? SIZE * 1.5 : SIZE], 'rg16unorm');
+      // Two lines per invocation, and up to twice as many lines as texels when the sun shines along the diagonal.
+      const carry = eng.buffer(`terrain shadow carry L${level}`, (LEVELS[level].samples * 2 + 64) * 64, GPUBufferUsage.STORAGE);
       const bind = d.createBindGroup({
-        layout,
+        layout: this.layouts[level],
         entries: [
           { binding: 0, resource: this.slots.resource },
           { binding: 1, resource: { buffer: carry } },
@@ -63,12 +73,16 @@ export class TerrainShadows {
           ...(parent ? [{ binding: 3, resource: parent.createView() }, { binding: 4, resource: floor.texture.createView() }] : []),
         ],
       });
-      return { level, texture, carry, pipeline, bind };
+      return { level, texture, carry, bind };
     };
-    const far = await make(2);
-    this.maps = [far, await make(1, far.texture)];
+    const far = make(2);
+    this.maps = [far, make(1, far.texture)];
     eng.setShared('terrainShadowL2', far.texture.createView());
     eng.setShared('terrainShadowL1', this.maps[1].texture.createView());
+  }
+
+  get pending() {
+    return this.sun && !this.job ? 0 : 1;
   }
 
   /** Forget the maps, for example after a finer height raster arrived. */
@@ -79,7 +93,7 @@ export class TerrainShadows {
 
   /**
    * Nothing to do while the sun stands still. A slowly moving sun is followed a few hundred rows per frame; a jump is
-   * computed at once.
+   * computed at once, in several submissions: one that keeps the GPU too long costs the page its device.
    */
   encode(f: FrameInfo, sun: Vec3) {
     this.slots.begin();
@@ -87,16 +101,20 @@ export class TerrainShadows {
     const latest = this.job?.sun ?? this.sun;
     if (!this.sun || angle(latest!) > 0.006) {
       this.job = { sun: [...sun], map: 0, row: 0 };
-      this.run(f, Infinity);
+      while (this.job) {
+        const e = this.eng.device.createCommandEncoder({ label: 'terrain shadow' });
+        this.run(e, 2048);
+        this.eng.queue.submit([e.finish()]);
+      }
     } else if (!this.job && angle(this.sun) > 0.0002) {
       this.job = { sun: [...sun], map: 0, row: 0 };
     }
-    if (this.job) this.run(f, 512);
+    if (this.job) this.run(f.encoder, 512, true);
   }
 
-  private run(f: FrameInfo, rows: number) {
+  private run(encoder: GPUCommandEncoder, rows: number, timed = false) {
     const { eng } = this;
-    const pass = f.encoder.beginComputePass({ label: 'terrain shadow', timestampWrites: eng.profiler.pass('terrain shadow') });
+    const pass = encoder.beginComputePass({ label: 'terrain shadow', timestampWrites: timed ? eng.profiler.pass('terrain shadow') : undefined });
     pass.setBindGroup(0, eng.bind.frame);
     while (this.job && rows > 0) {
       const { job } = this;
@@ -107,7 +125,7 @@ export class TerrainShadows {
         const take = Math.min(rows, size - job.row);
         const { params, lines } = this.params(map.level, size, job.sun, job.row, job.row + take);
         const offset = this.slots.push(params, [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-        pass.setPipeline(map.pipeline);
+        pass.setPipeline(this.pipes[map.level]);
         pass.setBindGroup(1, map.bind, [offset]);
         pass.dispatchWorkgroups(Math.ceil(lines / GROUP));
         job.row += take;

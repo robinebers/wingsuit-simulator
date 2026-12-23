@@ -4,22 +4,11 @@
  * Bone frames: every bone's global rotation maps the axes of the standing rest pose (+Y crown, -Z face, +X right) into the
  * root frame. Turning a bone about its own axes is therefore `local * rotation` in those easy axes.
  */
-import type { GLB } from '../../engine/assets';
+import type { Clip, Figure } from '../../engine/assets/packed/figure';
 import { clamp, damp, lerp, quat, saturate, smoothstep, v3 } from '../../engine/math';
 import type { GameState, Phase, Vec3 } from '../../game/state';
 
 type Q = Float32Array;
-
-interface Clip {
-  frames: number;
-  duration: number;
-  /** frames * bones * 4 */
-  rot: Float32Array;
-  /** frames * 3, position of the hips */
-  hips: Float32Array;
-  /** frames * morph targets */
-  morph: Float32Array;
-}
 
 /** One pose: local rotations, hips position, morph weights. */
 class PoseData {
@@ -116,7 +105,6 @@ function between(a: Vec3, b: Vec3): [number, number, number, number] {
 
 export class Animator {
   readonly bones: string[];
-  readonly targets: string[];
   /** Skinning matrices, 3 rows of 4 per bone. */
   readonly skin: Float32Array<ArrayBuffer>;
   /** Global bone transforms in the root frame, 3 rows of 4 per bone. */
@@ -126,7 +114,7 @@ export class Animator {
   private parent: Int16Array;
   private offset: Float32Array;
   private inverseBind: Float32Array;
-  private clips = new Map<string, Clip>();
+  private clips: Record<string, Clip>;
   private index = new Map<string, number>();
   private pose: PoseData;
   private from: PoseData;
@@ -149,33 +137,19 @@ export class Animator {
   private lookP = 0;
   private touch = 0;
 
-  constructor(glb: GLB) {
-    const skin = glb.skins[0];
-    const nodes = skin.joints.map((j) => glb.nodes[j]);
-    const n = nodes.length;
-    this.bones = nodes.map((x) => x.name);
+  constructor({ about, clips, shapes }: Figure) {
+    this.bones = about.bones;
+    const n = this.bones.length;
     this.bones.forEach((b, i) => this.index.set(b, i));
-    this.parent = Int16Array.from(nodes.map((x) => skin.joints.indexOf(x.parent)));
-    this.offset = Float32Array.from(nodes.flatMap((x) => x.translation));
-    this.inverseBind = skin.inverseBind;
-    this.targets = glb.meshes.find((m) => m.name === 'suit')!.targets;
-    const suitNode = glb.nodes.findIndex((x) => x.name === 'suit');
-    for (const a of glb.animations) {
-      const frames = a.channels[0].times.length;
-      const c: Clip = { frames, duration: a.duration, rot: new Float32Array(frames * n * 4), hips: new Float32Array(frames * 3), morph: new Float32Array(frames * this.targets.length) };
-      for (const ch of a.channels) {
-        const j = skin.joints.indexOf(ch.node);
-        if (ch.path === 'rotation') for (let f = 0; f < frames; f++) for (let k = 0; k < 4; k++) c.rot[(f * n + j) * 4 + k] = ch.values[f * 4 + k];
-        else if (ch.path === 'translation' && j === 0) c.hips.set(ch.values);
-        else if (ch.path === 'weights' && ch.node === suitNode) c.morph.set(ch.values);
-      }
-      this.clips.set(a.name, c);
-    }
-    const mk = () => new PoseData(n, this.targets.length);
+    this.parent = Int16Array.from(about.parents);
+    this.offset = Float32Array.from(about.offsets);
+    this.inverseBind = Float32Array.from(about.inverseBind);
+    this.clips = clips;
+    const mk = () => new PoseData(n, shapes);
     this.pose = mk(); this.from = mk(); this.a = mk(); this.b = mk(); this.ref = mk();
     this.skin = new Float32Array(n * 12);
     this.global = new Float32Array(n * 12);
-    this.morph = new Float32Array(this.targets.length);
+    this.morph = new Float32Array(shapes);
     const side = (s: string) => Float32Array.from(this.bones.map((b) => (/^(clavicle|upperarm|forearm|sleeve|hand|grip|thumb|index|middle|ring|pinky)/.test(b) && b.endsWith(s) ? 1 : 0)));
     this.maskL = side('_L');
     this.maskR = side('_R');
@@ -187,15 +161,19 @@ export class Animator {
   /** True while the camera is on the helmet: the arms reach a little further forward, into the picture. */
   pov = false;
   private reachFwd = 0;
-  private surface: Float32Array | null = null;
+  private surface: number[] | null = null;
   private rootY = 0;
   private step = new Float32Array(2);
   private grounded = 0;
   private lean: [number, number] = [0, 0];
   /** Contact points of the shoes in the root frame: right heel, right ball, left heel, left ball. */
   readonly soles: Vec3[] = [[0.2, SOLES, 0], [0.2, SOLES, -0.2], [-0.2, SOLES, 0], [-0.2, SOLES, -0.2]];
-  /** Elevations of the visible ground below `soles`, or null in the air. */
-  ground(h: Float32Array | null, rootY: number) { this.surface = h; this.rootY = rootY; }
+  /** Elevations of the visible ground below `soles`, or null in the air. `moved`: he stands somewhere else now, nothing eases over from there. */
+  ground(h: number[] | null, rootY: number, moved: boolean) {
+    this.surface = h;
+    this.rootY = rootY;
+    if (moved) this.grounded = 0;
+  }
 
   /** Both brakes, 0 hands up .. 1 pulled to the hips. */
   get brakes(): [number, number] { return [Math.max(this.brakeL, this.touch), Math.max(this.brakeR, this.touch)]; }
@@ -217,7 +195,7 @@ export class Animator {
   pack(empty: number, handle: boolean) { this.emptyPack = empty; this.handle = handle; }
 
   private sample(name: string, t: number, out: PoseData, loop = true) {
-    const c = this.clips.get(name)!, n = this.bones.length, m = this.targets.length;
+    const c = this.clips[name], n = this.bones.length, m = this.morph.length;
     const x = loop ? ((t % c.duration) + c.duration) % c.duration : clamp(t, 0, c.duration);
     const f = Math.min((x / c.duration) * (c.frames - 1), c.frames - 1), i = Math.min(Math.floor(f), c.frames - 2), u = f - i;
     for (let b = 0; b < n; b++) nlerp(out.q, b * 4, c.rot, (i * n + b) * 4, c.rot, ((i + 1) * n + b) * 4, u);
@@ -416,7 +394,7 @@ export class Animator {
 
   private look: PoseData | null = null;
   private procedural(s: GameState, dt: number, p: PoseData) {
-    this.look ??= new PoseData(this.bones.length, this.targets.length);
+    this.look ??= new PoseData(this.bones.length, this.morph.length);
     const flying = s.phase === 'exit' || s.phase === 'flight' || s.phase === 'deploy', hanging = s.phase === 'canopy' || s.phase === 'landed';
     // Head: free look, a glance into the turn, and the horizon.
     const wantY = clamp(-s.controls.lookYaw * 0.7 - (flying || hanging ? s.controls.roll * 0.38 : 0), -1.1, 1.1);

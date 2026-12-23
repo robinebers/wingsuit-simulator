@@ -1,5 +1,6 @@
 /** Flowers, broad leaves and dwarf shrubs: real meshes (tools/blender/ground) scattered by plants.wgsl, drawn by plant.wgsl. */
 import { GBUFFER_FORMATS, OPAQUE_DEPTH, type Engine } from '../../engine/engine';
+import { loadPacked } from '../../engine/assets';
 import type { Fields } from './fields';
 
 interface Lod { first: number; count: number; base: number; vertices: number }
@@ -25,6 +26,8 @@ export class Plants {
 
   private shown = false;
   file!: PlantFile;
+  private layouts!: Record<'scatter' | 'finish' | 'draw' | 'dots', GPUBindGroupLayout>;
+  private loading?: Promise<{ data: Uint8Array<ArrayBuffer>; about: PlantFile }>;
 
   constructor(private eng: Engine, private fields: Fields) {}
 
@@ -50,36 +53,31 @@ export class Plants {
     this.eng.queue.writeBuffer(this.reset, 0, args);
   }
 
-  async init(tiles: GPUBuffer) {
+  /** Meshes and the list of bins. */
+  private load() {
+    return (this.loading ??= loadPacked('records', '/ground/plants.bin.gz', { rank: 1 }).then(({ data, about }) => {
+      const file: PlantFile = (this.file = about);
+      let base = 0;
+      const add = (name: string, lod: number, cap: number, mesh?: Lod) => { this.bins.push({ name, lod, cap, base, mesh }); base += cap; };
+      file.meshes.forEach((m, i) => m.lods.forEach((l, q) => add(m.name, q, (i >= FLOWERS ? ROOM.shrub : i >= 7 ? ROOM.leaves : ROOM.flower)[q], l)));
+      add('dots', 0, ROOM.dots);
+      return { data, about: file };
+    }));
+  }
+
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    const [file, data] = await Promise.all([
-      fetch('/ground/plants.json').then((r) => r.json() as Promise<PlantFile>),
-      fetch('/ground/plants.bin').then((r) => r.arrayBuffer()),
-    ]);
-    this.file = file;
-    this.vertices = eng.buffer('plant vertices', new Uint8Array(data, 0, file.indexOffset), GPUBufferUsage.VERTEX);
-    this.indices = eng.buffer('plant indices', new Uint8Array(data, file.indexOffset, file.indices * 2), GPUBufferUsage.INDEX);
-    let base = 0;
-    const add = (name: string, lod: number, cap: number, mesh?: Lod) => { this.bins.push({ name, lod, cap, base, mesh }); base += cap; };
-    file.meshes.forEach((m, i) => m.lods.forEach((l, q) => add(m.name, q, (i >= FLOWERS ? ROOM.shrub : i >= 7 ? ROOM.leaves : ROOM.flower)[q], l)));
-    add('dots', 0, ROOM.dots);
-    const S = GPUBufferUsage.STORAGE;
-    this.plants = eng.buffer('plant instances', base * BYTES, S);
-    const args = new Uint32Array(this.bins.length * 5);
-    this.bins.forEach((b, i) => args.set(b.mesh ? [b.mesh.count, 0, b.mesh.first, b.mesh.base, 0] : [0, 0, 0, 0, 0], i * 5));
-    this.args = eng.buffer('plant args', args.byteLength, S | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC);
-    this.reset = eng.buffer('plant args reset', args, GPUBufferUsage.COPY_SRC);
-
     const C = GPUShaderStage.COMPUTE;
     const buf = (binding: number, type: GPUBufferBindingType, visibility: GPUShaderStageFlags = C) => ({ binding, visibility, buffer: { type } });
     const none = d.createBindGroupLayout({ entries: [] });
-    const lay = {
+    const lay = (this.layouts = {
       scatter: d.createBindGroupLayout({ entries: [buf(0, 'read-only-storage'), buf(1, 'storage'), buf(2, 'storage')] }),
       finish: d.createBindGroupLayout({ entries: [buf(0, 'storage')] }),
       draw: d.createBindGroupLayout({ entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage', hasDynamicOffset: true } }] }),
       dots: d.createBindGroupLayout({ entries: [buf(0, 'read-only-storage', GPUShaderStage.VERTEX)] }),
-    };
+    });
+    const { about: file } = await this.load();
     const wgslList = (v: number[], f = (x: number) => `${x}u`) => v.map(f).join(', ');
     const float = (x: number) => x.toFixed(5);
     const defs = {
@@ -102,7 +100,22 @@ export class Plants {
     ]);
     this.scatter = scatter; this.finish = finish;
     this.pipe = { mesh, dots, shadow };
+  }
+
+  async init(tiles: GPUBuffer) {
+    const { eng } = this;
+    const d = eng.device;
+    const { data, about: file } = await this.load();
+    this.vertices = eng.buffer('plant vertices', data.subarray(0, file.indexOffset), GPUBufferUsage.VERTEX);
+    this.indices = eng.buffer('plant indices', data.subarray(file.indexOffset, file.indexOffset + file.indices * 2), GPUBufferUsage.INDEX);
+    const S = GPUBufferUsage.STORAGE;
+    this.plants = eng.buffer('plant instances', this.bins.reduce((n, b) => n + b.cap, 0) * BYTES, S);
+    const args = new Uint32Array(this.bins.length * 5);
+    this.bins.forEach((b, i) => args.set(b.mesh ? [b.mesh.count, 0, b.mesh.first, b.mesh.base, 0] : [0, 0, 0, 0, 0], i * 5));
+    this.args = eng.buffer('plant args', args.byteLength, S | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_SRC);
+    this.reset = eng.buffer('plant args reset', args, GPUBufferUsage.COPY_SRC);
     const group = (layout: GPUBindGroupLayout, ...r: GPUBufferBinding[]) => d.createBindGroup({ layout, entries: r.map((resource, binding) => ({ binding, resource })) });
+    const lay = this.layouts;
     const largest = Math.max(...this.bins.filter((b) => b.mesh).map((b) => b.cap));
     this.groups = {
       scatter: group(lay.scatter, { buffer: tiles }, { buffer: this.args }, { buffer: this.plants }), finish: group(lay.finish, { buffer: this.args }),

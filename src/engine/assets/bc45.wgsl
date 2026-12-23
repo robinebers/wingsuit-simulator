@@ -135,13 +135,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   var Y: M;
   for (var y = 0u; y < 4u; y++) { for (var x = 0u; x < 4u; x++) {
     let c = textureLoad(src, min(U.src + id.xy * 4u + vec2u(x, y), U.last), 0) * 255.0;
-#if BLUE_ALPHA
-    X[y][x] = c.b;
-    Y[y][x] = c.a;
-#else
     X[y][x] = c.r;
     Y[y][x] = c.g;
-#endif
   } }
   let at = U.dst + id.y * U.stride + id.x;
 #if TWO

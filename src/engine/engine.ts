@@ -1,5 +1,6 @@
 import type { GameState, Quat, Vec3 } from '../game/state';
 import { sunDirection } from '../game/state';
+import { inTurn } from './assets/gpu';
 import { halton, m4, quat, v3, type Mat4 } from './math';
 import { Profiler } from './profiler';
 import { createShader, type Defines } from './wgsl';
@@ -46,6 +47,8 @@ export interface FrameInfo {
   view: ViewInfo;
   /** True when history buffers must be dropped (camera cut, resize). */
   cut: boolean;
+  /** Behind the loading screen, where only update and prepare run: do as much of the pending work as the GPU takes. */
+  warm: boolean;
 }
 
 /**
@@ -54,8 +57,20 @@ export interface FrameInfo {
  */
 export interface Module {
   readonly name: string;
-  /** World data is loaded. Create pipelines (use the async variants) and static resources. */
-  init?(eng: Engine): Promise<void> | void;
+  /** Pieces of work left until the ground around the current camera looks as it should. The loading screen waits for them. */
+  readonly pending?: number;
+  /**
+   * Create the bind group layouts (before the first await) and all pipelines. Runs as soon as the device exists, long before the
+   * world is loaded. Small manifests may be fetched for constants.
+   */
+  pipelines?(eng: Engine): Promise<void> | void;
+  /**
+   * Load files and create static resources. The world is still loading: await `eng.loaded` before you read `eng.world`, and `compiled`
+   * before you use a pipeline of your own.
+   */
+  init?(eng: Engine, compiled: Promise<void>): Promise<void> | void;
+  /** For a module that joins before it has everything a flight shows: resolves when the rest is there, or has failed. Set in init(). */
+  flight?: Promise<void>;
   /** (Re)create resolution-dependent resources. Called once after init and on every size change. */
   resize?(eng: Engine): void;
   /** CPU work and buffer writes. */
@@ -81,6 +96,8 @@ export interface Targets {
   velocity: GPUTexture;
   depth: GPUTexture;
   hdr: GPUTexture;
+  /** Distance of the farthest pixel in every block of 16 x 16 along the view axis, 1e6 for the sky, 0 where nobody has written it. */
+  farthest: GPUTexture;
 }
 
 /** Textures and buffers of bind group 1. Owners replace them with eng.setShared(). */
@@ -94,7 +111,6 @@ export interface Shared {
   aerialLut: GPUTextureView;
   cloudShadow: GPUTextureView;
   skySH: GPUBuffer;
-  skySpecular: GPUTextureView;
   horizon: GPUTextureView;
   bounce: GPUTextureView;
 }
@@ -111,7 +127,7 @@ export interface Cascade {
   planes: Float32Array<ArrayBuffer>;
 }
 
-const FRAME_BYTES = 800;
+const FRAME_BYTES = 928;
 const LIGHT_BYTES = 496;
 const V = GPUShaderStage.VERTEX;
 const F = GPUShaderStage.FRAGMENT;
@@ -120,6 +136,7 @@ const C = GPUShaderStage.COMPUTE;
 export class Engine {
   readonly queue: GPUQueue;
   readonly profiler: Profiler;
+  /** Those that are ready, in the order in which they were added. */
   readonly modules: Module[] = [];
   readonly layouts: { frame: GPUBindGroupLayout; light: GPUBindGroupLayout; shadowPass: GPUBindGroupLayout };
   readonly bind = {} as { frame: GPUBindGroup; light: GPUBindGroup; shadowPass: GPUBindGroup[] };
@@ -138,6 +155,8 @@ export class Engine {
   displaySize: [number, number] = [0, 0];
   renderSize: [number, number] = [0, 0];
   renderScale = 1;
+  /** Render scale the targets were made for: the largest that setScale() can choose. */
+  maxScale = 1;
   near = 0.1;
   canvasFormat: GPUTextureFormat = 'bgra8unorm';
   cpuMs = 0;
@@ -147,7 +166,9 @@ export class Engine {
   private lightBuf: GPUBuffer;
   private shadowBuf: GPUBuffer;
   private samplers: GPUSampler[];
-  private blueNoise!: GPUTexture;
+  private blueNoise: GPUTexture;
+  /** Resolves when it is filled. */
+  private noise: Promise<void>;
   private lightDirty = true;
   private resized = true;
   private index = 0;
@@ -165,6 +186,8 @@ export class Engine {
   constructor(readonly device: GPUDevice, readonly canvas: HTMLCanvasElement) {
     this.queue = device.queue;
     this.profiler = new Profiler(device);
+    this.blueNoise = this.texture('blue noise', [128, 128], 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
+    this.noise = this.loadBlueNoise();
     this.context = canvas.getContext('webgpu') as GPUCanvasContext;
     this.configureCanvas({ format: navigator.gpu.getPreferredCanvasFormat() });
 
@@ -202,11 +225,11 @@ export class Engine {
         entries: [
           { binding: 0, visibility: V | F | C, buffer: {} },
           tex(1, 'depth', '2d-array'),
-          tex(2), tex(3), tex(4), tex(5), tex(6),
+          tex(2, 'unfilterable-float'), tex(3, 'unfilterable-float'), tex(4), tex(5), tex(6),
           tex(7, 'float', '3d'),
           tex(8),
           { binding: 9, visibility: V | F | C, buffer: { type: 'read-only-storage' } },
-          tex(10), tex(11), tex(12),
+          tex(11), tex(12),
         ],
       }),
       shadowPass: device.createBindGroupLayout({ label: 'shadowPass', entries: [{ binding: 0, visibility: V | F | C, buffer: {} }] }),
@@ -262,28 +285,70 @@ export class Engine {
     this.lightDirty = true;
   }
 
+  private added: Module[] = [];
+  /** One that comes after init() starts at once. */
   add(m: Module) {
-    this.modules.push(m);
+    this.added.push(m);
+    if (!this.world) return;
+    this.compile();
+    void this.start(m);
   }
 
-  /** Initialises every module. A failing module is dropped with an error, the rest keeps running. */
-  async init(world: World, onProgress: (done: number, total: number, name: string) => void = () => {}) {
+  /** A module by name, also while it is still starting. Undefined when it is switched off. */
+  module(name: string): Module | undefined {
+    return this.added.find((m) => m.name === name);
+  }
+
+  private compiling = new Map<Module, Promise<void>>();
+  /** Starts the pipelines of all modules that have not been asked yet. init() does it, too. */
+  compile() {
+    for (const m of this.added) {
+      if (this.compiling.has(m)) continue;
+      const compiled = (async () => m.pipelines?.(this))();
+      compiled.catch(() => {}); // reported by init()
+      this.compiling.set(m, compiled);
+    }
+  }
+
+  /** Resolves when the files of the world are there. The frame uniform then holds the levels, and nothing else before the first frame. */
+  loaded!: Promise<void>;
+  /**
+   * Initialises the modules while the world is still loading. Each joins the frame as soon as both are ready, one that fails is dropped with
+   * an error. Returns a promise per module, by name.
+   */
+  init(world: World, loaded: Promise<void> = Promise.resolve()): Map<string, Promise<void>> {
     this.world = world;
-    this.blueNoise = await this.loadBlueNoise();
-    this.buildFrameGroup();
-    let done = 0;
-    const list = [...this.modules];
-    await Promise.all(
-      list.map(async (m) => {
-        try {
-          await m.init?.(this);
-        } catch (e) {
-          console.error(`[module ${m.name}] init failed:`, e);
-          this.modules.splice(this.modules.indexOf(m), 1);
-        }
-        onProgress(++done, list.length, m.name);
-      }),
-    );
+    this.buildFrameGroup(); // still without the rasters
+    this.loaded = Promise.all([this.noise, loaded]).then(() => {
+      this.buildFrameGroup();
+      // For what modules compute from the rasters before the first frame.
+      this.world.writeLevels(this.f32, 144);
+      this.queue.writeBuffer(this.frameBuf, 144 * 4, this.f32, 144, 32);
+    });
+    this.compile();
+    return new Map(this.added.map((m) => [m.name, this.start(m)]));
+  }
+
+  private async start(m: Module) {
+    try {
+      const compiled = this.compiling.get(m)!;
+      await Promise.all([m.init?.(this, compiled), compiled, this.loaded]);
+      if (this.targets) m.resize?.(this);
+    } catch (e) {
+      console.error(`[module ${m.name}] init failed:`, e);
+      return;
+    }
+    const after = this.added.slice(this.added.indexOf(m) + 1);
+    const at = this.modules.findIndex((x) => after.includes(x));
+    this.modules.splice(at < 0 ? this.modules.length : at, 0, m);
+    performance.mark(m.name);
+  }
+
+  /** See Module.pending. */
+  get pending() {
+    let n = 0;
+    for (const m of this.modules) n += m.pending ?? 0;
+    return n;
   }
 
   /** Rebuild after world textures were replaced (for example when a finer level finished loading). */
@@ -302,15 +367,25 @@ export class Engine {
     });
   }
 
-  resize(displayW: number, displayH: number, scale = this.renderScale) {
+  /**
+   * Changes the render scale between two frames. Free of charge: the picture then fills only the upper left part of the targets, and
+   * every history survives. Shaders must take the size of the picture from frame.renderSize, never from textureDimensions().
+   */
+  setScale(scale: number) {
+    this.renderScale = Math.min(scale, this.maxScale);
+    this.renderSize = this.displaySize.map((n) => Math.max(16, Math.round(n * this.renderScale))) as [number, number];
+  }
+
+  /** New targets for this display size and for render scales up to `scale`. */
+  resize(displayW: number, displayH: number, scale = this.maxScale) {
     const dw = Math.max(16, Math.round(displayW));
     const dh = Math.max(16, Math.round(displayH));
     const rw = Math.max(16, Math.round(dw * scale));
     const rh = Math.max(16, Math.round(dh * scale));
-    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && rw === this.renderSize[0] && rh === this.renderSize[1]) return;
+    if (this.targets && dw === this.displaySize[0] && dh === this.displaySize[1] && scale === this.maxScale) return;
     this.displaySize = [dw, dh];
     this.renderSize = [rw, rh];
-    this.renderScale = scale;
+    this.renderScale = this.maxScale = scale;
     this.canvas.width = dw;
     this.canvas.height = dh;
     if (this.targets) for (const t of Object.values(this.targets)) (t as GPUTexture).destroy();
@@ -323,6 +398,7 @@ export class Engine {
       velocity: mk('gVelocity', GBUFFER_FORMATS[3]),
       depth: mk('depth', DEPTH_FORMAT),
       hdr: mk('hdr', HDR_FORMAT, rt | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST),
+      farthest: this.texture('farthest', [Math.ceil(rw / 16), Math.ceil(rh / 16)], 'r32float'),
     };
     this.resized = true;
     for (const m of this.modules) this.guard(m, 'resize', () => m.resize?.(this));
@@ -334,20 +410,31 @@ export class Engine {
 
   // Frame --------------------------------------------------------------------------------------------------------------
 
-  render(state: GameState) {
+  /** Draws a frame, or with `warm` only does the work that lies before the drawing. */
+  render(state: GameState, warm = false) {
     const t0 = performance.now();
     this.currentView = undefined;
     const encoder = this.device.createCommandEncoder({ label: 'frame' });
     const cut = state.camera.cut || this.resized;
     this.resized = false;
     this.updateView(state, cut);
-    const f: FrameInfo = { encoder, state, dt: Math.min(state.dt, 0.1), index: this.index, view: this.view, cut };
+    const f: FrameInfo = { encoder, state, dt: Math.min(state.dt, 0.1), index: this.index, view: this.view, cut, warm };
 
     for (const m of this.modules) this.guard(m, 'update', () => m.update?.(this, f));
     this.writeLight();
     if (this.lightDirty) this.buildLightGroup();
     for (const m of this.modules) this.guard(m, 'prepare', () => m.prepare?.(this, f));
+    if (!warm) this.draw(f);
 
+    const after = this.profiler.resolve(encoder);
+    this.queue.submit([encoder.finish()]);
+    after();
+    this.index++;
+    this.cpuMs = this.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
+  }
+
+  private draw(f: FrameInfo) {
+    const { encoder } = f;
     this.cascades.forEach((c, i) => {
       if (!c.enabled) return;
       const pass = encoder.beginRenderPass({
@@ -373,6 +460,7 @@ export class Engine {
       colorAttachments: [color(t.albedo), color(t.normal), color(t.material), color(t.velocity)],
       depthStencilAttachment: { view: t.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
     });
+    gp.setViewport(0, 0, ...this.renderSize, 0, 1);
     for (const m of this.modules)
       if (m.gbuffer) {
         gp.setBindGroup(0, this.bind.frame);
@@ -388,6 +476,7 @@ export class Engine {
         colorAttachments: [{ view: t.hdr.createView(), loadOp: 'load', storeOp: 'store' }],
         depthStencilAttachment: { view: t.depth.createView(), depthReadOnly: true },
       });
+      tp.setViewport(0, 0, ...this.renderSize, 0, 1);
       for (const m of this.modules)
         if (m.transparent) {
           tp.setBindGroup(0, this.bind.frame);
@@ -398,12 +487,6 @@ export class Engine {
     }
 
     for (const m of this.modules) this.guard(m, 'post', () => m.post?.(this, f));
-
-    const after = this.profiler.resolve(encoder);
-    this.queue.submit([encoder.finish()]);
-    after();
-    this.index++;
-    this.cpuMs = this.cpuMs * 0.9 + (performance.now() - t0) * 0.1;
   }
 
   // Internals ----------------------------------------------------------------------------------------------------------
@@ -479,6 +562,7 @@ export class Engine {
     a.set([w.cloudCover, w.storm, w.cloudBase, w.cloudTop, w.cirrus, w.haze, w.fog, w.precipitation], 176);
     a.set([w.freezingLevel, w.freshSnow, w.snowLine, w.wetness, -Math.sin(w.windFrom), Math.cos(w.windFrom), w.windSpeed, w.gust], 184);
     a.set([...w.lightningPos, w.lightning, ...w.drift, w.precipHere, 0], 192);
+    this.world.photo?.write(this.u32, 200);
     this.queue.writeBuffer(this.frameBuf, 0, a);
 
     this.prevPos = [...v.pos];
@@ -514,15 +598,14 @@ export class Engine {
     const zero = (n: string, dim: GPUTextureDimension = '2d') => one(n, 'rgba16float', new Uint16Array(4), 8, dim);
     const s = this.shared;
     s.shadowCascades = this.shadowMap.createView({ dimension: '2d-array' });
-    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
-    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg32float', new Float32Array([-1e4, -1e4]), 8);
+    s.terrainShadowL1 = one('terrainShadowL1 default', 'rg16unorm', new Uint16Array(2), 4);
+    s.terrainShadowL2 = one('terrainShadowL2 default', 'rg16unorm', new Uint16Array(2), 4);
     s.transmittanceLut = zero('transmittance default');
     s.multiScatterLut = zero('multiScatter default');
     s.skyViewLut = zero('skyView default');
     s.aerialLut = zero('aerial default', '3d');
     s.cloudShadow = one('cloudShadow default', 'rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4);
     s.skySH = this.buffer('skySH default', new Float32Array(36), GPUBufferUsage.STORAGE);
-    s.skySpecular = zero('skySpecular default');
     s.horizon = one('horizon default', 'rgba8unorm', new Uint8Array([128, 255, 128, 255]), 4);
     s.bounce = zero('bounce default');
   }
@@ -542,7 +625,6 @@ export class Engine {
         { binding: 7, resource: s.aerialLut },
         { binding: 8, resource: s.cloudShadow },
         { binding: 9, resource: { buffer: s.skySH } },
-        { binding: 10, resource: s.skySpecular },
         { binding: 11, resource: s.horizon },
         { binding: 12, resource: s.bounce },
       ],
@@ -552,19 +634,17 @@ export class Engine {
 
   /** public/noise/blue128.png when present, white noise until then. */
   private async loadBlueNoise() {
-    const t = this.texture('blue noise', [128, 128], 'rgba8unorm', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT);
     try {
       const r = await fetch('/noise/blue128.png');
       if (!r.ok || !r.headers.get('content-type')?.startsWith('image')) throw new Error('missing');
       const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-      this.queue.copyExternalImageToTexture({ source: bmp }, { texture: t }, [128, 128]);
+      await inTurn(this.device, () => this.queue.copyExternalImageToTexture({ source: bmp }, { texture: this.blueNoise }, [128, 128]));
     } catch {
       const d = new Uint8Array(128 * 128 * 4);
       let s = 12345;
       for (let i = 0; i < d.length; i++) d[i] = (s = (Math.imul(s, 1103515245) + 12345) >>> 0) >>> 24;
-      this.queue.writeTexture({ texture: t }, d, { bytesPerRow: 512 }, [128, 128]);
+      this.queue.writeTexture({ texture: this.blueNoise }, d, { bytesPerRow: 512 }, [128, 128]);
     }
-    return t;
   }
 }
 

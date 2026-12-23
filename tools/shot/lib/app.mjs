@@ -185,7 +185,7 @@ export async function gpuSession(o, opts, body) {
  * Starts server and browser in a GPU slot, opens the page and waits for window.__wing.ready.
  * Returns { page, browser, log, apply, step, settle, grab, screenshot, call, stats, finish }.
  * finish() (or close()) closes the page and gives the slot back.
- * still: true freezes the app the moment it is ready, so that every run starts from exactly the same state.
+ * still: true freezes the app the moment it is ready and before it drew anything, so that every run starts from exactly the same state.
  */
 export async function openApp(o, { uncapped = false, hud = false, tap = true, pace = false, still = false, extraQuery = {}, flags = [] } = {}) {
   const log = new Log();
@@ -199,6 +199,7 @@ export async function openApp(o, { uncapped = false, hud = false, tap = true, pa
   const url = new URL(base + where);
   const set = (k, v) => { if (v !== undefined && v !== null && v !== false) url.searchParams.set(k, v === true ? '' : v); };
   if (!hud) set('nohud', true);
+  set('still', still); set('pace', 'off'); // the same state and the same number of pixels in every run
   set('auto', o.auto); set('debug', o.debug); set('off', o.off); set('only', o.only);
   if (o.weather && !/,|^all$/.test(o.weather)) set('weather', o.weather); set('scale', o.scale);
   if (o.mock && fs.existsSync(path.join(S, 'raw/shot/terrain.json'))) set('terrain', `/@fs${S}/raw/shot/terrain.json`);
@@ -275,6 +276,7 @@ export async function openApp(o, { uncapped = false, hud = false, tap = true, pa
     try {
       const r = await Promise.race([Promise.resolve(window.__wing.ready).then(() => { if (still) window.__wing.freeze?.(true); return 'ok'; }), new Promise((ok) => setTimeout(() => ok('slow'), Math.max(0, left())))]);
       if (r === 'slow') return { slow: true, error: window.__wing.error };
+      await Promise.race([window.__wing.complete, new Promise((ok) => setTimeout(ok, Math.max(0, left())))]); // modules that joined after the first picture
     } catch (e) { return { error: e?.stack ?? String(e) }; }
     return { error: window.__wing.error };
   }, readyMs, still);
@@ -318,7 +320,10 @@ export async function openApp(o, { uncapped = false, hud = false, tap = true, pa
       for (;;) {
         const r = await ev('settling', maxS * 1000 + 30e3, (ms) => window.__wingTools.settle(ms), Math.max(100, left()));
         if (!r.pending && !busy()) return (Date.now() - t) / 1000;
-        if (left() <= 0) return -1;
+        if (left() <= 0) {
+          warn(`not ready: ${[...r.waitingFor.map((w) => w.join(' ')), ...(busy() ? ['requests'] : [])].join(', ')}`);
+          return -1;
+        }
         await sleep(20);
       }
     },

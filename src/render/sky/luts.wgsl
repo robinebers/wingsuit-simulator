@@ -1,4 +1,5 @@
-// Look-up tables of the clear atmosphere: transmittance and multiple scattering once, the sky view every frame.
+// Look-up tables of the clear atmosphere: transmittance and multiple scattering when the haze changes, the sky view all the time,
+// each in parts.
 #include "render/sky/common.wgsl"
 #include "render/sky/atmosphere.wgsl"
 
@@ -8,7 +9,8 @@
 #endif
 
 #if TRANSMITTANCE
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
+  let id = id0 + vec3u(0u, skyU.every.w, 0u);
   let p = transmittanceParams(vec2f(id.xy) / (TRANS_SIZE - 1.0));
   let r = ATM_GROUND + p.x;
   let d = atmDistance(r, p.y).x;
@@ -26,7 +28,8 @@
 #endif
 
 #if MULTI
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
+  let id = id0 + vec3u(skyU.every.w, 0u, 0u);
   if (any(vec2f(id.xy) >= MS_SIZE)) { return; }
   let uv = vec2f(id.xy) / (MS_SIZE - 1.0);
   let mus = uv.x * 1.3 - 0.3;
@@ -70,7 +73,8 @@
 
 #if SKYVIEW
 @group(2) @binding(3) var multiTex: texture_2d<f32>;
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id0: vec3u) {
+  let id = id0 + vec3u(skyU.turn.z, 0u, 0u);
   let uv = vec2f(id.xy) / (SKY_SIZE - 1.0);
   let h = max(frame.camPos.y * 0.001, 0.0005);
   let r = ATM_GROUND + h;

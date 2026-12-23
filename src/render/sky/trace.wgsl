@@ -6,7 +6,7 @@
 
 @group(2) @binding(1) var gDepth: texture_depth_2d;
 @group(2) @binding(2) var outColor: texture_storage_2d<rgba16float, write>; // premultiplied light, a = transmittance
-@group(2) @binding(3) var outDist: texture_storage_2d<rg32float, write>;    // mean cloud distance, scene distance
+@group(2) @binding(3) var outDist: texture_storage_2d<rg16float, write>;    // mean cloud distance, scene distance
 @group(2) @binding(4) var cirrusTex: texture_2d<f32>;
 @group(2) @binding(5) var tilesA: texture_2d<f32>;   // where this ray can meet cloud, see tiles.wgsl
 @group(2) @binding(6) var tilesB: texture_2d<f32>;
@@ -149,7 +149,7 @@ fn pilotShadow(rel: vec3f) -> f32 {
 #else
   textureStore(outColor, id.xy, vec4f(light_, tr));
 #endif
-  textureStore(outDist, id.xy, vec4f(select(min(scene, 60000.0), far / max(weight, 1e-6), weight > 1e-4), scene, 0.0, 0.0));
+  textureStore(outDist, id.xy, vec4f(select(min(scene, 60000.0), far / max(weight, 1e-6), weight > 1e-4), min(scene, FARTHEST), 0.0, 0.0));
 }
 
 /** Thin ice clouds at 9.3 km. rgb = light (premultiplied), a = transmittance. */

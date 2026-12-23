@@ -12,6 +12,7 @@
 @group(2) @binding(3) var<storage, read> instances: array<Instance>;
 #if !SHADOW
 @group(2) @binding(4) var detailTex: texture_2d_array<f32>;
+@group(2) @binding(7) var tiles: sampler;
 #endif
 
 struct VOut {
@@ -142,14 +143,14 @@ fn corner(at: u32, shape: Variant) -> vec3f {
   let layer = u32(select(shape.low.w, shape.high.w, wood));
 #if CARDS
   let twig = kind == 0u && (@{LEVEL}u != 1u || (in.info.x & 15u) >= 9u);
-  var d = textureSampleBias(detailTex, sLinearRepeat, in.uv, select(layer, u32(@{CARD}), twig), frame.mipBias);
+  var d = textureSampleBias(detailTex, tiles, in.uv, select(layer, u32(@{CARD}), twig), frame.mipBias);
   if (twig) {
     // Up close the gaps of a twig are holes, further away they are painted dark, which looks the same and draws faster.
     let gap = mix(0.10, 1.0, d.b) / (0.10 + 0.90 * @{COVER});
     d.r *= mix(gap, 1.0, in.cut);
   }
 #else
-  let d = textureSampleBias(detailTex, sLinearRepeat, in.uv, layer, frame.mipBias);
+  let d = textureSampleBias(detailTex, tiles, in.uv, layer, frame.mipBias);
 #endif
 #if HOLES
   if (dithered(in.pos.xy, (in.info.x >> 16u) & 255u)) { discard; }

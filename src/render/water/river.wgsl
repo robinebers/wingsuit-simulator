@@ -40,7 +40,7 @@ fn covering(r: f32, amount: f32, soft: f32, blur: f32) -> f32 {
  */
 fn runningWater(q: Spot, ds: f32, dn: f32, seen: f32) -> Surf {
   let v = q.speed * 1.75 * sqrt(water.swell);                                      // the surface is faster than the mean
-  // Sizes must match hydro.ts, which integrates the phases.
+  // Sizes must match tools/pack/hydro.ts, which integrates the phases.
   let wave = clamp(0.64 * (1.75 * q.speed) * (1.75 * q.speed), 0.4, 7.0);          // length of a standing wave, 2 pi v^2 / g
   let size = clamp(q.width * 0.5, 0.9, 3.4);                                       // one tile of foam
   let n = q.n + dn; let width = q.width; let slope = q.slope; let foot = q.foot;

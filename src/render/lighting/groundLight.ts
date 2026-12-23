@@ -1,5 +1,5 @@
 import type { Engine, FrameInfo } from '../../engine/engine';
-import type { CliffFloor } from './cliffFloor';
+import { cliffDefines, type CliffFloor } from './cliffFloor';
 import { Slots, store, tex } from './slots';
 
 const PYR = 2048;
@@ -8,6 +8,9 @@ const ATLAS: [number, number] = [2048, 4096];
 const ATLAS_MIPS = 9;
 const STAGING_ROWS = 256;
 const HORIZON: [number, number] = [4096, 5120];
+
+/** Every round adds one bounce. Most of what leaves the ground meets the sky, so six are plenty even for fresh snow. */
+const ROUNDS = 6;
 
 /** One tile of the bounce atlas (see api.wgsl). `rows` per frame while nothing special happens. */
 interface Tile {
@@ -37,24 +40,25 @@ export class GroundLight {
   private pipes!: Record<'base' | 'mip' | 'horizon' | 'soften' | 'outgoing' | 'gather' | 'atlasMip', GPUComputePipeline>;
   private layouts!: Record<'base' | 'mip' | 'horizon' | 'soften' | 'work' | 'atlasMip', GPUBindGroupLayout>;
   private work!: GPUBindGroup;
-  private mipBinds!: { bind: GPUBindGroup; w: number; h: number }[];
+  private mipBinds!: GPUBindGroup[];
   /** Position in the endless round over TILES. */
   private at = { tile: 0, row: 0 };
   private fullIn: number[] = [];
+  /** Whole rounds left until the light has gone back and forth often enough. In flight only those of refresh() count, the rest comes slice by slice. */
+  pending = ROUNDS;
   private floor!: CliffFloor;
 
   constructor(private eng: Engine) {
-    this.slots = new Slots(eng, 'ground light jobs', 128);
+    this.slots = new Slots(eng, 'ground light jobs', 256);
     this.horizon = eng.texture('horizon map', HORIZON, 'rgba8unorm');
     this.atlas = eng.texture('bounce atlas', ATLAS, 'rgba16float', 0, { mipLevelCount: ATLAS_MIPS });
     this.staging = eng.texture('bounce staging', [2048, STAGING_ROWS], 'rgba16float');
     this.pyr = [1, 2].map((l) => eng.texture(`height pyramid L${l}`, [PYR, PYR], 'r32float', 0, { mipLevelCount: Math.log2(PYR) + 1 }));
   }
 
-  async init(floor: CliffFloor) {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
-    this.floor = floor;
     const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
     this.layouts = {
       base: L(Slots.layout, store(1, 'r32float'), tex(2, 'unfilterable-float')),
@@ -62,11 +66,12 @@ export class GroundLight {
       horizon: L(Slots.layout, store(1, 'rgba8unorm'), tex(2), tex(3), tex(4)),
       soften: L(Slots.layout, store(1, 'rgba8unorm'), tex(2)),
       work: L(Slots.layout, store(1, 'rgba16float'), tex(2), tex(3)),
-      atlasMip: L(store(0, 'rgba16float'), tex(1)),
+      atlasMip: L(Slots.layout, store(1, 'rgba16float'), tex(2)),
     };
     const { frame, light } = eng.layouts;
+    const defines = await cliffDefines();
     const pipe = (label: string, file: string, define: string, ...groups: GPUBindGroupLayout[]) =>
-      d.createComputePipelineAsync({ label, layout: eng.pipelineLayout(...groups), compute: { module: eng.shader(`render/lighting/${file}.wgsl`, { [define]: true, CLIFF_X: floor.x, CLIFF_Y: floor.y }) } });
+      d.createComputePipelineAsync({ label, layout: eng.pipelineLayout(...groups), compute: { module: eng.shader(`render/lighting/${file}.wgsl`, { [define]: true, ...defines }) } });
     const [base, mip, horizon, soften, outgoing, gather, atlasMip] = await Promise.all([
       pipe('height pyramid base', 'horizon', 'BASE', frame, this.layouts.base),
       pipe('height pyramid mip', 'horizon', 'MIP', frame, this.layouts.mip),
@@ -77,6 +82,12 @@ export class GroundLight {
       pipe('bounce mip', 'bounce', 'MIP', this.layouts.atlasMip),
     ]);
     this.pipes = { base, mip, horizon, soften, outgoing, gather, atlasMip };
+  }
+
+  init(floor: CliffFloor) {
+    const { eng } = this;
+    const d = eng.device;
+    this.floor = floor;
     this.work = d.createBindGroup({
       layout: this.layouts.work,
       entries: [
@@ -85,10 +96,8 @@ export class GroundLight {
       ],
     });
     const level = (t: GPUTexture, i: number) => t.createView({ baseMipLevel: i, mipLevelCount: 1 });
-    this.mipBinds = Array.from({ length: ATLAS_MIPS - 1 }, (_, i) => ({
-      bind: d.createBindGroup({ layout: this.layouts.atlasMip, entries: [{ binding: 0, resource: level(this.atlas, i + 1) }, { binding: 1, resource: level(this.atlas, i) }] }),
-      w: ATLAS[0] >> (i + 1), h: ATLAS[1] >> (i + 1),
-    }));
+    this.mipBinds = Array.from({ length: ATLAS_MIPS - 1 }, (_, i) =>
+      d.createBindGroup({ layout: this.layouts.atlasMip, entries: [{ binding: 0, resource: this.slots.resource }, { binding: 1, resource: level(this.atlas, i + 1) }, { binding: 2, resource: level(this.atlas, i) }] }));
     eng.setShared('horizon', this.horizon.createView());
     eng.setShared('bounce', this.atlas.createView());
   }
@@ -141,8 +150,8 @@ export class GroundLight {
       p.end();
       eng.queue.submit([e.finish()]);
     };
-    for (let y = 0; y < 4096; y += 256) slice(1, 4096, y, 256);
-    slice(2, 1024, 0, 1024);
+    for (let y = 0; y < 4096; y += 64) slice(1, 4096, y, 64);
+    for (let y = 0; y < 1024; y += 256) slice(2, 1024, y, 256);
 
     const soften = d.createCommandEncoder({ label: 'horizon soften' });
     const p = soften.beginComputePass();
@@ -163,49 +172,62 @@ export class GroundLight {
   /** The light changed abruptly: compute whole rounds now, and again once the sky tables have caught up. */
   refresh() {
     this.fullIn = [0, 2, 3];
+    this.pending = ROUNDS;
   }
 
-  encode(f: FrameInfo, slices = 1) {
+  /** `whole` computes a whole round while any are pending, for frames that may take long. */
+  encode(f: FrameInfo, slices = 1, whole = false) {
     this.slots.begin();
+    if (!whole) this.pending = Math.min(this.pending, this.fullIn.length);
     this.fullIn = this.fullIn.map((n) => n - 1);
-    if (this.fullIn.some((n) => n < 0)) {
+    if (this.fullIn.some((n) => n < 0) || (whole && this.pending)) {
       this.fullIn = this.fullIn.filter((n) => n >= 0);
       this.at = { tile: 0, row: 0 };
-      this.advance(f, STAGING_ROWS);
-      while (this.at.tile !== 0 || this.at.row !== 0) this.advance(f, STAGING_ROWS);
+      // Each part on its own: a submission that keeps the GPU too long costs the page its device.
+      do {
+        const e = this.eng.device.createCommandEncoder({ label: 'bounce' });
+        this.advance(e, STAGING_ROWS);
+        this.eng.queue.submit([e.finish()]);
+      } while (this.at.tile !== 0 || this.at.row !== 0);
       return;
     }
-    for (let i = 0; i < slices; i++) this.advance(f);
+    for (let i = 0; i < slices; i++) this.advance(f.encoder);
   }
 
   /** Computes the next slice into the staging texture and copies it into the atlas. */
-  private advance(f: FrameInfo, rows?: number) {
+  private advance(encoder: GPUCommandEncoder, rows?: number) {
     const { eng, at } = this;
     const t = TILES[at.tile];
     const n = Math.min(rows ?? t.rows, t.size - at.row);
-    const pass = f.encoder.beginComputePass({ label: 'bounce', timestampWrites: rows ? undefined : eng.profiler.pass(`bounce ${t.kind}`) });
+    const pass = encoder.beginComputePass({ label: 'bounce', timestampWrites: rows ? undefined : eng.profiler.pass(`bounce ${t.kind}`) });
     pass.setPipeline(this.pipes[t.kind]);
     pass.setBindGroup(0, eng.bind.frame);
     pass.setBindGroup(1, eng.bind.light);
     pass.setBindGroup(2, this.work, [this.slots.push([t.level, at.row, t.size, n], [0, 1, 2, 3])]);
     pass.dispatchWorkgroups(t.size / 8, Math.ceil(n / 8));
     pass.end();
-    f.encoder.copyTextureToTexture({ texture: this.staging }, { texture: this.atlas, origin: [t.x, t.y + at.row] }, [t.width, n]);
+    encoder.copyTextureToTexture({ texture: this.staging }, { texture: this.atlas, origin: [t.x, t.y + at.row] }, [t.width, n]);
+    if (t.kind === 'outgoing') this.mips(encoder, t, at.row, n);
     at.row += n;
     if (at.row < t.size) return;
     at.row = 0;
     at.tile = (at.tile + 1) % TILES.length;
-    // The gather step reads the mips of the outgoing light.
-    if (TILES[at.tile].kind === 'gather' && t.kind === 'outgoing') this.mips(f);
+    if (at.tile === 0 && this.pending) this.pending--;
   }
 
-  private mips(f: FrameInfo) {
-    const pass = f.encoder.beginComputePass({ label: 'bounce mips' });
+  /** The gather step reads the mips of the outgoing light: those of the rows just finished, the smallest ones with the last rows. */
+  private mips(encoder: GPUCommandEncoder, t: Tile, row: number, rows: number) {
+    const last = row + rows === t.size;
+    const pass = encoder.beginComputePass({ label: 'bounce mips' });
     pass.setPipeline(this.pipes.atlasMip);
-    for (const m of this.mipBinds) {
-      pass.setBindGroup(0, m.bind);
-      pass.dispatchWorkgroups(Math.ceil(m.w / 8), Math.ceil(m.h / 8));
-    }
+    this.mipBinds.forEach((bind, i) => {
+      const m = i + 1;
+      const whole = rows >> m === 0;
+      if (whole && !last) return;
+      const [y, n] = whole ? [0, t.size >> m] : [row >> m, rows >> m];
+      pass.setBindGroup(0, bind, [this.slots.push([t.level, (t.y >> m) + y, t.size >> m, n], [0, 1, 2, 3])]);
+      pass.dispatchWorkgroups(Math.ceil((t.size >> m) / 8), Math.ceil(n / 8));
+    });
     pass.end();
   }
 }

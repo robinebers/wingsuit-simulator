@@ -17,7 +17,7 @@ struct Light {
 
 @group(1) @binding(0) var<uniform> light: Light;
 @group(1) @binding(1) var shadowCascades: texture_depth_2d_array;    // 4 layers
-@group(1) @binding(2) var terrainShadowL1: texture_2d<f32>;          // rg32float: shadow height (abs y) for the sun's upper and lower edge, L1 extent
+@group(1) @binding(2) var terrainShadowL1: texture_2d<f32>;          // rg16unorm, read with shadowEdges(): shadow height (abs y) for the sun's upper and lower edge, L1 extent
 @group(1) @binding(3) var terrainShadowL2: texture_2d<f32>;          // the same over the L2 extent
 @group(1) @binding(4) var transmittanceLut: texture_2d<f32>;
 @group(1) @binding(5) var multiScatterLut: texture_2d<f32>;
@@ -25,7 +25,6 @@ struct Light {
 @group(1) @binding(7) var aerialLut: texture_3d<f32>;
 @group(1) @binding(8) var cloudShadowTex: texture_2d<f32>;
 @group(1) @binding(9) var<storage, read> skySH: array<vec4f, 9>;     // sky irradiance, klux
-@group(1) @binding(10) var skySpecular: texture_2d<f32>;             // octahedral sky + distant terrain radiance, mips = roughness
 @group(1) @binding(11) var horizonTex: texture_2d<f32>;              // L1 extent: rgb bent normal (snorm), a sky openness 0..1
 @group(1) @binding(12) var bounceTex: texture_2d<f32>;               // L1 extent: radiance leaving the lit terrain, with mips
 

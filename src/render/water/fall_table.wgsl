@@ -7,7 +7,7 @@
 @group(2) @binding(1) var<storage, read> table: array<vec4f>;      // fall x row x 3, see hydro.ts
 @group(2) @binding(2) var<storage, read> falls: array<FallInfo>;
 @group(2) @binding(3) var<storage, read> visible: array<Visible>;
-@group(2) @binding(4) var rows: texture_storage_2d_array<rgba32float, write>;
+@group(2) @binding(4) var rows: texture_storage_2d<rgba32float, write>;
 @group(2) @binding(5) var<storage, read_write> sway: array<vec4f>; // slot x row: spray offset xz, clump offset xz; then the wind at each fall
 
 const STEP = 0.19;                              // seconds between two looks back at the wind
@@ -62,11 +62,10 @@ fn main(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) i: u32
   let out = vec3f(r2.x, 0.0, r2.y);
   let around = (ambientLight(lit, vec3f(0.0, 1.0, 0.0)) + ambientLight(lit, out) + ambientLight(lit, vec3f(0.0, -1.0, 0.0))) / (3.0 * PI);
 
-  let px = vec2u(i, slot);
-  textureStore(rows, px, 0u, vec4f(c.x - frame.camPos.x, c.z - frame.camPos.z, radius, r0.w));
-  textureStore(rows, px, 1u, vec4f(sigma, fell, mist - veil));
-  textureStore(rows, px, 2u, vec4f(sun, r2.z));
-  textureStore(rows, px, 3u, vec4f(around * silt(water.turbid), r1.w));
+  textureStore(rows, vec2u(i, slot), vec4f(c.x - frame.camPos.x, c.z - frame.camPos.z, radius, r0.w));
+  textureStore(rows, vec2u(i, MAX_FALLS + slot), vec4f(sigma, fell, mist - veil));
+  textureStore(rows, vec2u(i, 2u * MAX_FALLS + slot), vec4f(sun, r2.z));
+  textureStore(rows, vec2u(i, 3u * MAX_FALLS + slot), vec4f(around * silt(water.turbid), r1.w));
   sway[slot * FALL_ROWS + i] = vec4f(veil, clump);
 }
 

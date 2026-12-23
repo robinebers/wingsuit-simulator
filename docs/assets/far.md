@@ -7,17 +7,21 @@ plateau and the Jura. All of it is measured, nothing is invented. Sources and li
 
 | Files | Raster | Content |
 |---|---|---|
-| `height_L2_{0,1}_{0,1}.hz` | 4096² at 16 m | elevation, `.hz` as in the brief |
-| `height_L3_{0,1}_{0,1}.hz` | 4096² at 64 m | same |
-| `color_L2_{0..3}_{0..3}.webp` | 8192² at 8 m | de-lit albedo, sRGB encoded |
-| `color_L3_{0,1}_{0,1}.webp` | 4096² at 64 m | same |
-| `surf_L2_{0,1}_{0,1}.gz` | 4096² u8 at 16 m | class ids of the brief, on the height grid |
-| `surf_L3_{0,1}_{0,1}.gz` | 4096² u8 at 64 m | same |
+| `height_L2_{0..3}_{0..3}.bin` | 4096² at 16 m | elevation, format in `docs/assets/heights.md` |
+| `height_L3_{0..3}_{0..3}.bin` | 4096² at 64 m | same |
+| `photo_L2_{0..3}_{0..3}.avif` | 8192² at 8 m | de-lit albedo, sRGB encoded |
+| `photo_L3_{0,1}_{0,1}.avif` | 4096² at 64 m | same |
+| `photo_L2s_*.avif`, `photo_L3s_*.avif` | 16 m and 128 m | 13 of these tiles at half the resolution for the start, see `docs/assets/imagery.md` |
+| `classes_L2_{0,1}_{0,1}.bin` | 4096² u8 at 16 m | class ids of the brief, on the height grid, format in `docs/assets/imagery.md` |
+| `classes_L3_{0,1}_{0,1}.bin` | 4096² u8 at 64 m | same |
 | `far.json` | | manifest, written last |
 
 `far.json` → `levels.L2` / `levels.L3` → `height`, `color`, `surf`, each with `size`, `tile`, `cell`, `bytes` and
 `tiles[{tx, ty, file, bytes}]`. `height` also has `min`, `max`, `lsb`, and per tile the checksums `sum` and `wsum` defined in
 `docs/assets/heights.md`. `levels.*.lakes` lists the 40 largest lakes with centre, level and area.
+
+Most of this land hides behind mountains from everywhere a pilot can get to. There heights and colour are smoothed and the numbers under
+"Measured" do not hold. They are those of the reference that `build_all.sh` writes, before `tools/geo/world/` packs it (`docs/assets/heights.md`).
 
 ## Using it
 
@@ -54,11 +58,11 @@ plateau and the Jura. All of it is measured, nothing is invented. Sources and li
 
 ## Measured
 
-On the shipped files by `verify.py`. The datum, the count over all lakes and the hue comparison were measured during the build.
+On the reference by `verify.py`. The datum, the count over all lakes and the hue comparison were measured during the build.
 
 | Check | Result |
 |---|---|
-| Size | 62 MB: L2 17.0 heights, 16.3 colour, 1.3 classes; L3 18.9, 7.0, 1.8 |
+| Size | reference 62 MB: L2 17.0 heights, 16.3 colour, 1.3 classes; L3 18.9, 7.0, 1.8. Shipped: L2 3.4, 4.8, 0.35; L3 3.1, 1.8, 0.53 |
 | Height step (quantisation) | L2 5.8 cm, L3 7.3 cm |
 | Datum against swissALTI3D inside L1 | median 0.000 m, 1.7 m rms (4 m cells, all terrain) |
 | Summits, L2 / L3 | Jungfrau 4158 / 4158, Eiger 3967 / 3967, Finsteraarhorn 4274 / 4274, Aletschhorn 4194 / 4194, Matterhorn - / 4481, Dufourspitze - / 4633, Mont Blanc - / 4806. Mönch 4106 / 4106: swissNAMES3D says 4106, other sources 4110 |
@@ -84,11 +88,11 @@ When only `color_L1` changed, `build_all.sh ... color` is enough; when only the 
 
 ## Ray caster
 
-`tools/geo/far/raycast.py` draws what the shipped L1, L2 and L3 files look like, with earth curvature, refraction, sun shadows, haze and optional
+`tools/geo/far/raycast.py` draws what the L1, L2 and L3 files of the reference look like, with earth curvature, refraction, sun shadows, haze and optional
 summit labels, in a few seconds and without a browser:
 
 ```sh
-$PY -I tools/geo/far/raycast.py public/world out.jpg --pos 2100 3100 4180 --look 180 -5 --fov 95 --sun 128 36
+$PY -I tools/geo/far/raycast.py $S/raw/public/world out.jpg --pos 2100 3100 4180 --look 180 -5 --fov 95 --sun 128 36
 ```
 
-`verify.py` repeats the checks above on the shipped files in under a minute.
+`verify.py` repeats the checks above on the reference in under a minute.

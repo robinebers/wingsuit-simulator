@@ -19,13 +19,23 @@ flight it is the height above ground, after a landing it is the vertical drop.
 
 - **Loading**: black. The terrain from the valley to the exit as one line at true scale, the number climbs along it.
 - **Title**: place, exit height, "Press Space to jump", the two other exits, the weather, the three controls one needs, the data credit.
+  Who presses Space before the trees and houses are there reads "Loading the valley" until the countdown starts.
 - **Countdown**: 3, 2, 1 from the top line to the ground line, on the side where the pilot is not. Cuts, no fades.
 - **Flight and parachute**: speed and height. "Press Space to open the parachute" appears until the player has done it once.
 - **Landed** (1.7 s after the touchdown): five numbers on the ground line, R to go again.
 - **You died**: black in the frame of the impact. After 0.7 s the words, alone, while the place slowly comes up in the dark. After
   2.4 s top speed, height flown, the closest pass if there was one, and "Press R to try again". Any restart clears it at once.
-- **Paused**: "Paused", "Esc resume", "R restart".
+- **Paused**: "Paused", "Esc resume", "R restart", "T change spot".
 - **Error**: full screen message, `NO_WEBGPU` has the text for a missing WebGPU.
+
+## On glass
+
+Tap an exit or the weather to change it. Tap elsewhere to jump. Drag from anywhere to steer, down to pull up or flare,
+up to dive. Both thumbs work at once. Tuck and Parachute sit below the ground line, out of the way of the numbers.
+Pinch to change the camera distance. Pause also has the camera, sound, restart and the way back to the title.
+
+The words follow the last input: touch, keyboard or gamepad. The margins follow the safe area and the browser bars.
+The screen stays awake in flight where supported. Leaving the game pauses it; coming back does not start it again.
 
 ## Speed unit
 
@@ -36,7 +46,7 @@ US, the UK, Liberia or one of their territories, otherwise km/h. Heights and dis
 ## Files
 
 - `src/ui/index.ts` `createUI(root)`, all states. `dom.ts` small building blocks, `section.ts` the terrain line, `copy.ts` every word,
-  `ui.css` all styling and timing.
+  `ui.css` all styling and timing. `touch.ts` the buttons and the screen lock. `src/sim/input.ts` reads the drags and pinches.
 - `src/ui/section-data.ts` 704 heights every 15 m, 10.5 km: up the valley floor, then straight to the Jungfrau. From swissALTI3D,
   made by `tools/tests/ui/section.py`.
 - `public/fonts/special-gothic.woff2` 59 kB, 220 glyphs, variable `wght` 400 to 700 and `wdth` 75 to 125. Its tabular figures keep
@@ -52,6 +62,7 @@ ui.setExits(exitFile.exits, index);  // takes the entries of public/world/exits.
 ui.setWeathers(list, index);         // [{ id, label }], one quiet line, title screen only
 ui.update(state);                    // every frame, after the sim, before state.events is cleared
 ui.showError(title, detail);         // stays
+ui.showUnsupported(reason);          // GPU error, with advice for the current device
 ui.dispose();
 ```
 

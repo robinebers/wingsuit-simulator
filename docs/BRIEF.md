@@ -21,14 +21,16 @@ Stechelberg (-2500, 2300), Lauterbrunnen village (-2000, -3200), Kleine Scheideg
 
 ### File formats
 
-- **Height tiles** `public/world/height_<L>_<tx>_<ty>.hz`, 2048² samples per tile, `tx` counts east and `ty` counts south.
-  u16 value, `metres = min + v * (max - min) / 65535` with `min`/`max` per level in the manifest. Encoding: residual
-  `r = v - (left + up - upleft)` modulo 65536 inside the tile (missing neighbours are 0), reinterpreted as i16 and
-  zigzagged to u16, all low bytes first and then all high bytes, then one gzip stream.
-- **Colour tiles** `public/world/color_<L>_<tx>_<ty>.webp`, 2048² pixels. The texel is **de-lit surface albedo**, sRGB encoded.
+- **Height tiles** `public/world/height_<L>_<tx>_<ty>.bin`, 1024² samples per tile, `tx` counts east and `ty` counts south.
+  u16 value, `metres = min + v * (max - min) / 65535` with `min`/`max` per level in the manifest. The encoding is ours, see
+  `docs/assets/heights.md`.
+- **Colour tiles** `public/world/photo_<L>_<tx>_<ty>.avif`, 2048² pixels, for L0 with 8 more on every side that repeat the neighbours. The
+  texel is **de-lit surface albedo**, sRGB encoded.
   Sane linear albedo: fresh snow 0.8 to 0.9, limestone 0.25 to 0.4, meadow about 0.08 to 0.14, spruce forest 0.03 to 0.06.
-- **Surface class tiles** `public/world/surf_<L>_<tx>_<ty>.gz`, 2048² u8 per tile, gzip, on the *height* raster grid (L0 and L1).
+- **Surface class tiles** `public/world/classes_<L>_<tx>_<ty>.bin`, 2048² u8 per tile on the *height* raster grid, encoding in
+  `docs/assets/imagery.md`.
   0 rock, 1 scree, 2 snow, 3 glacier ice, 4 grass, 5 forest floor, 6 dirt or gravel road, 7 asphalt, 8 water, 9 building, 10 riverbed.
+- **L1 inside L0** is not in the files: the loaders make heights and classes there from L0, see `inner` in the manifests.
 - **Manifests** `public/world/<area>.json` describe each producer's files (extent, cell, min, max, counts, tile lists).
 - **Meshes** are plain `.glb` (no Draco, no meshopt). Forward is -Z, up is +Y, metres.
 - Custom binaries are little-endian and documented in `docs/assets/<area>.md`.

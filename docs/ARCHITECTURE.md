@@ -13,8 +13,39 @@ Registration order: terrain, ground, trees, buildings, pilot, life, water, weath
 A module is the default export of `src/render/<name>/index.ts`: `export default function create(): Module`. It is picked up as
 soon as the file exists. A module that throws is dropped or skipped with a console error; the rest keeps running.
 
-URL flags: `?off=trees,sky`, `?only=terrain,lighting,sky,post`, `?scale=0.5` (render scale), `?dpr=1`. If another module is
+URL flags: `?off=trees,sky`, `?only=terrain,lighting,sky,post`, `?scale=0.5` (render scale), `?dpr=1`, `?pace=off`. If another module is
 broken while you work, switch it off and carry on.
+
+## How the game starts
+
+The first picture comes as early as it can look finished, and everything else follows while the title is up.
+
+1. `main.ts` asks for the device, the workers, the sound device and all code at once. `pipelines` of every module runs as soon as the device exists.
+2. `World.load` fetches heights, classes and the photos of L1 to L3, and the photo tiles of L0 around the first exit. Photo tiles of L1 to L3
+   that the first view of the title does not show come with half their resolution, and the rest of it after the first picture (`docs/assets/imagery.md`).
+3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
+   `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `src/engine/compile.ts`: terrain,
+   pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
+   Its files carry a `rank` and wait until those of the first picture are there (`docs/assets/assets.md`).
+4. Warm frames: only `update` and `prepare` run (`f.warm`), one after the other, until `eng.pending` is 0. A module that builds its surroundings
+   over several frames says in `pending` how much is left, and does as much as the GPU takes while `f.warm` is set.
+5. A few hidden frames let the exposure settle, then the loading screen goes.
+
+What comes later must not cost a frame: download and decode in workers, spread uploads and GPU work over frames, compile pipelines beforehand.
+While the game starts, write whatever has megabytes with `inTurn()` from `src/engine/assets`: a write that finds no room in the browser's memory for commands stops
+the page until there is some.
+
+## Even frames
+
+`src/app/pace.ts` keeps the rhythm of the display. Frame times are whole beats, so motion stays even when a callback comes late. When the GPU cannot fill every
+beat, the render scale goes down a little, and up again when there is room. Before that shows, to 60 % for 60 frames per second and 75 % for 120, every second
+beat gets a frame instead. A page can also miss beats although the GPU has time. Fewer pixels are tried against that once, and come back when they do not help.
+So the render scale changes at any time during a flight. `eng.setScale()` makes no new targets: the picture then fills only the upper left part of them, and
+every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
+your own passes on the targets.
+`?scale=` and `?pace=off` switch it off, and the tools always do.
+
+On a phone the canvas has at most two pixels per CSS pixel. Its three cannot be told apart, but upscaling, motion blur and bloom would work on all of them.
 
 ## Bind groups
 
@@ -27,6 +58,16 @@ broken while you work, switch it off and carry on.
 Unused group 1 in a G-buffer pipeline: put an empty bind group layout there. WGSL has `#include "path from src"`, `#if NAME`, `@{NAME}`
 (`src/engine/wgsl.ts`); compile with `eng.shader(path, defines)`, errors point at the real file and line.
 Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl`, `shaders/gbuffer.wgsl`.
+
+## Compiling
+
+`src/engine/compile.ts` stands behind `create*PipelineAsync` of the device, nobody has to call it. It takes the loaders first,
+then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices
+of their own and then takes them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives
+every pipeline its own layouts without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the
+pipeline. And `unroll.ts` writes out the short loops of the shaders in `UNROLLED`, because Safari counts the rounds of each in memory, which can
+make a shader twice as slow. It needs loops like `for (var i = 0; i < 4; i++)` with bounds that are numbers or constants, and `break` or `continue`
+only as the end of an `if` without `else`. `?compile=safari` does all that in Chrome, for tests.
 
 ## Conventions
 
@@ -43,8 +84,17 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 - **r16unorm / rg16unorm textures are not filterable in Chrome** (an earlier note said otherwise). Heights go through `sampleHeight()`,
   `groundHeight()` and friends in `shaders/world.wgsl`, which filter by hand; your own 16-bit unorm textures need sampleType
   `unfilterable-float` and `textureLoad`. r32float is filterable here, rgba16float too.
-- Never allocate GPU objects per frame when you can keep them. Create pipelines with the async variants in `init`.
-- Create size-dependent textures in `resize`; it runs again when resolution or quality changes.
+- Never allocate GPU objects per frame when you can keep them, and no large JavaScript objects either: collecting them makes frames late. Create bind group layouts and pipelines (async variants) in `pipelines(eng)`:
+  it runs as soon as the device exists, long before the world files are there. `init(eng, compiled)` loads and creates resources, and awaits
+  `eng.loaded` before it reads the world and `compiled` before it uses a pipeline of its own.
+- Compile time decides how long a first visit takes. In Safari's engine nearly all of it goes into **kinds of textures**: sample type or
+  storage access, plus dimension. Every kind that an entry point uses costs 0.35 s on an M1, code hardly anything. So use few kinds per
+  entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
+  Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
+  Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
+- `discard` does not end a shader: Chrome computes the rest for the discarded pixels as well. Where much follows, write `discard; return Out();`.
+- Create size-dependent textures in `resize`, as large as `eng.targets.hdr`; it runs again when the display changes, not when the render scale does.
+- The alpha of `eng.targets.hdr` belongs to the sky: 0, or the distance of the cloud in front of an opaque surface, for the motion vectors of post.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.
 
 ## Who owns what
@@ -87,8 +137,9 @@ into rain below the freezing level, showers with clearing sun, a storm front wit
 ## Data
 
 `eng.world` (`src/engine/world.ts`) holds the real rasters, on the GPU through group 0 and on the CPU: `height[]`, `color[]`, `surf[]`, `bounds[]`
-(min/max height pyramids), `rasters[]` (u16 heights) and `classes[]` (surface classes with roads, water and houses merged in). L0 has 1 m heights and 0.5 m
-de-lit colour in the flight corridor; L1, L2, L3 reach out to 131 km.
+(min/max height pyramids), `rasters[]` (u16 heights) and `classes[]` (surface classes with roads, water and houses merged in, two per byte). L0 has 1 m heights and 0.5 m
+de-lit colour in the flight corridor; L1, L2, L3 reach out to 131 km. The photo of L0 is the only raster that is not kept as a whole: `src/engine/photo.ts`
+holds the tiles around the camera in an atlas. Read ground colour with `groundColor()` or `photoColor()` (`shaders/world.wgsl`), never from `color[0]` directly.
 Asset loading helpers (BC7 encoder, mips, layer arrays, GLB) are in `src/engine/assets/`.
 
 Default sun: azimuth 128°, elevation 36° (late summer morning: west wall, waterfalls and valley floor lit, Jungfrau exit backlit).

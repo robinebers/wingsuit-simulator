@@ -22,21 +22,26 @@ export class Bolt {
   private age = 0;
   private lit = false;
 
-  async init(eng: Engine): Promise<void> {
-    const d = eng.device;
+  private layout!: GPUBindGroupLayout;
+
+  init(eng: Engine): void {
     this.uniform = eng.buffer('bolt', 32, GPUBufferUsage.UNIFORM);
     this.segments = eng.buffer('bolt segments', this.data.byteLength, GPUBufferUsage.STORAGE);
+    this.group = eng.device.createBindGroup({ layout: this.layout, entries: [this.uniform, this.segments].map((buffer, binding) => ({ binding, resource: { buffer } })) });
+  }
+
+  async pipelines(eng: Engine): Promise<void> {
+    const d = eng.device;
     const V = GPUShaderStage.VERTEX;
-    const layout = d.createBindGroupLayout({
+    this.layout = d.createBindGroupLayout({
       label: 'bolt',
       entries: [{ binding: 0, visibility: V, buffer: {} }, { binding: 1, visibility: V, buffer: { type: 'read-only-storage' } }],
     });
-    this.group = d.createBindGroup({ layout, entries: [this.uniform, this.segments].map((buffer, binding) => ({ binding, resource: { buffer } })) });
     const module = eng.shader('render/weather/bolt.wgsl');
     // Where two pieces overlap the brighter one counts, otherwise every joint would be a bright dot.
     const max: GPUBlendComponent = { operation: 'max', srcFactor: 'one', dstFactor: 'one' };
     this.pipeline = await d.createRenderPipelineAsync({
-      label: 'bolt', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, layout),
+      label: 'bolt', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.layout),
       vertex: { module }, fragment: { module, targets: [{ format: HDR_FORMAT, blend: { color: max, alpha: max } }] },
       primitive: { topology: 'triangle-strip' }, depthStencil: TRANSPARENT_DEPTH,
     });

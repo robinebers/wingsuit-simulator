@@ -1,5 +1,7 @@
 import type { Vec3 } from '../game/state';
+import { classIn } from '../engine/assets/decode';
 import type { CliffField } from './cliffs';
+import { buildGrid, cellAt, housesIntoGrid, sortIntoGrid, type GridData } from './grid';
 
 // The world as the physics sees it: ground, trees, buildings and cables, all queried on the CPU.
 // Every query is a pure function of position. Rasters are row 0 north, column 0 west, pixel-is-area.
@@ -16,7 +18,7 @@ export interface HeightRaster {
   z0: number;
   min?: number;
   max?: number;
-  /** Surface class per sample on the same grid, see the brief. */
+  /** Surface class per sample on the same grid, see the brief. Two per byte, read with classIn(). */
   surface?: Uint8Array;
   /** Result of buildPyramid(), when it was already made in a worker. */
   pyramid?: Pyramid;
@@ -31,11 +33,13 @@ export interface Pyramid {
 export interface TreeData {
   x: ArrayLike<number>;
   z: ArrayLike<number>;
-  /** Ground elevation at the trunk. Taken from the terrain when left out. */
-  y?: ArrayLike<number>;
+  /** Elevation of the foot. Taken from the terrain where it is NaN, once somebody comes near. */
+  y?: Float32Array;
   height: ArrayLike<number>;
   /** Crown radius. */
   radius: ArrayLike<number>;
+  /** Result of sortIntoGrid(), when it was already made in a worker. */
+  grid?: GridData;
 }
 /** Upright prisms. Ring i uses points start[i] .. start[i + 1] of `points` (x, z pairs). */
 export interface BuildingData {
@@ -43,6 +47,8 @@ export interface BuildingData {
   start: ArrayLike<number>;
   base: ArrayLike<number>;
   top: ArrayLike<number>;
+  /** Result of housesIntoGrid(), when it was already made in a worker. */
+  grid?: GridData;
 }
 /** Ropes, pylons and masts as capsules: ax, ay, az, bx, by, bz, radius per piece. */
 export type CableData = ArrayLike<number>;
@@ -157,6 +163,19 @@ class Level {
     return x - r > this.loX && x + r < this.hiX && z - r > this.loZ && z + r < this.hiZ;
   }
 
+  /** Highest sample in and around a square. */
+  highest(x: number, z: number, side: number): number {
+    const { mips, widths, heights } = this.pyr;
+    let m = 0;
+    while (BLOCK * this.cell * (1 << m) < side && m < mips.length - 1) m++;
+    const s = BLOCK * this.cell * (1 << m), w = widths[m], h = heights[m];
+    const at = (v: number, n: number) => Math.min(n - 1, Math.max(0, Math.floor(v / s)));
+    const i0 = at(x - this.ox, w), i1 = at(x + side - this.ox, w), j0 = at(z - this.oz, h), j1 = at(z + side - this.oz, h);
+    let v = -Infinity;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) v = Math.max(v, mips[m][j * w + i]);
+    return this.offset + v * this.scale;
+  }
+
   sample(x: number, z: number): number {
     let u = (x - this.ox) * this.inv, v = (z - this.oz) * this.inv;
     u = u < 0 ? 0 : u > this.w - 1.001 ? this.w - 1.001 : u;
@@ -229,50 +248,24 @@ function triangle(
   }
 }
 
-/** Uniform grid over the outer level with the highest top per cell. Items may sit in several cells. */
+/** A grid and how to search it. Tops that nobody knows yet are worked out by `measure` on the first visit. */
 class Grid {
-  cell: number;
-  n: number;
-  half: number;
-  start: Uint32Array;
-  items: Uint32Array;
-  top: Float32Array;
-  /** How far items may stick out of the cells that hold them. */
-  pad = 0;
-
-  /** `box(i)` writes minX, maxX, minZ, maxZ, topY of item i into its argument. */
-  constructor(count: number, cell: number, half: number, box: (i: number, b: Float64Array) => void) {
-    this.cell = cell;
-    this.half = half;
-    this.n = Math.ceil((2 * half) / cell);
-    const n = this.n, b = new Float64Array(5);
-    this.start = new Uint32Array(n * n + 1);
-    this.top = new Float32Array(n * n).fill(-1e9);
-    const each = (f: (k: number, i: number) => void) => {
-      for (let i = 0; i < count; i++) {
-        box(i, b);
-        const i0 = this.at(b[0]), i1 = this.at(b[1]), j0 = this.at(b[2]), j1 = this.at(b[3]);
-        for (let j = j0; j <= j1; j++) for (let c = i0; c <= i1; c++) f(j * n + c, i);
-      }
-    };
-    each((k) => {
-      this.start[k + 1]++;
-      if (b[4] > this.top[k]) this.top[k] = b[4];
-    });
-    for (let k = 0; k < n * n; k++) this.start[k + 1] += this.start[k];
-    this.items = new Uint32Array(this.start[n * n]);
-    const fill = this.start.slice();
-    each((k, i) => {
-      this.items[fill[k]++] = i;
-    });
+  readonly g: GridData;
+  private measure: (cell: number) => void;
+  private highest: (x: number, z: number, side: number) => number;
+  constructor(g: GridData, measure: (cell: number) => void = () => {}, highest: (x: number, z: number, side: number) => number = () => Infinity) {
+    this.g = g;
+    this.measure = measure;
+    this.highest = highest;
   }
-  at(v: number): number {
-    const i = Math.floor((v + this.half) / this.cell);
-    return i < 0 ? 0 : i >= this.n ? this.n - 1 : i;
+  at(v: number): number { return cellAt(this.g, v); }
+  top(cell: number): number {
+    if (Number.isNaN(this.g.top[cell])) this.measure(cell);
+    return this.g.top[cell];
   }
   /** Calls f for every item in cells that could hold something nearer than sqrt(bestD2). */
   visit(x: number, y: number, z: number, f: (i: number) => void): void {
-    const p = this.pad, r = Math.sqrt(bestD2) + p, n = this.n, c = this.cell;
+    const { pad: p, n, cell: c, half, start, items, top, reach } = this.g, r = Math.sqrt(bestD2) + p;
     const i0 = this.at(x - r), i1 = this.at(x + r), j0 = this.at(z - r), j1 = this.at(z + r);
     // The cells around the closest point so far come first: they shrink the search to almost nothing.
     const ic = this.at(bestX), jc = this.at(bestZ);
@@ -281,26 +274,36 @@ class Grid {
       const b0 = pass ? j0 : Math.max(j0, jc - 1), b1 = pass ? j1 : Math.min(j1, jc + 1);
       for (let j = b0; j <= b1; j++) for (let i = a0; i <= a1; i++) {
         if (pass && Math.abs(i - ic) < 2 && Math.abs(j - jc) < 2) continue;
-        const k = j * n + i, s = this.start[k], e = this.start[k + 1];
+        const k = j * n + i, s = start[k], e = start[k + 1];
         if (s === e) continue;
-        const x0 = i * c - this.half - p, x1 = x0 + c + 2 * p, z0 = j * c - this.half - p, z1 = z0 + c + 2 * p;
+        const x0 = i * c - half - p, x1 = x0 + c + 2 * p, z0 = j * c - half - p, z1 = z0 + c + 2 * p;
         const dx = x < x0 ? x0 - x : x > x1 ? x - x1 : 0;
         const dz = z < z0 ? z0 - z : z > z1 ? z - z1 : 0;
-        const dy = y > this.top[k] ? y - this.top[k] : 0;
-        if (dx * dx + dy * dy + dz * dz >= bestD2) continue;
-        for (let q = s; q < e; q++) f(this.items[q]);
+        const flat = dx * dx + dz * dz;
+        if (flat >= bestD2) continue;
+        if (Number.isNaN(top[k])) {
+          const most = this.highest(i * c - half, j * c - half, c) + reach![k];
+          if (y > most && flat + (y - most) ** 2 >= bestD2) continue;
+          this.measure(k);
+        }
+        const dy = y > top[k] ? y - top[k] : 0;
+        if (flat + dy * dy >= bestD2) continue;
+        for (let q = s; q < e; q++) f(items[q]);
       }
     }
   }
 }
+
+/** Half the side of the square with trees, houses and ropes. */
+const HALF = 8192;
 
 export class SimWorld {
   /** False positives cost lives: thin outer twigs bend, so a crash needs this share of the crown. */
   static readonly CROWN_CORE = 0.7;
   readonly levels: Level[];
   readonly data: WorldData;
-  readonly treeCount: number;
-  private trees: Required<TreeData> | undefined;
+  treeCount = 0;
+  private trees: (TreeData & { y: Float32Array }) | undefined;
   private treeGrid: Grid | undefined;
   private cables: CableData | undefined;
   private cableGrid: Grid | undefined;
@@ -326,7 +329,7 @@ export class SimWorld {
       const s = extra.surfaces?.[i];
       heights.push({
         data: r.data, width: r.samples, height: r.samples, cell: size / r.samples, x0, z0, min: r.min, max: r.max, pyramid: r.peaks,
-        surface: s && s.length === r.data.length ? s : undefined,
+        surface: s && s.length * 2 === r.data.length ? s : undefined,
       });
     });
     return new SimWorld({ ...extra, heights });
@@ -337,47 +340,56 @@ export class SimWorld {
     this.data = data;
     this.cliffs = data.cliffs;
     this.levels = data.heights.map((r) => new Level(r));
-    const half = 8192;
-    let t: Required<TreeData> | undefined;
-    if (data.trees) {
-      const { x, z } = data.trees;
-      t = this.trees = { ...data.trees, y: data.trees.y ?? Float32Array.from({ length: x.length }, (_, i) => this.ground(x[i], z[i])) };
-    }
-    this.treeCount = t ? t.x.length : 0;
-    if (t && this.treeCount) {
-      this.treeGrid = new Grid(this.treeCount, 32, half, (i, b) => {
-        // Trees go into the cell of their trunk only. visit() pads by the largest crown.
-        b[0] = b[1] = t.x[i];
-        b[2] = b[3] = t.z[i];
-        b[4] = t.y[i] + t.height[i];
-      });
-      for (let i = 0; i < this.treeCount; i++) if (t.radius[i] > this.treeGrid.pad) this.treeGrid.pad = t.radius[i];
-    }
+    this.addTrees(data.trees);
+    this.addHouses(data.buildings);
     const c = (this.cables = data.cables);
     if (c && c.length) {
-      this.cableGrid = new Grid(c.length / CAPSULE, 64, half, (i, b) => {
+      this.cableGrid = new Grid(buildGrid(c.length / CAPSULE, 64, HALF, (i, b) => {
         const k = i * CAPSULE, r = c[k + 6];
         b[0] = Math.min(c[k], c[k + 3]) - r;
         b[1] = Math.max(c[k], c[k + 3]) + r;
         b[2] = Math.min(c[k + 2], c[k + 5]) - r;
         b[3] = Math.max(c[k + 2], c[k + 5]) + r;
         b[4] = Math.max(c[k + 1], c[k + 4]) + r;
-      });
+      }));
     }
-    const h = (this.houses = data.buildings);
-    if (h && h.base.length) {
-      this.houseGrid = new Grid(h.base.length, 64, half, (i, b) => {
-        b[0] = b[2] = Infinity;
-        b[1] = b[3] = -Infinity;
-        for (let k = h.start[i]; k < h.start[i + 1]; k++) {
-          b[0] = Math.min(b[0], h.points[k * 2]);
-          b[1] = Math.max(b[1], h.points[k * 2]);
-          b[2] = Math.min(b[2], h.points[k * 2 + 1]);
-          b[3] = Math.max(b[3], h.points[k * 2 + 1]);
-        }
-        b[4] = h.top[i];
-      });
+  }
+
+  addTrees(t?: TreeData): void {
+    if (!t?.x.length) return;
+    const n = (this.treeCount = t.x.length);
+    this.trees = { ...t, y: t.y ?? new Float32Array(n).fill(NaN) };
+    let widest = 0;
+    if (!t.grid) for (let i = 0; i < n; i++) widest = Math.max(widest, t.radius[i]);
+    // Trees go into the cell of their trunk only. visit() pads by the largest crown.
+    this.treeGrid = new Grid(t.grid ?? sortIntoGrid(t, 32, HALF, widest), (cell) => this.measureTrees(cell), (x, z, side) => this.highest(x, z, side));
+  }
+  addHouses(h?: BuildingData): void {
+    if (!h?.base.length) return;
+    this.houses = h;
+    this.houseGrid = new Grid(h.grid ?? housesIntoGrid(h, HALF));
+  }
+
+  /** Stands the trees of a cell on the ground. For all of them at once this would hold up the start. */
+  private measureTrees(cell: number): void {
+    const { start, items, top } = this.treeGrid!.g, t = this.trees!;
+    let highest = -1e9;
+    for (let q = start[cell]; q < start[cell + 1]; q++) {
+      const i = items[q];
+      if (Number.isNaN(t.y[i])) t.y[i] = this.ground(t.x[i], t.z[i]);
+      highest = Math.max(highest, t.y[i] + t.height[i]);
     }
+    top[cell] = highest;
+  }
+
+  /** No ground in this square is higher. Cheap and a little too high. */
+  private highest(x: number, z: number, side: number): number {
+    let most = -1e9;
+    for (const l of this.levels) {
+      most = Math.max(most, l.highest(x, z, side));
+      if (l.covers(x + side / 2, z + side / 2, side / 2)) break;
+    }
+    return most;
   }
 
   private levelAt(x: number, z: number): Level {
@@ -408,12 +420,13 @@ export class SimWorld {
     let top = Math.max(this.ground(x, z, y), this.roof(x, z));
     const g = this.treeGrid, t = this.trees;
     if (!g || !t) return top;
+    const { n: side, start, items } = g.g;
     const i0 = g.at(x - 9), i1 = g.at(x + 9), j0 = g.at(z - 9), j1 = g.at(z + 9);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * g.n + i;
-      if (g.top[k] <= top) continue;
-      for (let q = g.start[k]; q < g.start[k + 1]; q++) {
-        const n = g.items[q], h = t.y[n] + t.height[n], r = t.radius[n] + 4;
+      const k = j * side + i;
+      if (g.top(k) <= top) continue;
+      for (let q = start[k]; q < start[k + 1]; q++) {
+        const n = items[q], h = t.y[n] + t.height[n], r = t.radius[n] + 4;
         if (h > top && (t.x[n] - x) ** 2 + (t.z[n] - z) ** 2 < r * r) top = h;
       }
     }
@@ -444,7 +457,7 @@ export class SimWorld {
     }
     for (const l of this.levels) {
       if (!l.surface || !l.covers(x, z, 0)) continue;
-      return l.surface[Math.round((z - l.oz) * l.inv) * l.w + Math.round((x - l.ox) * l.inv)];
+      return classIn(l.surface, Math.round((z - l.oz) * l.inv) * l.w + Math.round((x - l.ox) * l.inv));
     }
     const n = this.normal(x, z, 4, [0, 0, 0]);
     if (n[1] < 0.62) return SURFACE.rock;
@@ -456,10 +469,10 @@ export class SimWorld {
   roof(x: number, z: number): number {
     const g = this.houseGrid, h = this.houses;
     if (!g || !h) return -Infinity;
-    const k = g.at(z) * g.n + g.at(x);
+    const { n, start, items } = g.g, k = g.at(z) * n + g.at(x);
     let best = -Infinity;
-    for (let q = g.start[k]; q < g.start[k + 1]; q++) {
-      const i = g.items[q];
+    for (let q = start[k]; q < start[k + 1]; q++) {
+      const i = items[q];
       if (h.top[i] > best && this.ringDistance(i, x, z) <= 0) best = h.top[i];
     }
     return best;
@@ -697,13 +710,14 @@ export class SimWorld {
   crown(x: number, y: number, z: number): number {
     const g = this.treeGrid, t = this.trees;
     if (!g || !t) return 0;
+    const { n: side, start, items } = g.g;
     let deep = 0;
     const i0 = g.at(x - 6), i1 = g.at(x + 6), j0 = g.at(z - 6), j1 = g.at(z + 6);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const k = j * g.n + i;
-      if (y > g.top[k]) continue;
-      for (let q = g.start[k]; q < g.start[k + 1]; q++) {
-        const n = g.items[q], H = t.height[n], up = y - t.y[n];
+      const k = j * side + i;
+      if (y > g.top(k)) continue;
+      for (let q = start[k]; q < start[k + 1]; q++) {
+        const n = items[q], H = t.height[n], up = y - t.y[n];
         if (up > H || up < 0) continue;
         const rho = Math.sqrt((x - t.x[n]) ** 2 + (z - t.z[n]) ** 2);
         const r = Math.max(0.25, t.radius[n] * SimWorld.CROWN_CORE * (up < H * 0.12 ? 0 : (H - up) / (H * 0.88)));
