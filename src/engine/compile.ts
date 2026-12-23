@@ -14,6 +14,8 @@ interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: num
 const WORKERS = Math.min(6, navigator.hardwareConcurrency || 4);
 /** Longest wait for one pipeline of a worker, ms. The slowest took 3.9 s on a busy M1. */
 const PATIENCE = 15e3;
+/** Workers without work stay this long, ms. The next module often asks a moment later, and each worker has to open a device first. */
+const IDLE = 1500;
 /** Pipelines that a browser without workers gets at once: one per core. Whatever else it has to compile, for example to draw the page, waits behind them. */
 const AT_ONCE = navigator.hardwareConcurrency || 4;
 /** The first picture waits for these modules. The others join it when they are ready, which takes longer only when the browser compiles them for the first time. */
@@ -30,6 +32,7 @@ export class Compiler {
   private queue: Request[] = [];
   private running = 0;
   private lanes: Lane[] = [];
+  private idle = 0;
   private sources: Sources = { entries: new WeakMap(), groups: new WeakMap(), code: new WeakMap() };
   private slim?: Slim;
   private compute: GPUDevice['createComputePipelineAsync'];
@@ -94,7 +97,8 @@ export class Compiler {
         if (!lane) break;
         void this.ahead(lane, this.queue.shift()!);
       }
-      if (!this.queue.length && this.lanes.every((l) => !l.busy)) for (const l of this.lanes.splice(0)) l.end();
+      clearTimeout(this.idle);
+      if (!this.queue.length && this.lanes.every((l) => !l.busy)) this.idle = setTimeout(() => { for (const l of this.lanes.splice(0)) l.end(); }, IDLE);
     }
   }
 
