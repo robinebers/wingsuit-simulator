@@ -60,6 +60,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   let shadowKey: unknown[] = [];
   let buildY = [0, 1, 2, 3, 0, 1];
   let sunKey = '';
+  let drift = [0, 0]; // of the air in the last frame
   let inCloud = 0;
   let block = 3, inside = false, sinceCut = 0;
   let drawn: [number, number] = [1, 1]; // render size of the last frame
@@ -283,9 +284,10 @@ export default function createSky(): Module & { readonly debug: Record<string, u
         alone(eng, 'sky terrain features', (pass) => run('feat', pass, [MAP, MAP], g.feat));
         phase = -1;
       }
-      // A camera cut or a jump of the sun must not show stale clouds.
+      // A camera cut or a jump of the sun must not show stale clouds. A new run starts under another piece of sky.
       const key = `${f.state.sunAzimuth.toFixed(2)},${f.state.sunElevation.toFixed(2)},${w.preset}`;
-      if (f.cut && key !== sunKey) phase = -1;
+      if ((f.cut && key !== sunKey) || Math.hypot(w.drift[0] - drift[0], w.drift[1] - drift[1]) > 300) phase = -1;
+      drift = [w.drift[0], w.drift[1]];
       if (phase < 0) sunKey = key;
 
       const back = 1 - front;
