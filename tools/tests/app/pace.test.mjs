@@ -5,7 +5,7 @@ let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
 /** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power, jitter = how late callbacks are, ms, hiccup = share of the beats without a callback. */
 function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2, hiccup = 0 }) {
-  const p = new Pace({ full, least, blind: !timestamps }), beat = 1000 / hz, changes = [];
+  const p = new Pace({ full, least }), beat = 1000 / hz, changes = [];
   let now = 0, done = 0, late = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
   for (let b = 0; now < seconds * 1000; b++) {
     now += beat;

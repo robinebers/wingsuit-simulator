@@ -12,8 +12,6 @@ export interface PaceOptions {
   full: number;
   /** Lowest render scale, for displays or GPUs where nothing else keeps the rhythm. */
   least: number;
-  /** GPU times will not come. Then only the beats tell whether a frame fits. */
-  blind?: boolean;
 }
 
 /** A frame may take this share of its time, the rest is for whatever else the machine does. */
@@ -28,6 +26,8 @@ const EARLY = 0.35;
 const ROUNDED = 1.1;
 /** GPU times are known a few frames late: this many still belong to the scale before. */
 const LATE = 5;
+/** After so many frames without a GPU time none will come. Then only the beats tell whether a frame fits. */
+const SILENT = 60;
 
 export class Pace {
   scale: number;
@@ -51,6 +51,7 @@ export class Pace {
   /** GPU times of the last frames. */
   private times: number[] = [];
   private skip = 0;
+  private silent = 0;
   /** Seconds of play. */
   private clock = 0;
   /** When it was last checked how many frames missed their beat, how many there were since then, and how many did. */
@@ -93,7 +94,7 @@ export class Pace {
     if (this.passed < this.every) return 0;
     const since = now - this.drawn, behind = this.passed > this.every;
     if (since < 250 && behind) this.missed++;
-    if (this.o.blind && since < 250) this.gpu(this.beat * (behind ? this.passed : this.every / 2));
+    if (++this.silent > SILENT && since < 250) this.took(this.beat * (behind ? this.passed : this.every / 2));
     this.judge(since);
     if (since > 100) this.at = now;
     const time = since > 100 ? 100 : this.at - this.drawnAt;
@@ -105,6 +106,11 @@ export class Pace {
 
   /** GPU milliseconds of a frame. */
   gpu(ms: number) {
+    this.silent = 0;
+    this.took(ms);
+  }
+
+  private took(ms: number) {
     if (this.skip > 0) this.skip--;
     else if (ms > 0) this.times.push(ms);
   }
