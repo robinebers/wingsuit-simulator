@@ -7,7 +7,7 @@ Code in `src/engine/assets/`, usage example at the top of its `index.ts`. It dep
 | Data | Call | Result |
 |---|---|---|
 | `height_*.bin` | `loadHeightLevel(device, level, onProgress, { finer, half })` | `texture` r16unorm with averaged mips, `minmax` rg16unorm from 16 x 16 samples up, `cpu` samples, `peaks` for the simulation. A level with `inner` takes that part from `finer`, which was loaded with `half` |
-| `classes_*.bin` | `loadSurfaceLevel(device, level, onProgress, { finer, half })` | `texture` r8uint, `cpu` classes |
+| `classes_*.bin` | `loadSurfaceLevel(device, level, onProgress, { finer, half })` | `texture` r8uint and `cpu`, two classes per byte: `classTexel()` in `world.wgsl` and `classIn()` in `decode.ts` read them |
 | `photo_*.avif` | `loadColorLevel(device, level, { onProgress })` | bc7-rgba-unorm-srgb with all mips, alpha has no meaning |
 | material colour + height | `loadLayerArray(device, urls, { kind: 'detail-height' })` | bc7-rgba-unorm array, with `srgb: true` bc7-rgba-unorm-srgb |
 | material normal, roughness, occlusion | `loadLayerArray(device, urls, { kind: 'normal-rough-ao' })` | bc7-rgba-unorm array |

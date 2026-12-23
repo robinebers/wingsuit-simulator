@@ -27,31 +27,18 @@ fn guessClass(p: vec2f) -> u32 {
   return SCREE;
 }
 
-fn classOf(l: u32, q: vec2i) -> u32 {
-  switch (l) {
-    case 0u: { return textureLoad(surfL0, clamp(q, vec2i(0), vec2i(textureDimensions(surfL0)) - 1), 0).r; }
-    case 1u: { return textureLoad(surfL1, clamp(q, vec2i(0), vec2i(textureDimensions(surfL1)) - 1), 0).r; }
-    default: { return textureLoad(surfL2, clamp(q, vec2i(0), vec2i(textureDimensions(surfL2)) - 1), 0).r; }
-  }
-}
-fn classSamples(l: u32) -> f32 {
-  switch (l) {
-    case 0u: { return f32(textureDimensions(surfL0).x); }
-    case 1u: { return f32(textureDimensions(surfL1).x); }
-    default: { return f32(textureDimensions(surfL2).x); }
-  }
-}
+fn classOf(l: u32, q: vec2i) -> u32 { return classTexel(l, vec2u(clamp(q, vec2i(0), vec2i(i32(classSamples(l)) - 1)))); }
 
 /** Finest class level that covers p, or 3 when there is none. */
 fn classLevel(p: vec2f) -> u32 {
-  for (var l = 0u; l < 3u; l++) { if (insideLevel(l, p) && classSamples(l) > 1.0) { return l; } }
+  for (var l = 0u; l < 3u; l++) { if (insideLevel(l, p) && classSamples(l) > 1u) { return l; } }
   return 3u;
 }
 
 fn classAt(p: vec2f) -> u32 {
   let l = classLevel(p);
   if (l == 3u) { return guessClass(p); }
-  return classOf(l, vec2i(floor(levelUv(l, p) * classSamples(l))));
+  return classOf(l, vec2i(floor(levelUv(l, p) * f32(classSamples(l)))));
 }
 
 /** Share of every class around p, bilinear, so that borders are soft. */
@@ -59,7 +46,7 @@ fn classMix(p: vec2f) -> ClassMix {
   var w: ClassMix;
   let l = classLevel(p);
   if (l == 3u) { w[guessClass(p)] = 1.0; return w; }
-  let t = levelUv(l, p) * classSamples(l) - 0.5;
+  let t = levelUv(l, p) * f32(classSamples(l)) - 0.5;
   let i = vec2i(floor(t)); let f = fract(t);
   w[min(classOf(l, i), 10u)] += (1.0 - f.x) * (1.0 - f.y);
   w[min(classOf(l, i + vec2i(1, 0)), 10u)] += f.x * (1.0 - f.y);
