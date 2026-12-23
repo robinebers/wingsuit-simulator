@@ -6,24 +6,27 @@
 /** Longest result, in characters. Larger loops do enough per round not to feel the counter, and would take long to compile. */
 const LONGEST = 6000;
 const MOST = 64;
+const LOOP = /\b(?:for|while|loop)\b/;
 const HEAD = /\bfor\s*\(\s*var\s+(\w+)\s*=\s*([^;]+);\s*\1\s*(<=?)\s*([^;]+);\s*\1\s*(?:\+\+|\+=\s*([^;){]+))\s*\)\s*\{/g;
 
 export function unroll(source: string): string {
   const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
   const known = new Map<string, string>();
   for (const [, name, value] of code.matchAll(/\bconst\s+(\w+)\s*(?::\s*[iuf]32)?\s*=\s*(-?[\d.]+[iuf]?)\s*;/g)) known.set(name, value);
-  return write(code, known);
+  const first = write(code, known), keep = [...first.matchAll(/\bfn\s+(\w+)[^{]*\{/g)].filter((m) => LOOP.test(first.slice(m.index + m[0].length, closing(first, m.index + m[0].length))));
+  return keep.length ? write(code, known, new RegExp(`\\b(?:${keep.map((m) => m[1]).join('|')})\\s*\\(`)) : first;
 }
 
-function write(code: string, known: Map<string, string>): string {
+/** `keep` finds calls of functions that have a loop left. A loop with jumps around one stays as it is: written out, the one in the BC7 encoder took a quarter longer. */
+function write(code: string, known: Map<string, string>, keep?: RegExp): string {
   let out = '', at = 0;
   HEAD.lastIndex = 0;
   for (let m: RegExpExecArray | null; (m = HEAD.exec(code)); ) {
     const start = HEAD.lastIndex, end = closing(code, start), name = m[1];
-    const body = write(code.slice(start, end), known), rounds = values(m, known);
+    const body = write(code.slice(start, end), known, keep), rounds = values(m, known);
     const round = rounds && !changes(body, name) ? straight(body) : undefined;
     out += code.slice(at, m.index);
-    if (!round || rounds!.length * round.length > LONGEST) out += `${m[0]}${body}}`;
+    if (!round || rounds!.length * round.length > LONGEST || (round !== body && keep?.test(body))) out += `${m[0]}${body}}`;
     else if (round.includes(STOP)) out += `{ var more = true; ${rounds!.map((v) => `if (more) { let ${name} = ${v}; ${round.replaceAll(STOP, 'more = false;')}}`).join('\n')}}`;
     else out += `{${rounds!.map((v) => `{ let ${name} = ${v}; ${round}}`).join('\n')}}`;
     at = HEAD.lastIndex = end + 1;
