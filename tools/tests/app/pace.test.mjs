@@ -36,6 +36,7 @@ const CASES = [
   ['iPhone that gets warm', { cost: (t) => 13 + 8 * Math.min(1, t / 30), hz: 60, full: 0.83, least: 0.5 }, (r) => r.fps === 60 && r.late < 0.04],
   // What an iPhone reported: 60 only with half the pixels, and slower the hotter it gets.
   ['iPhone, recorded flight', { cost: (t) => 21 + 5 * Math.sin(t / 2.5) + 5 * Math.min(1, t / 60), clock: false, hz: 60, seconds: 120, full: 0.93, least: 0.466, round: 1, keep: 0.9 }, (r) => r.fps === 30 && r.rhythms <= 1 && r.mean > 0.8 && r.late < 0.02],
+  ['the same at 120 Hz', { cost: (t) => 21 + 5 * Math.sin(t / 2.5) + 5 * Math.min(1, t / 60), clock: false, hz: 120, seconds: 120, full: 0.93, least: 0.466, round: 1, keep: 0.9 }, (r) => r.fps === 40 && r.rhythms <= 1 && r.mean > 0.7 && r.late < 0.02],
   ['phone that can do it', { cost: () => 13.5, hz: 60, full: 0.93, least: 0.466, round: 1, keep: 0.9 }, (r) => r.fps === 60 && r.rhythms === 0 && r.mean > 0.75],
   ['cost swings along the flight', { cost: (t) => 6.5 + 1.8 * Math.sin(t / 7), seconds: 180 }, (r) => r.fps === 120 && r.late < 0.04],
   ['sudden forest at 30 s', { cost: (t) => (t < 30 ? 4.4 : 9) }, (r) => r.fps === 120 && r.late < 0.04],

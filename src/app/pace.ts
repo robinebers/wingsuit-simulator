@@ -169,7 +169,7 @@ export class Pace {
       if (fit >= low * 0.97) return this.change(Math.min(this.scale * 0.95, fit));
       if (fit > low * 0.9 && this.scale > low) return this.change(low);
       if (this.every < 4) {
-        this.hope = this.clock - this.raised < (this.every > 1 ? 4 : 20) ? Math.min(60, this.hope * 2) : 2;
+        this.hope = this.clock - this.raised < (frame > 20 ? 4 : 20) ? Math.min(60, this.hope * 2) : 2;
         this.every++;
         return this.change(fits(this.every));
       }
@@ -195,8 +195,9 @@ export class Pace {
       }
     }
     // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does, and when only
-    // every third beat gets a frame there is nothing to lose.
-    const more = this.every > 2 || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08);
+    // every third beat gets a frame there is nothing to lose, except on a phone that would go for 60 frames per second.
+    const free = this.every > 2 && !(keep && frame - this.beat < 20);
+    const more = free || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08);
     if (this.calm < (more ? this.hope : this.patience)) return;
     this.calm = 0;
     if (more) {
