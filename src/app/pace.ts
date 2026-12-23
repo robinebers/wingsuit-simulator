@@ -164,7 +164,7 @@ export class Pace {
     this.frames = this.missed = 0;
     const { blamed } = this;
     this.blamed = undefined;
-    if (late > 0.04 && this.clock > this.deaf) {
+    if (late > 0.04 && ms > 0.6 * frame && this.clock > this.deaf) {
       this.calm = 0;
       // A beat can be missed for other reasons than the pixels. When fewer of them do not help, they come back.
       if (blamed && late > 0.6 * blamed.late) {
@@ -172,19 +172,21 @@ export class Pace {
         this.trust *= 2;
         return this.change(blamed.scale);
       }
-      if (ms > 0.6 * frame && this.scale > low) {
+      if (this.scale > low) {
         this.blamed = { late, scale: this.scale };
         return this.change(Math.max(low, this.scale * 0.85));
       }
     }
     if (this.calm < this.patience) return;
     this.calm = 0;
-    if (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08) {
+    // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does, and when only
+    // every third beat gets a frame there is nothing to lose.
+    if (this.every > 2 || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08)) {
       this.every--;
-      return this.change(fits(this.every));
+      this.tried = 0;
+      return this.change(Math.max(floor(this.every), fits(this.every)));
     }
     if (this.scale < full) {
-      // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does.
       this.tried = this.scale;
       this.change(Math.max(this.scale * 1.06, Math.min(fit, this.scale * 1.15)));
     }

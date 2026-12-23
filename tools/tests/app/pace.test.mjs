@@ -43,6 +43,7 @@ const CASES = [
   ['Safari, 120 Hz, callbacks 4 ms late', { cost: () => 5, round: 1, jitter: 4 }, (r) => r.fps === 120 && r.mean > 0.49 && r.late < 0.01 && Math.abs(r.p.beat - 1000 / 120) < 0.1],
   ['M5 Max, page misses 7 % of the beats', { cost: () => 5.5, hiccup: 0.07 }, (r) => r.fps === 120 && r.mean > 0.49],
   ['Safari on an M1, 10 % missed', { cost: () => 38, fixed: 0.5, hz: 60, full: 1, least: 0.68, round: 1, jitter: 9, hiccup: 0.1 }, (r) => r.fps === 30],
+  ['Safari on an M1, 10 % missed, another program needs the GPU for 3 s', { cost: (t) => (t > 20 && t < 23 ? 70 : 34), fixed: 0.5, hz: 60, full: 1, least: 0.68, round: 1, jitter: 9, hiccup: 0.1 }, (r) => r.fps === 30],
   ['full clock all the time', { cost: () => 8, clock: false }, (r) => r.fps === 120 && r.mean > 0.38 && r.late < 0.03],
 ];
 let bad = 0;
