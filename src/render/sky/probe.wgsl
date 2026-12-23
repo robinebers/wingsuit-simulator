@@ -33,7 +33,7 @@ struct Ray { light: vec4f, dir: vec4f } // a of light = cloud transmittance
       if (e.g > 0.002 && p.y < skyU.volY.w && p.y > skyU.volY.x) {
         let la = textureSampleLevel(lightA, sLinearClamp, uvw, 0.0);
         let seg = exp(-e.g * EXT_SCALE * ds);
-        lum += tr * (1.0 - seg) * (cloudRadiance(l, decodeTau(la.rgb), -log(max(e.b, 0.0025)) / TAU_K, e.r, 0.6, 2.0) + flashRadiance(p));
+        lum += tr * (1.0 - seg) * (cloudRadiance(l, decodeTau(la.rgb), decodeTau1(e.b), e.r, 0.6, 2.0) + flashRadiance(p));
         tr *= seg;
       }
       t += ds;

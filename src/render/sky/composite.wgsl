@@ -26,7 +26,7 @@ fn adapt(c: vec4f, d: vec2f, here: f32) -> vec4f {
   let first = max(2.0 * d.r - d.g, 0.0);
   let part = saturate((here - first) / max(d.g - first, 1.0));
   if (part >= 1.0) { return c; }
-  let t = exp(log(max(c.a, 0.001)) * part);
+  let t = pow(max(c.a, 0.001), part);
   return vec4f(c.rgb / max(1.0 - c.a, 1e-4) * (1.0 - t), t);
 }
 /** Rays that ended on something nearer than this pixel's surface say nothing about the air behind it. */

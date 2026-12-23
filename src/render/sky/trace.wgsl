@@ -116,7 +116,7 @@ fn pilotShadow(rel: vec3f) -> f32 {
         let beyond = textureSampleLevel(lightA, sLinearClamp, volumeUvw(p + frame.sunDir * near * 2.2), 0.0);
         let extra = textureSampleLevel(lightB, sLinearClamp, uvw, 0.0);
         let tau = decodeTau(beyond.rgb);
-        let below = -log(max(extra.b, 0.0025)) / TAU_K;
+        let below = decodeTau1(extra.b);
         var shade = extra.r;
         if (c < -0.5) { shade *= pilotShadow(rel); }
         let toSun = tau.x + nearTau;

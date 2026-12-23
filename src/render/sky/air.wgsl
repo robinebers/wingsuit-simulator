@@ -174,7 +174,7 @@ fn hazeAt(p: vec3f, foot: f32) -> Haze {
         if (ce > 1e-4) {
           let la = textureSampleLevel(lightA, sLinearClamp, uvw, 0.0);
           segCloud = exp(-ce * dt);
-          cloud = cloudRadiance(l, decodeTau(la.rgb), -log(max(e.b, 0.0025)) / TAU_K, e.r, 0.6, 2.0) + flashRadiance(p);
+          cloud = cloudRadiance(l, decodeTau(la.rgb), decodeTau1(e.b), e.r, 0.6, 2.0) + flashRadiance(p);
         }
       }
       all += tc * (airRgb(air4) + more + tp * (1.0 - segCloud) * cloud);

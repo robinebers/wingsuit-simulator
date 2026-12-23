@@ -158,5 +158,6 @@ fn cloudMean(p: vec3f, e: Env, shape: vec2f, soft: f32) -> f32 {
 fn volumeUvw(p: vec3f) -> vec3f { return vec3f(warp(p.xz), volumeW(p.y, skyU.volY, skyU.volW)); }
 /** Distance in metres that is certainly free of cloud. */
 fn decodeGap(a: f32) -> f32 { return 400.0 * a / max(1.0 - a, 1e-3); }
-fn decodeTau(e: vec3f) -> vec3f { return -log(max(e, vec3f(0.0025))) / TAU_K; }
+fn decodeTau(e: vec3f) -> vec3f { return -log2(max(e, vec3f(0.0025))) * (0.6931471805599453 / TAU_K); }
+fn decodeTau1(e: f32) -> f32 { return -log2(max(e, 0.0025)) * (0.6931471805599453 / TAU_K); }
 #endif
