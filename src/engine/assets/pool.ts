@@ -12,7 +12,7 @@ export type Job =
   | { kind: 'height'; url: string; samples: number; half?: { from: Range; to: Range } }
   | { kind: 'classes'; url: string; samples: number; half?: true }
   | { kind: 'image'; url: string }
-  | { kind: 'strips'; url: string; low?: boolean }
+  | { kind: 'strips'; url: string }
   | { kind: 'packed'; url: string; shape: Shape; /** What the file builds on, see unpack(). */ base?: unknown }
   | { kind: 'glb'; url: string };
 
@@ -56,6 +56,8 @@ interface Slot { worker: Worker; active: Set<Pending> }
 const WORKERS = Math.max(2, Math.min(6, (globalThis.navigator?.hardwareConcurrency ?? 4) - 2));
 /** One job can download while the other one decodes. */
 const PER_WORKER = 2;
+/** Further attempts for a file, by its rank. A jump waits for some of rank 1 and 2, nobody for the last ones, and networks come back. */
+const RETRIES = [3, 9, 9, 60];
 const IDLE_MS = 15000;
 /** The next file is asked for within this time when one names another. */
 const QUIET_MS = 50;
@@ -167,7 +169,7 @@ class Pool {
       const p = this.queue.shift()!;
       p.worker = s;
       s.active.add(p);
-      s.worker.postMessage({ id: p.id, job: p.job, low: !!p.o.rank });
+      s.worker.postMessage({ id: p.id, job: p.job, low: !!p.o.rank, retries: RETRIES[p.o.rank ?? 0] });
     }
     if (this.slots.some((s) => s.active.size)) return;
     this.idle = setTimeout(() => this.dispose(), IDLE_MS);

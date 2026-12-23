@@ -34,8 +34,8 @@ export const finerSampler = (device: GPUDevice, mip: number, o: GPUSamplerDescri
 export interface Picture { url: string; options: GradualOptions & { size: [number, number] }; texture: GPUTexture; to: Place }
 
 /** Loads a picture for GradualEncoder and checks its size. */
-export async function loadStrips(url: string, [w, h]: [number, number], o: RunOptions & { low?: boolean } = {}): Promise<Strips> {
-  const picture = await pool.run<'strips'>({ kind: 'strips', url, low: o.low }, o);
+export async function loadStrips(url: string, [w, h]: [number, number], o: RunOptions = {}): Promise<Strips> {
+  const picture = await pool.run<'strips'>({ kind: 'strips', url }, o);
   if (picture.width === w && picture.height === h) return picture;
   for (const s of picture.strips) s.close();
   throw new AssetError(url, `The image has ${picture.width} x ${picture.height} pixels instead of ${w} x ${h}`);
@@ -71,7 +71,7 @@ export class Finer implements Module {
     pool.open(); // at the latest: from now on photos may never pause
     while (this.waiting.length && this.loaded.length < AHEAD) {
       const p = this.waiting.shift()!;
-      const strips = loadStrips(p.url, p.options.size, { low: true });
+      const strips = loadStrips(p.url, p.options.size, { rank: 3 });
       strips.catch(() => {}); // handled when it is its turn
       this.loaded.push({ p, strips });
     }
