@@ -18,7 +18,7 @@ export interface HeightRaster {
   z0: number;
   min?: number;
   max?: number;
-  /** Surface class per sample on the same grid, see the brief. Two per byte, read with classIn(). */
+  /** Surface classes of the same square, see the brief. Two per byte, read with classIn(). Per side one per sample, or a whole multiple of that. */
   surface?: Uint8Array;
   /** Result of buildPyramid(), when it was already made in a worker. */
   pyramid?: Pyramid;
@@ -121,6 +121,8 @@ export function buildPyramid(r: Pick<HeightRaster, 'data' | 'width' | 'height'>)
   return { mips, widths, heights };
 }
 
+const classesPerSample = (surface: Uint8Array, samples: number): number => Math.sqrt((surface.length * 2) / samples);
+
 class Level {
   data: Uint16Array | Float32Array;
   w: number;
@@ -133,6 +135,8 @@ class Level {
   scale: number;
   offset: number;
   surface: Uint8Array | undefined;
+  /** Surface classes per height sample and side: 2 on phones, whose heights are halved. */
+  classes: number;
   pyr: Pyramid;
   loX: number;
   hiX: number;
@@ -151,6 +155,7 @@ class Level {
     this.offset = u16 ? (r.min ?? 0) : 0;
     this.scale = u16 ? ((r.max ?? 65535) - (r.min ?? 0)) / 65535 : 1;
     this.surface = r.surface;
+    this.classes = r.surface ? classesPerSample(r.surface, r.data.length) : 1;
     this.pyr = r.pyramid ?? buildPyramid(r);
     // Same rule as insideLevel() in world.wgsl: one cell of margin.
     this.loX = r.x0 + r.cell;
@@ -329,7 +334,7 @@ export class SimWorld {
       const s = extra.surfaces?.[i];
       heights.push({
         data: r.data, width: r.samples, height: r.samples, cell: size / r.samples, x0, z0, min: r.min, max: r.max, pyramid: r.peaks,
-        surface: s && s.length * 2 === r.data.length ? s : undefined,
+        surface: s && Number.isInteger(classesPerSample(s, r.data.length)) ? s : undefined,
       });
     });
     return new SimWorld({ ...extra, heights });
@@ -457,7 +462,8 @@ export class SimWorld {
     }
     for (const l of this.levels) {
       if (!l.surface || !l.covers(x, z, 0)) continue;
-      return classIn(l.surface, Math.round((z - l.oz) * l.inv) * l.w + Math.round((x - l.ox) * l.inv));
+      const f = l.classes, at = (v: number) => Math.round(v * l.inv * f + (f - 1) / 2);
+      return classIn(l.surface, at(z - l.oz) * l.w * f + at(x - l.ox));
     }
     const n = this.normal(x, z, 4, [0, 0, 0]);
     if (n[1] < 0.62) return SURFACE.rock;
