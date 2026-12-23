@@ -1,5 +1,5 @@
 // Fills the air volume: one ray per column through air, valley haze, fog, rain or snow and (coarsely) the low clouds, with
-// shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl.
+// shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl. What lies behind all surfaces stays old.
 #include "shaders/weather.wgsl"
 #include "render/sky/cloud_light.wgsl"
 #include "render/lighting/shadow_edges.wgsl"
@@ -14,6 +14,7 @@
 @group(2) @binding(8) var featTex: texture_2d<f32>;
 @group(2) @binding(9) var<storage, read> sh: array<vec4f, 9>;
 @group(2) @binding(10) var cloudMeanTex: texture_2d<f32>;
+@group(2) @binding(11) var farTex: texture_2d<f32>;     // eng.targets.farthest
 
 /**
  * Terrain shadow in the air from the lighting owner's shadow height maps (r: sun fully hidden below, g: fully free above).
@@ -29,6 +30,22 @@ fn ridgeShadow(p: vec3f, soft: f32) -> f32 {
   if (e1 > 0.0) { s = mix(s, shadowEdges(shadowL1, uv1), min(e1, 1.0)); }
   let half_ = max(0.5 * (s.y - s.x), soft);
   return smoothstep(-half_, half_, p.y - 0.5 * (s.x + s.y));
+}
+
+/** The last slice that a pixel around the column can ask for: behind the farthest surface there nothing is seen. */
+fn lastSlice(id: vec2u, cosine: f32) -> u32 {
+  let cell = frame.renderSize / (AIR_SIZE - 1.0);
+  let at = vec2f(id) * cell;
+  let lo = vec2u(max(at - cell - 1.0, vec2f(0.0)) / 16.0);
+  let hi = vec2u(min(at + cell + 1.0, frame.renderSize - 1.0) / 16.0);
+  var far = 0.0;
+  for (var y = lo.y; y <= hi.y; y++) {
+    for (var x = lo.x; x <= hi.x; x++) {
+      let z = textureLoad(farTex, vec2u(x, y), 0).r;
+      far = max(far, select(z, 1e6, z == 0.0));
+    }
+  }
+  return min(u32(AIR_SLICES) - 1u, u32(ceil(airSlice(far / cosine) * (AIR_SLICES - 1.0))) + 1u);
 }
 
 struct Haze { dry: f32, mist: f32, ground: f32 }
@@ -98,7 +115,8 @@ fn hazeAt(p: vec3f, foot: f32) -> Haze {
   textureStore(outTex, vec3u(id.xy, depth), vec4f(1.0));
   textureStore(outTex, vec3u(id.xy, 2u * depth), vec4f(0.0, 0.0, 0.0, 1.0));
   var buried = 0;
-  for (var k = 1u; k < depth; k++) {
+  let last = lastSlice(id.xy, dot(dir, frame.camFwd));
+  for (var k = 1u; k <= last; k++) {
     let a = f32(k) / (AIR_SLICES - 1.0);
     let t1 = AIR_FAR * a * a * a * a;
     let full = t1 - t0;

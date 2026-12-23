@@ -68,7 +68,7 @@ export default function createLighting(): Module {
       const d = eng.device;
       const { frame, light } = eng.layouts;
       const L = (...entries: GPUBindGroupLayoutEntry[]) => d.createBindGroupLayout({ entries });
-      prepLayout = L(tex(0, 'depth'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'r32float'), store(4, 'rgba16float'));
+      prepLayout = L(tex(0, 'depth'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'r32float'), store(4, 'rgba16float'), store(5, 'r32float'));
       gtaoLayout = L(tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), store(3, 'rgba16float'), { binding: 4, visibility: GPUShaderStage.COMPUTE, buffer: {} });
       before = eng.buffer('ao size before', 16, GPUBufferUsage.UNIFORM);
       resolveLayout = L(tex(0, 'unfilterable-float'), tex(1, 'unfilterable-float'), tex(2, 'unfilterable-float'), tex(3, 'depth'), tex(4, 'unfilterable-float'), store(5, 'rgba16float'));
@@ -110,7 +110,7 @@ export default function createLighting(): Module {
       const group = (layout: GPUBindGroupLayout, ...list: (GPUTexture | GPUBuffer)[]) =>
         d.createBindGroup({ layout, entries: list.map((t, binding) => ({ binding, resource: t instanceof GPUBuffer ? { buffer: t } : t.createView() })) });
       const t = eng.targets;
-      prepBind = group(prepLayout, t.depth, t.normal, t.velocity, z, nv);
+      prepBind = group(prepLayout, t.depth, t.normal, t.velocity, z, nv, t.farthest);
       gtaoBind = [group(gtaoLayout, z, nv, b, a, before), group(gtaoLayout, z, nv, a, b, before)];
       resolveBind = [a, b].map((ao) => group(resolveLayout, t.albedo, t.normal, t.material, t.depth, ao, t.hdr));
     },

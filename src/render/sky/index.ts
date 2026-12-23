@@ -176,13 +176,13 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     if (name === 'light') run('light', pass, [NX, NX * rows, NZ], g[`light${back}`], undefined, wg);
   };
 
-  /** Ridge shadows come from the lighting module, which may replace its textures. */
+  /** Ridge shadows and the distances of the picture come from the lighting module, which may replace its textures. */
   const airGroup = (eng: Engine) => {
     const s: Shared = eng.shared;
-    const key = [s.terrainShadowL1, s.terrainShadowL2];
+    const key = [s.terrainShadowL1, s.terrainShadowL2, eng.targets.farthest];
     if (g.air && key.every((v, i) => v === shadowKey[i])) return g.air;
     shadowKey = key;
-    return (g.air = k.air.group({ skyU: uniform, outTex: view(air), outSky: view(skyFix), transTex: view(trans), multiTex: view(multi), cloudTex: view(shadow), cloudMeanTex: view(shadowMean), shadowL1: s.terrainShadowL1, shadowL2: s.terrainShadowL2, featTex: view(feat), sh }));
+    return (g.air = k.air.group({ skyU: uniform, outTex: view(air), outSky: view(skyFix), transTex: view(trans), multiTex: view(multi), cloudTex: view(shadow), cloudMeanTex: view(shadowMean), shadowL1: s.terrainShadowL1, shadowL2: s.terrainShadowL2, featTex: view(feat), sh, farTex: view(eng.targets.farthest) }));
   };
 
   const writeUniform = (eng: Engine, f: FrameInfo) => {
@@ -221,7 +221,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
         feat: Kernel.create(eng, 'render/sky/terrain_features.wgsl'), env: Kernel.create(eng, 'render/sky/env_map.wgsl'),
         shape: Kernel.create(eng, vol, { ...NV, SHAPE: true }), mips: Kernel.create(eng, vol, { ...NV, MIPS: true }), occupy: Kernel.create(eng, vol, { ...NV, OCCUPY: true }),
         gap: Kernel.create(eng, vol, { ...NV, GAP: true }),
-        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl', {}, ['shadowL1', 'shadowL2']),
+        light: Kernel.create(eng, vol, { ...NV, LIGHT: true }), shadow: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl'), shadowMean: Kernel.create(eng, 'render/sky/cloud_shadow.wgsl', { MEAN: true }), air: Kernel.create(eng, 'render/sky/air.wgsl', {}, ['shadowL1', 'shadowL2', 'farTex']),
         dirs: Kernel.create(eng, 'render/sky/probe.wgsl', { DIRS: true }), sum: Kernel.create(eng, 'render/sky/probe.wgsl', { SUM: true }),
         trace: Kernel.create(eng, 'render/sky/trace.wgsl'), tiles: Kernel.create(eng, 'render/sky/tiles.wgsl'), composite: Kernel.create(eng, 'render/sky/composite.wgsl'), camera: Kernel.create(eng, 'render/sky/camera_probe.wgsl'),
         shapeNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { SHAPE: true, ...NOISE_RANGE }), detailNoise: Kernel.create(eng, 'render/sky/noise3d.wgsl', { DETAIL: true, ...NOISE_RANGE }), noiseMip: Kernel.create(eng, 'render/sky/noise3d.wgsl', { MIP: true }),
@@ -336,12 +336,11 @@ export default function createSky(): Module & { readonly debug: Record<string, u
       }
       pass.end();
 
-      const p2 = f.encoder.beginComputePass({ label: 'sky air', timestampWrites: eng.profiler.pass('sky air') });
+      const p2 = f.encoder.beginComputePass({ label: 'sky light', timestampWrites: eng.profiler.pass('sky light') });
       run('shadow', p2, [SHADOW, full ? SHADOW : SHADOW / SHADOW_FRAMES], g.shadow, cloudGroup[front]);
       run('shadowMean', p2, [SHADOW / 8, SHADOW / (full ? 8 : 64)], g.shadowMean);
       run('dirs', p2, [256], g.dirs, cloudGroup[front], [64]);
       run('sum', p2, [1], g.sum, undefined, [1]);
-      run('air', p2, AIR, airGroup(eng), cloudGroup[front], [8, 8, AIR[2]]);
       run('camera', p2, [1], g.camera, cloudGroup[front], [1]);
       p2.end();
       const r = reads.find((x) => !x.busy);
@@ -357,6 +356,9 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     },
 
     shade(eng, f) {
+      const a = f.encoder.beginComputePass({ label: 'sky air', timestampWrites: eng.profiler.pass('sky air') });
+      run('air', a, AIR, airGroup(eng), cloudGroup[front], [8, 8, AIR[2]]);
+      a.end();
       const size = [Math.ceil(eng.renderSize[0] / block), Math.ceil(eng.renderSize[1] / block)];
       const p = f.encoder.beginComputePass({ label: 'clouds', timestampWrites: eng.profiler.pass('clouds') });
       run('tiles', p, [size[0] / 8, size[1] / 8], g.tiles, cloudGroup[front]);

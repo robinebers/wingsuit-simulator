@@ -96,6 +96,8 @@ export interface Targets {
   velocity: GPUTexture;
   depth: GPUTexture;
   hdr: GPUTexture;
+  /** Distance of the farthest pixel in every block of 16 x 16 along the view axis, 1e6 for the sky, 0 where nobody has written it. */
+  farthest: GPUTexture;
 }
 
 /** Textures and buffers of bind group 1. Owners replace them with eng.setShared(). */
@@ -396,6 +398,7 @@ export class Engine {
       velocity: mk('gVelocity', GBUFFER_FORMATS[3]),
       depth: mk('depth', DEPTH_FORMAT),
       hdr: mk('hdr', HDR_FORMAT, rt | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST),
+      farthest: this.texture('farthest', [Math.ceil(rw / 16), Math.ceil(rh / 16)], 'r32float'),
     };
     this.resized = true;
     for (const m of this.modules) this.guard(m, 'resize', () => m.resize?.(this));

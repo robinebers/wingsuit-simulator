@@ -146,7 +146,7 @@ fn sunDisc(dir: vec3f) -> vec3f {
 
   // Clouds, seen through the air in front of them.
   if (cloud.a < 0.9995) {
-    let cd = min(dist, AIR_FAR);
+    let cd = min(dist, far);
     let cs = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, cd, 0.0), 0.0);
     let ct = textureSampleLevel(aerialLut, sLinearClamp, airUvw(uv, cd, 1.0), 0.0).rgb;
     c = c * cloud.a + (1.0 - cloud.a) * (cs.rgb + cs.a * bow) + cloud.rgb * ct;

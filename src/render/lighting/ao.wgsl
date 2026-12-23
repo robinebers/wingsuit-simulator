@@ -9,17 +9,28 @@
 @group(1) @binding(2) var gVelocity: texture_2d<f32>;
 @group(1) @binding(3) var outZ: texture_storage_2d<r32float, write>;       // distance along the view axis, 1e6 = sky
 @group(1) @binding(4) var outNv: texture_storage_2d<rgba16float, write>;   // octahedral normal, motion
+@group(1) @binding(5) var outFar: texture_storage_2d<r32float, write>;     // the distance of the farthest pixel of a group
 
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(vec2f(id.xy) >= ceil(frame.renderSize * 0.5))) { return; }
+/** Its depth as inverted bits, so that the smallest becomes the largest number. */
+var<workgroup> deepest: atomic<u32>;
+
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) li: u32) {
   // The nearest of the four pixels keeps thin things alive.
   let top = vec2u(frame.renderSize) - 1u;
   var best = vec2u(0u);
   var d = -1.0;
+  var far = 1.0;
   for (var i = 0u; i < 4u; i++) {
     let c = min(id.xy * 2u + vec2u(i & 1u, i >> 1u), top);
     let e = textureLoad(gDepth, c, 0);
     if (e > d) { d = e; best = c; }
+    far = min(far, e);
+  }
+  atomicMax(&deepest, ~bitcast<u32>(far));
+  workgroupBarrier();
+  if (li == 0u) {
+    let e = bitcast<f32>(~atomicLoad(&deepest));
+    textureStore(outFar, group.xy, vec4f(select(1e6, frame.near / e, e > 0.0)));
   }
   textureStore(outZ, id.xy, vec4f(select(1e6, frame.near / d, d > 0.0)));
   textureStore(outNv, id.xy, vec4f(textureLoad(gNormal, best, 0).rg, textureLoad(gVelocity, best, 0).rg));
