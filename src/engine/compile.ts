@@ -24,7 +24,7 @@ export const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWith('render/') ? 0 : FIRST.includes(label.split('/')[1]) ? 1 : 2);
 
 /** Shaders that Safari runs measurably faster with their loops written out. The others would only take longer to compile. */
-const UNROLLED = /^(bc7|render\/(lighting\/ao|post\/(blur_tiles|prep|upscale)|terrain\/terrain)\.wgsl)$/;
+const UNROLLED = /^(bc7|render\/(lighting\/ao|post\/(blur_tiles|prep|upscale)|terrain\/terrain|sky\/(volume|trace|tiles|air|cloud_shadow|probe|luts))\.wgsl)$/;
 
 /** Replaces the pipeline methods of a device by ones that wait for their turn. */
 export class Compiler {

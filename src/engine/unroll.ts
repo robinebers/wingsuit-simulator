@@ -12,7 +12,27 @@ export function unroll(source: string): string {
   const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
   const known = new Map<string, string>();
   for (const [, name, type = '', value, suffix] of code.matchAll(/\bconst\s+(\w+)\s*(?::\s*([iu])32)?\s*=\s*(-?\d+)([iu]?)\s*;/g)) known.set(name, value + (type || suffix));
-  return write(code, known);
+  return share(write(code, known));
+}
+
+/** Rounds of a loop that share one count of Safari's. */
+const SHARED = 4;
+/** Longer bodies stay as they are. */
+const LONGEST = 9000;
+/** Puts four rounds behind each other in every innermost loop that is left. */
+function share(code: string): string {
+  let out = '', at = 0;
+  const next = /\bfor\s*\(/g;
+  for (let m: RegExpExecArray | null; (m = next.exec(code)); ) {
+    const open = next.lastIndex, close = closing(code, open, '(', ')'), start = code.indexOf('{', close) + 1, end = closing(code, start);
+    const body = code.slice(start, end), head = code.slice(open, close).split(';');
+    out += code.slice(at, start);
+    if (/\b(?:for|while|loop)\b/.test(body)) { at = next.lastIndex = start; continue; }
+    const round = body.length < LONGEST && head.length === 3 ? straight(body, 'continue') : undefined;
+    out += round === undefined ? body : Array.from({ length: SHARED }, () => `{${round}}`).join(` ${head[2]}; if (!(${head[1]})) { break; }\n`);
+    at = next.lastIndex = end;
+  }
+  return out + code.slice(at);
 }
 
 function write(code: string, known: Map<string, string>): string {
@@ -45,25 +65,25 @@ const changes = (body: string, name: string) => new RegExp(`\\b${name}\\s*(?:[-+
 
 const STOP = '@stop';
 /** The body without jumps: what follows an `if` that ends with one goes into its `else`. Nothing if a jump stands anywhere else. */
-function straight(body: string): string | undefined {
+function straight(body: string, jumps = 'break|continue'): string | undefined {
   // What belongs to inner loops and switches is skipped, but `continue` in a switch belongs to this loop.
-  const next = /\b(?:for|while|loop|switch)\b[^{]*\{|\bif\s*\(|\b(?:break|continue)\b|\{/g;
+  const next = new RegExp(`\\b(?:for|while|loop|switch)\\b[^{]*\\{|\\bif\\s*\\(|\\b(?:${jumps})\\b|\\{`, 'g'), any = new RegExp(`\\b(?:${jumps})\\b`);
   for (let m: RegExpExecArray | null; (m = next.exec(body)); ) {
     if (!/[({]$/.test(m[0])) return undefined;
     const open = m[0].endsWith('(') ? body.indexOf('{', closing(body, next.lastIndex, '(', ')')) + 1 : next.lastIndex;
     const end = closing(body, open), inside = body.slice(open, end);
     next.lastIndex = end + 1;
-    if (/^(?:for|while|loop)/.test(m[0]) || !(m[0].startsWith('switch') ? /\bcontinue\b/ : /\b(?:break|continue)\b/).test(inside)) continue;
-    const jump = /^([\s\S]*)\b(break|continue)\s*;\s*$/.exec(inside), before = body.slice(0, m.index), after = body.slice(end + 1);
-    if (!m[0].startsWith('if') || !jump || /\belse\s*$/.test(before) || /^\s*else\b/.test(after)) return straight(inside) === inside ? straightFrom(body, end + 1) : undefined;
-    const rest = straight(after), first = straight(jump[1]);
+    if (/^(?:for|while|loop)/.test(m[0]) || !(m[0].startsWith('switch') ? /\bcontinue\b/ : any).test(inside)) continue;
+    const jump = new RegExp(`^([\\s\\S]*)\\b(${jumps})\\s*;\\s*$`).exec(inside), before = body.slice(0, m.index), after = body.slice(end + 1);
+    if (!m[0].startsWith('if') || !jump || /\belse\s*$/.test(before) || /^\s*else\b/.test(after)) return straight(inside, jumps) === inside ? straightFrom(body, end + 1, jumps) : undefined;
+    const rest = straight(after, jumps), first = straight(jump[1], jumps);
     if (rest === undefined || first !== jump[1]) return undefined;
     return `${body.slice(0, open)}${first}${jump[2] === 'break' ? STOP : ''}} else {${rest}}`;
   }
   return body;
 }
-function straightFrom(body: string, at: number): string | undefined {
-  const rest = straight(body.slice(at));
+function straightFrom(body: string, at: number, jumps: string): string | undefined {
+  const rest = straight(body.slice(at), jumps);
   return rest === undefined ? undefined : body.slice(0, at) + rest;
 }
 
