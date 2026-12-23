@@ -10,7 +10,7 @@ const HEAD = /\bfor\s*\(\s*var\s+(\w+)\s*=\s*([^;]+);\s*\1\s*(<=?)\s*([^;]+);\s*
 export function unroll(source: string): string {
   const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '');
   const known = new Map<string, string>();
-  for (const [, name, value] of code.matchAll(/\bconst\s+(\w+)\s*(?::\s*[iuf]32)?\s*=\s*(-?[\d.]+[iuf]?)\s*;/g)) known.set(name, value);
+  for (const [, name, type = '', value, suffix] of code.matchAll(/\bconst\s+(\w+)\s*(?::\s*([iu])32)?\s*=\s*(-?\d+)([iu]?)\s*;/g)) known.set(name, value + (type || suffix));
   return write(code, known);
 }
 
@@ -32,10 +32,10 @@ function write(code: string, known: Map<string, string>): string {
 
 /** What the variable is in every round, as literals, if the loop's head tells it. */
 function values([, , from, compare, to, step]: RegExpExecArray, known: Map<string, string>): string[] | undefined {
-  const parts = [from, to, step ?? '1'].map((t) => /^(-?[\d.]+)([iuf]?)$/.exec(known.get(t.trim()) ?? t.trim()));
+  const parts = [from, to, step ?? '1'].map((t) => /^(-?\d+)([iu]?)$/.exec(known.get(t.trim()) ?? t.trim()));
   if (parts.some((p) => !p)) return undefined;
   const [a, b, by] = parts.map((p) => Number(p![1]));
-  const kind = parts[0]![2] || (parts[0]![1].includes('.') ? 'f' : 'i'), list: string[] = [];
+  const kind = parts[0]![2] || 'i', list: string[] = [];
   for (let v = a; compare === '<' ? v < b : v <= b; v += by) if (list.push(`${v}${kind}`) > MOST) return undefined;
   return list;
 }
@@ -45,14 +45,14 @@ const changes = (body: string, name: string) => new RegExp(`\\b${name}\\s*(?:[-+
 const STOP = '@stop';
 /** The body without jumps: what follows an `if` that ends with one goes into its `else`. Nothing if a jump stands anywhere else. */
 function straight(body: string): string | undefined {
-  // What belongs to inner loops and switches is skipped.
+  // What belongs to inner loops and switches is skipped, but `continue` in a switch belongs to this loop.
   const next = /\b(?:for|while|loop|switch)\b[^{]*\{|\bif\s*\(|\b(?:break|continue)\b|\{/g;
   for (let m: RegExpExecArray | null; (m = next.exec(body)); ) {
     if (!/[({]$/.test(m[0])) return undefined;
     const open = m[0].endsWith('(') ? body.indexOf('{', closing(body, next.lastIndex, '(', ')')) + 1 : next.lastIndex;
     const end = closing(body, open), inside = body.slice(open, end);
     next.lastIndex = end + 1;
-    if (/^(?:for|while|loop|switch)/.test(m[0]) || !/\b(?:break|continue)\b/.test(inside)) continue;
+    if (/^(?:for|while|loop)/.test(m[0]) || !(m[0].startsWith('switch') ? /\bcontinue\b/ : /\b(?:break|continue)\b/).test(inside)) continue;
     const jump = /^([\s\S]*)\b(break|continue)\s*;\s*$/.exec(inside), before = body.slice(0, m.index), after = body.slice(end + 1);
     if (!m[0].startsWith('if') || !jump || /\belse\s*$/.test(before) || /^\s*else\b/.test(after)) return straight(inside) === inside ? straightFrom(body, end + 1) : undefined;
     const rest = straight(after), first = straight(jump[1]);

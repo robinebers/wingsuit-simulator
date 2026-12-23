@@ -1,6 +1,6 @@
 /** Worker side of pool.ts: downloads and decodes one file per job. */
 import { decodeClasses, decodeHeights, gunzip, halveClasses, halveHeights, packClasses } from './decode';
-import { AssetError, fetchBytes, free } from './fetch';
+import { AssetError, fetchBytes, free, type FetchOptions } from './fetch';
 import { parseGLB, transferables } from './glb';
 import { unpack } from './packed';
 import type { Job, Reply } from './pool';
@@ -16,8 +16,8 @@ const AS_STORED: ImageBitmapOptions = { colorSpaceConversion: 'none', premultipl
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 const running = new Map<number, AbortController>();
 
-async function run(job: Job, low: boolean, onBytes: (n: number, total: number) => void, signal: AbortSignal): Promise<{ result: unknown; transfer: Transferable[] }> {
-  const data = await fetchBytes(job.url, { signal, onBytes, low: low || (job.kind === 'strips' && job.low) });
+async function run(job: Job, o: FetchOptions): Promise<{ result: unknown; transfer: Transferable[] }> {
+  const data = await fetchBytes(job.url, o);
   switch (job.kind) {
     case 'bytes':
       return { result: data, transfer: [data] };
@@ -64,17 +64,18 @@ async function run(job: Job, low: boolean, onBytes: (n: number, total: number) =
   }
 }
 
-ctx.onmessage = async (e: MessageEvent<{ id: number; job?: Job; low?: boolean }>) => {
-  const { id, job, low = false } = e.data;
+ctx.onmessage = async (e: MessageEvent<{ id: number; job?: Job; low?: boolean; retries?: number }>) => {
+  const { id, job, low, retries } = e.data;
   if (!job) { running.get(id)?.abort(); return; }
   const abort = new AbortController();
   running.set(id, abort);
   const reply = (r: Reply, transfer: Transferable[] = []) => ctx.postMessage(r, transfer);
   let told = 0;
   try {
-    const { result, transfer } = await run(job, low, (n, total) => {
+    const onBytes = (n: number, total: number) => {
       if (n - told > 131072 || n < told) { told = n; reply({ id, received: n, total }); }
-    }, abort.signal);
+    };
+    const { result, transfer } = await run(job, { signal: abort.signal, onBytes, low, retries });
     reply({ id, result }, transfer);
   } catch (err) {
     // What fails after the download is the content.

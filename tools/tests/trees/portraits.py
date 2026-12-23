@@ -1,14 +1,17 @@
 """Finds free standing surveyed trees of every species and prints camera arguments for tools/shot/shot.mjs.
 usage: portraits.py <public/world dir> <distance as a multiple of the height> [views.json for bench.mjs --poses]"""
-import gzip
 import json
 import math
+import subprocess
 import sys
 from pathlib import Path
 import numpy as np
 from scipy.spatial import cKDTree
 W, K = sys.argv[1], float(sys.argv[2])
-t = np.frombuffer(gzip.open(f'{W}/trees.bin.gz').read(), dtype=[('x', '<f4'), ('z', '<f4'), ('h', 'u1'), ('r', 'u1'), ('s', 'u1'), ('seed', 'u1')])
+# Only the game's own code knows how the file is packed.
+unpack = "import('../sim/load.mjs').then(({ packed }) => process.stdout.write(packed('trees', 'trees.bin.gz').records))"
+raw = subprocess.run(['node', '-e', unpack], cwd=Path(__file__).parent, stdout=subprocess.PIPE, check=True).stdout
+t = np.frombuffer(raw, dtype=[('x', '<f4'), ('z', '<f4'), ('h', 'u1'), ('r', 'u1'), ('s', 'u1'), ('seed', 'u1')])
 sys.path.insert(0, str(Path(__file__).parents[2] / 'geo/world'))
 import rasters  # noqa: E402
 
