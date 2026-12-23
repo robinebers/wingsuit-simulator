@@ -9,6 +9,7 @@ import { clamp, DEG, quat, v3 } from '../../../src/engine/math';
 import { World } from '../../../src/engine/world';
 import { createWeather } from '../../../src/game/weather';
 import { createGameState, type Vec3 } from '../../../src/game/state';
+import { start } from '../start';
 
 const params = new URLSearchParams(location.search);
 const files = import.meta.glob('../../../src/render/*/index.ts') as Record<string, () => Promise<{ default: () => Module }>>;
@@ -47,7 +48,7 @@ async function boot() {
   await world.load(new AssetProgress());
   const state = createGameState();
   const weather = createWeather(params.get('weather') ?? undefined);
-  await eng.init(world);
+  await start(eng, world);
   eng.resize(canvas.clientWidth, canvas.clientHeight, Number(params.get('scale') ?? 1));
   const cam = { pos: [-1960, 798.5, -2820] as Vec3, yaw: 292.8, pitch: 39.6, fovY: 65 };
   const fly = (params.get('fly') ?? '0,0,0').split(',').map(Number) as Vec3;

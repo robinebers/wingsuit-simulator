@@ -8,6 +8,7 @@ import { clamp, DEG, quat, v3 } from '../../../src/engine/math';
 import { AssetProgress } from '../../../src/engine/assets';
 import { World } from '../../../src/engine/world';
 import { createGameState, type Phase, type Vec3 } from '../../../src/game/state';
+import { start } from '../start';
 import { createTestLighting, createTestPost } from './testlight';
 
 const params = new URLSearchParams(location.search);
@@ -32,7 +33,7 @@ async function boot() {
   await add('post', params.get('post') === 'game' ? undefined : createTestPost);
   const world = new World(device);
   await world.load(new AssetProgress());
-  await eng.init(world);
+  await start(eng, world);
   eng.resize(canvas.clientWidth * Number(params.get('dpr') ?? 1), canvas.clientHeight * Number(params.get('dpr') ?? 1), Number(params.get('scale') ?? 1));
   const state = createGameState();
   state.phase = 'flight';

@@ -127,7 +127,7 @@ async function boot() {
       firstAsked(); // the simulation asks for its own right behind this
     });
     // The files of the world are asked for first, those of the modules follow.
-    await world.asked;
+    await Promise.race([world.asked, loaded]);
     const started = eng.init(world, loaded);
     const all = Promise.all(started.values());
     const first = FIRST.filter((name) => started.has(name));
