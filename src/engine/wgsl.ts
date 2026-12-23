@@ -3,13 +3,10 @@
  *
  *   #include "shaders/frame.wgsl"     pasted once per module, however often it is included
  *   #if NAME / #if !NAME / #else / #endif   resolved from the defines passed to compose()
- *   #repeat j 4 / #end                the lines between them four times, with 0 to 3 for @{j}
  *   @{NAME}                           replaced by the define's value
  *
  * `enable`, `requires` and `diagnostic` directives are collected and hoisted to the top.
  */
-import { shaderLines } from './assets/gpu';
-
 const files = import.meta.glob('../**/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const sources = new Map<string, string>();
 for (const [path, text] of Object.entries(files)) {
@@ -56,7 +53,7 @@ export function compose(path: string, own: Defines = {}): Composed {
     if (text === undefined) throw new Error(`WGSL include not found: "${file}" (from ${from})`);
     const stack: boolean[] = [];
     const active = () => stack.every(Boolean);
-    shaderLines(text).forEach(([raw, line]) => {
+    text.split('\n').forEach((raw, i) => {
       const t = raw.trim();
       let m: RegExpMatchArray | null;
       if ((m = t.match(/^#if\s+(!?)\s*(\w+)/))) {
@@ -69,15 +66,15 @@ export function compose(path: string, own: Defines = {}): Composed {
       } else if (!active()) {
         return;
       } else if ((m = t.match(/^#include\s+"([^"]+)"/))) {
-        visit(m[1], `${file}:${line}`);
+        visit(m[1], `${file}:${i + 1}`);
       } else if (/^(enable|requires|diagnostic)\b/.test(t) && t.endsWith(';')) {
         directives.add(t);
       } else {
         const replaced = raw.replace(/@\{(\w+)\}/g, (_, k: string) => {
-          if (!(k in defines)) throw new Error(`WGSL define @{${k}} is not set (${file}:${line})`);
+          if (!(k in defines)) throw new Error(`WGSL define @{${k}} is not set (${file}:${i + 1})`);
           return String(defines[k]);
         });
-        out.push({ text: replaced, file, line });
+        out.push({ text: replaced, file, line: i + 1 });
       }
     });
     if (stack.length) throw new Error(`Unclosed #if in ${file}`);
