@@ -256,13 +256,14 @@ export class Falls {
   draw(pass: GPURenderPassEncoder) {
     if (!this.count) return;
     pass.setBindGroup(2, this.drawGroup);
-    if (!off.has('body')) {
+    const near = this.count - this.firstNear;
+    if (near && !off.has('body')) {
       pass.setPipeline(this.bodyPipe);
-      pass.draw(17 * 8 * 6, this.count - this.firstNear, 0, this.firstNear);
+      pass.draw(17 * 8 * 6, near, 0, this.firstNear);
     }
-    if (!off.has('comets')) {
+    if (near && !off.has('comets')) {
       pass.setPipeline(this.cometPipe);
-      pass.draw(4, (this.count - this.firstNear) * COMETS, 0, this.firstNear * COMETS);
+      pass.draw(4, near * COMETS, 0, this.firstNear * COMETS);
     }
     if (!off.has('mist')) {
       pass.setPipeline(this.mistPipe);
