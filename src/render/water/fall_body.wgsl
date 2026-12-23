@@ -182,7 +182,7 @@ fn march(in: BodyIn) -> Marched {
 @fragment fn fsBody(in: BodyIn) -> @location(0) vec4f {
   let m = march(in);
   let near = 1.0 - farShare(m.t);
-  if (m.cover * near < 0.002) { discard; }
+  if (m.cover * near < 0.002) { discard; return vec4f(); }
   let dir = normalize(in.rel);
   let sun = fallRow(m.v, in.slot, 2u).rgb; let around = fallRow(m.v, in.slot, 3u).rgb;
   let c = sprayRadiance(sprayPhase(dir, m.fine * 0.4), sun * (m.relief * 0.8), around * mix(1.0, m.relief, 0.35), m.toSun, m.thick);

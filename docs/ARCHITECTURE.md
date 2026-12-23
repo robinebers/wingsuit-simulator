@@ -90,6 +90,7 @@ only as the end of an `if` without `else`. `?compile=safari` does all that in Ch
   entry point, however many textures they have; read depth as `texture_2d<f32>` (`unfilterable-float`), it is the same kind as a colour.
   Textures made once at start are best written to a buffer and copied (`src/engine/grown.ts` does that, mips included).
   Every entry point and every value of a define or `override` counts in full, so prefer a uniform; only blend, depth and cull state are free.
+- `discard` does not end a shader: Chrome computes the rest for the discarded pixels as well. Where much follows, write `discard; return Out();`.
 - Create size-dependent textures in `resize`, as large as `eng.targets.hdr`; it runs again when the display changes, not when the render scale does.
 - The alpha of `eng.targets.hdr` belongs to the sky: 0, or the distance of the cloud in front of an opaque surface, for the motion vectors of post.
 - Wrap your own passes with `timestampWrites: eng.profiler.pass('name')`.

@@ -52,7 +52,7 @@ struct CometIn {
   let u0 = uv - vec2f(0.0, run * f); let u1 = uv + vec2f(0.0, run * (1.0 - f));
   let s = mix(textureSample(cometTex, sLinearClamp, u0, base + k).r, textureSample(cometTex, sLinearClamp, u1, base + k + 1u).r, f);
   let lod = log2(max(length(fwidth(m)) / (c.size * 0.066), 1.0));
-  if (s * s * c.gain < 0.0006) { discard; }
+  if (s * s * c.gain < 0.0006) { discard; return vec4f(); }
   let l = textureSampleLevel(cometTex, sLinearClamp, in.uv + in.light * 0.55, base + k, lod + 2.0).r;
   let dist = length(in.rel);
   let dir = in.rel / dist;

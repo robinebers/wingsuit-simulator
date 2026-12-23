@@ -136,7 +136,7 @@ struct Out {
 @fragment fn fs(in: FsIn) -> Out {
   let q = vec2i(in.pos.xy);
   let drawn = textureLoad(materialTex, q, 0);
-  // Without the return, Chrome goes through all of the below for the pixels of trees and sky, too.
+  // The return matters: Chrome goes on with a pixel that is discarded, and most of a picture can be trees.
   if (shadeId(drawn) < SHADE_TERRAIN) { discard; return Out(); }
   let depth = textureLoad(depthTex, q, 0).r;
   let rel = relFromDepth(in.uv, depth);

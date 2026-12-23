@@ -153,9 +153,9 @@ fn corner(at: u32, shape: Variant) -> vec3f {
   let d = textureSampleBias(detailTex, tiles, in.uv, layer, frame.mipBias);
 #endif
 #if HOLES
-  if (dithered(in.pos.xy, (in.info.x >> 16u) & 255u)) { discard; }
+  if (dithered(in.pos.xy, (in.info.x >> 16u) & 255u)) { discard; return GBuffer(); }
 #if CARDS
-  if (twig && d.b < in.cut * (0.35 + 0.25 * ign(in.pos.xy + 11.0, frame.index))) { discard; }
+  if (twig && d.b < in.cut * (0.35 + 0.25 * ign(in.pos.xy + 11.0, frame.index))) { discard; return GBuffer(); }
 #endif
 #endif
   var albedo: vec3f;
