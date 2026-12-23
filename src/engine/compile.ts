@@ -4,20 +4,22 @@
  * for everybody. So there every pipeline is first built in a worker, from a plain description, and then takes this device a moment.
  * The others compile in parallel by themselves and never start a worker.
  */
-import type { Job, Recipe, Reply } from './compile.worker';
+import type { Job, Recipe } from './compile.worker';
 import { Slim, stagesOf, type Needs, type Sources } from './slim';
 import { unroll } from './unroll';
 
 type Descriptor = GPUComputePipelineDescriptor | GPURenderPipelineDescriptor;
 interface Request { desc: Descriptor; full: Descriptor; needs?: Needs; rank: number; cost: number; give: (p: GPUPipelineBase) => void; fail: (e: unknown) => void }
 
-const WORKERS = 6;
+const WORKERS = Math.min(6, navigator.hardwareConcurrency || 4);
+/** Longest wait for one pipeline of a worker, ms. The slowest took 3.9 s on a busy M1. */
+const PATIENCE = 15e3;
 /** Pipelines that a browser without workers gets at once: one per core. Whatever else it has to compile, for example to draw the page, waits behind them. */
 const AT_ONCE = navigator.hardwareConcurrency || 4;
-/** The modules without which there is no first picture, see main.ts. */
-const FIRST = /^render\/(terrain|pilot|lighting|sky|post)\//;
+/** The first picture waits for these modules. The others join it when they are ready, which takes longer only when the browser compiles them for the first time. */
+export const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 /** 0 loaders, the world data waits for them, 1 the first picture, 2 everything else. */
-const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWith('render/') ? 0 : FIRST.test(label) ? 1 : 2);
+const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWith('render/') ? 0 : FIRST.includes(label.split('/')[1]) ? 1 : 2);
 
 /** Replaces the pipeline methods of a device by ones that wait for their turn. */
 export class Compiler {
@@ -82,14 +84,13 @@ export class Compiler {
   }
 
   private next() {
-    if (!this.safari) {
+    if (!this.safari || !(this.workers || this.lanes.length)) {
       // What is needed later must not compete with what is needed now.
       while (this.queue.length && this.running < AT_ONCE && !(this.queue[0].rank === 2 && (this.open[0] || this.open[1]))) void this.create(this.queue.shift()!);
     } else {
-      const most = Math.min(this.workers, navigator.hardwareConcurrency || 4);
       while (this.queue.length) {
         let lane = this.lanes.find((l) => !l.busy);
-        if (!lane && this.lanes.length < most) this.lanes.push((lane = new Lane(this.wanted)));
+        if (!lane && this.lanes.length < this.workers) this.lanes.push((lane = new Lane(this.wanted, (l) => this.lost(l))));
         if (!lane) break;
         void this.ahead(lane, this.queue.shift()!);
       }
@@ -117,6 +118,12 @@ export class Compiler {
       if (r.rank < 2) this.onShare(1 - (this.open[0] + this.open[1]) / this.asked);
       this.next();
     }
+  }
+
+  /** Nobody takes the place of a worker that failed. After one that never answered no other is started at all. */
+  private lost(lane: Lane) {
+    this.lanes = this.lanes.filter((l) => l !== lane);
+    this.workers = lane.answered ? Math.max(this.workers - 1, 0) : 0;
   }
 
   /** Builds it in a worker, then here. If the worker cannot, it is simply built here. */
@@ -169,20 +176,28 @@ export class Compiler {
 /** A worker with its own device. */
 class Lane {
   busy = false;
+  answered = false;
   private worker = new Worker(new URL('./compile.worker.ts', import.meta.url), { type: 'module', name: 'compile' });
   private answer: () => void = () => {};
-  constructor(wanted: GPUDeviceDescriptor) {
-    this.worker.onmessage = (_: MessageEvent<Reply>) => this.answer();
-    this.worker.onerror = () => this.answer();
+  constructor(wanted: GPUDeviceDescriptor, private lost: (lane: Lane) => void) {
+    this.worker.onmessage = () => { this.answered = true; this.answer(); };
+    this.worker.onerror = this.worker.onmessageerror = () => this.fail();
     this.worker.postMessage({ wanted } satisfies Job);
   }
   async build(recipe: Recipe) {
     this.busy = true;
+    const late = setTimeout(() => this.fail(), PATIENCE);
     await new Promise<void>((go) => {
       this.answer = go;
       this.worker.postMessage(recipe satisfies Job);
     });
+    clearTimeout(late);
     this.busy = false;
+  }
+  private fail() {
+    this.worker.terminate();
+    this.lost(this);
+    this.answer();
   }
   end() {
     this.worker.postMessage({ end: true } satisfies Job);

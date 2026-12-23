@@ -1,6 +1,7 @@
 import { installDebug, type DebugCamera } from './app/debug';
 import { Pace, type PaceOptions } from './app/pace';
 import { AssetProgress, compileLoaders, finer, firstAsked, forgetFiles, holdFiles, startLater, warmUpWorkers } from './engine/assets';
+import { FIRST } from './engine/compile';
 import { Engine, type Module } from './engine/engine';
 import { createDevice, UnsupportedError } from './engine/gpu';
 import { clamp } from './engine/math';
@@ -12,9 +13,6 @@ import { createGameState, type Phase } from './game/state';
 /** Registration order is execution order inside every hook. A module exists as soon as its index.ts does. */
 const MODULE_ORDER = ['terrain', 'ground', 'trees', 'buildings', 'pilot', 'life', 'water', 'weather', 'lighting', 'sky', 'post'];
 const moduleFiles = import.meta.glob('./render/*/index.ts') as Record<string, () => Promise<{ default: () => Module }>>;
-
-/** The first picture waits for these. The others join it when they are ready, which takes longer only when the browser compiles them for the first time. */
-const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 
 /** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. A GPU that cannot keep up gets fewer pixels, see app/pace.ts. */
 const RENDER_PIXELS = 1728 * 1117;
