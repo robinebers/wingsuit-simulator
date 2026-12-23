@@ -10,10 +10,27 @@ export function requireFeatures(device: GPUDevice, names: readonly GPUFeatureNam
 
 export type Defines = Record<string, number | string | boolean>;
 
-/** Resolves `#if NAME` / `#else` / `#endif` and puts in the values of names that are numbers or strings. Keeps line numbers. */
+/**
+ * The lines of a shader with their numbers. What stands between `#repeat j 4` and `#end` is there four times, with 0 to 3 for `@{j}`. May be
+ * nested.
+ */
+export function shaderLines(code: string): [text: string, line: number][] {
+  const lines = code.split('\n').map((text, i): [string, number] => [text, i + 1]);
+  for (let end; (end = lines.findIndex(([text]) => /^\s*#end\b/.test(text))) >= 0;) {
+    const start = lines.slice(0, end).findLastIndex(([text]) => /^\s*#repeat\b/.test(text));
+    const [, name, times] = lines[start]?.[0].match(/#repeat\s+(\w+)\s+(\d+)/) ?? [];
+    if (!name) throw new Error(`#end without #repeat in line ${lines[end][1]}`);
+    const body = lines.slice(start + 1, end);
+    const copies = Array.from({ length: Number(times) }, (_, k) => body.map(([text, line]): [string, number] => [text.replaceAll(`@{${name}}`, String(k)), line]));
+    lines.splice(start, end - start + 1, ...copies.flat());
+  }
+  return lines;
+}
+
+/** Resolves `#repeat`, `#if NAME` / `#else` / `#endif` and puts in the values of names that are numbers or strings. Keeps line numbers up to the first `#repeat`. */
 export function preprocess(code: string, defines: Defines): string {
   const open: boolean[] = [];
-  let out = code.split('\n').map((line) => {
+  let out = shaderLines(code).map(([line]) => {
     const m = line.match(/^\s*#(if|else|endif)\b\s*(\w*)/);
     if (!m) return open.every(Boolean) ? line : '';
     if (m[1] === 'if') open.push(!!defines[m[2]]);
