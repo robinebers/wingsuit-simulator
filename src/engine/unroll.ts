@@ -1,10 +1,10 @@
 /**
  * Writes out short loops with a fixed count. Safari's engine counts the rounds of every loop in memory, so that none can run for ever. That
- * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took three times as long.
+ * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long.
  */
 
-/** Longest result, in characters. Larger loops do enough per round not to feel the counter. */
-const LONGEST = 24000;
+/** Longest result, in characters. Larger loops do enough per round not to feel the counter, and would take long to compile. */
+const LONGEST = 6000;
 const MOST = 64;
 const HEAD = /\bfor\s*\(\s*var\s+(\w+)\s*=\s*([^;]+);\s*\1\s*(<=?)\s*([^;]+);\s*\1\s*(?:\+\+|\+=\s*([^;){]+))\s*\)\s*\{/g;
 
