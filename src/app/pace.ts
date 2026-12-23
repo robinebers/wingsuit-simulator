@@ -14,6 +14,8 @@ export interface PaceOptions {
   least: number;
   /** What SHARP is a share of, if not `full`. A display with few pixels cannot spare as many of them. */
   sharp?: number;
+  /** Least share of the resolution for more than 30 frames per second, if SHARP asks for less. A phone that has to work hard for them gets hot and slow. */
+  keep?: number;
 }
 
 /** A frame may take this share of its time, the rest is for whatever else the machine does. */
@@ -154,12 +156,12 @@ export class Pace {
     this.calm += Math.min(since, 100) / 1000;
     this.frames++;
     if (this.times.length < 12) return;
-    const { full, least, sharp = full } = this.o, frame = this.every * this.beat, ms = quantile(this.times, 0.8);
+    const { full, least, sharp = full, keep = 0 } = this.o, frame = this.every * this.beat, ms = quantile(this.times, 0.8);
     if (this.times.length > 30) this.times.shift();
 
     // Resolution at which a frame every `n` beats fits, and the least for that.
     const fits = (n: number) => this.scale * Math.sqrt(Math.max(0, (FILL * n * this.beat) / ms - FIXED) / (1 - FIXED));
-    const floor = (n: number) => Math.max(least, Math.min(full, sharp * (SHARP.find(([ms]) => n * this.beat < ms)?.[1] ?? 0)));
+    const floor = (n: number) => { const share = SHARP.find(([ms]) => n * this.beat < ms)?.[1]; return Math.max(least, Math.min(full, share ? sharp * Math.max(share, keep) : 0)); };
     const fit = fits(this.every), low = floor(this.every);
     if (ms > 0.95 * frame) {
       if (this.scale > this.tried) this.patience = Math.min(60, this.patience * 2);
@@ -167,7 +169,7 @@ export class Pace {
       if (fit >= low * 0.97) return this.change(Math.min(this.scale * 0.95, fit));
       if (fit > low * 0.9 && this.scale > low) return this.change(low);
       if (this.every < 4) {
-        this.hope = this.clock - this.raised < 4 ? Math.min(60, this.hope * 2) : 2;
+        this.hope = this.clock - this.raised < (frame > 20 ? 4 : 20) ? Math.min(60, this.hope * 2) : 2;
         this.every++;
         return this.change(fits(this.every));
       }
@@ -193,8 +195,9 @@ export class Pace {
       }
     }
     // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does, and when only
-    // every third beat gets a frame there is nothing to lose.
-    const more = this.every > 2 || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08);
+    // every third beat gets a frame there is nothing to lose, except on a phone that would go for 60 frames per second.
+    const free = this.every > 2 && !(keep && frame - this.beat < 20);
+    const more = free || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08);
     if (this.calm < (more ? this.hope : this.patience)) return;
     this.calm = 0;
     if (more) {

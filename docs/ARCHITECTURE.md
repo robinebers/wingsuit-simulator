@@ -44,6 +44,7 @@ So the render scale changes at any time during a flight. `eng.setScale()` makes 
 every history survives. Take the size of the picture from `frame.renderSize` or `eng.renderSize`, never from `textureDimensions()`, and set the viewport of
 your own passes on the targets.
 `?scale=` and `?pace=off` switch it off, and the tools always do.
+Phones keep 90 % for 60 frames per second and hold 30 otherwise: working hard for a few more frames makes them hot, and then everything slower.
 
 On a phone the canvas has at most two pixels per CSS pixel. Its three cannot be told apart, but upscaling, motion blur and bloom would work on all of them.
 

@@ -148,7 +148,7 @@ async function boot() {
       // Render about two megapixels whatever the display has. Temporal upscaling brings it to the full display resolution.
       const sharp = Math.sqrt(RENDER_PIXELS / (w * h));
       const full = Number(params.get('scale') ?? clamp(sharp, 0.4, 1));
-      const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))), sharp: Math.max(full, sharp) };
+      const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))), sharp: Math.max(full, sharp), keep: phone ? 0.9 : 0 };
       if (pace) pace.resize(range);
       else pace = new Pace(range);
       eng.resize(w, h, full);
