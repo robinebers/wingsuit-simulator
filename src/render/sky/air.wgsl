@@ -2,6 +2,7 @@
 // shadows of ridges and clouds, which makes the light shafts. Layout in atmosphere.wgsl.
 #include "shaders/weather.wgsl"
 #include "render/sky/cloud_light.wgsl"
+#include "render/lighting/shadow_edges.wgsl"
 
 @group(2) @binding(1) var outTex: texture_storage_3d<rgba16float, write>;
 @group(2) @binding(2) var outSky: texture_storage_2d<rgba16float, write>;  // correction of the sky view for haze and shadows
@@ -13,6 +14,7 @@
 @group(2) @binding(8) var featTex: texture_2d<f32>;
 @group(2) @binding(9) var<storage, read> sh: array<vec4f, 9>;
 @group(2) @binding(10) var cloudMeanTex: texture_2d<f32>;
+@group(2) @binding(11) var farTex: texture_2d<f32>;     // eng.targets.farthest
 
 /**
  * Terrain shadow in the air from the lighting owner's shadow height maps (r: sun fully hidden below, g: fully free above).
@@ -24,10 +26,26 @@ fn ridgeShadow(p: vec3f, soft: f32) -> f32 {
   let e1 = min(min(uv1.x, uv1.y), min(1.0 - uv1.x, 1.0 - uv1.y)) * 40.0;
   let e2 = min(min(uv2.x, uv2.y), min(1.0 - uv2.x, 1.0 - uv2.y)) * 20.0;
   var s = vec2f(-1e4);
-  if (e2 > 0.0) { s = mix(vec2f(-1e4), textureSampleLevel(shadowL2, sLinearClamp, uv2, 0.0).rg, min(e2, 1.0)); }
-  if (e1 > 0.0) { s = mix(s, textureSampleLevel(shadowL1, sLinearClamp, uv1, 0.0).rg, min(e1, 1.0)); }
+  if (e1 < 1.0 && e2 > 0.0) { s = mix(s, shadowEdges(shadowL2, uv2), min(e2, 1.0)); }
+  if (e1 > 0.0) { s = mix(s, shadowEdges(shadowL1, uv1), min(e1, 1.0)); }
   let half_ = max(0.5 * (s.y - s.x), soft);
   return smoothstep(-half_, half_, p.y - 0.5 * (s.x + s.y));
+}
+
+/** The last slice that a pixel around the column can ask for: behind the farthest surface there nothing is seen. */
+fn lastSlice(id: vec2u, cosine: f32) -> u32 {
+  let cell = frame.renderSize / (AIR_SIZE - 1.0);
+  let at = vec2f(id) * cell;
+  let lo = vec2u(max(at - cell - 1.0, vec2f(0.0)) / 16.0);
+  let hi = vec2u(min(at + cell + 1.0, frame.renderSize - 1.0) / 16.0);
+  var far = 0.0;
+  for (var y = lo.y; y <= hi.y; y++) {
+    for (var x = lo.x; x <= hi.x; x++) {
+      let z = textureLoad(farTex, vec2u(x, y), 0).r;
+      far = max(far, select(z, 1e6, z == 0.0));
+    }
+  }
+  return min(u32(AIR_SLICES) - 1u, u32(ceil(airSlice(far / cosine) * (AIR_SLICES - 1.0))) + 1u);
 }
 
 struct Haze { dry: f32, mist: f32, ground: f32 }
@@ -97,6 +115,7 @@ fn hazeAt(p: vec3f, foot: f32) -> Haze {
   textureStore(outTex, vec3u(id.xy, depth), vec4f(1.0));
   textureStore(outTex, vec3u(id.xy, 2u * depth), vec4f(0.0, 0.0, 0.0, 1.0));
   var buried = 0;
+  let last = lastSlice(id.xy, dot(dir, frame.camFwd));
   for (var k = 1u; k < depth; k++) {
     let a = f32(k) / (AIR_SLICES - 1.0);
     let t1 = AIR_FAR * a * a * a * a;
@@ -104,8 +123,8 @@ fn hazeAt(p: vec3f, foot: f32) -> Haze {
     // Several samples where shadow edges cross the slice; one where the air is plain: far away and high up.
     let top = frame.camPos.y + dir.y * t0 + bend * t0 * t0;
     var sub = select(clamp(i32(full / 170.0) + 1, 1, 3), 1, t0 > 45000.0 || top > 6500.0);
-    // Two slices below the ground nothing is seen any more: keep the last values.
-    if (buried > 2) { sub = 0; }
+    // Two slices below the ground or behind all surfaces nothing is seen any more: keep the last values, for things that reach out from there.
+    if (buried > 2 || k > last) { sub = 0; }
     let dt = full / f32(sub);
     for (var j = 0; j < sub; j++) {
       let t = t0 + (f32(j) + 0.5) * dt;

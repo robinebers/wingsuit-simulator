@@ -249,33 +249,38 @@ export function inpage(opt) {
     if (!cut && window.__wing?.state?.camera) window.__wing.state.camera.cut = false;
   };
 
-  /** Work that is still to be done for the current camera: `pending` of every module (number or function), and the terrain's mesh chunks. */
-  T.pending = () => {
-    let n = (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0);
-    for (const m of window.__wing?.engine?.modules ?? []) { const p = typeof m.pending === 'function' ? m.pending() : m.pending; if (typeof p === 'number') n += p; }
-    return n;
-  };
+  /** Work that is still to be done for the current camera: `pending` of every module (number or function), the terrain's mesh chunks, and what loads after the first picture. */
+  T.pending = () => T.waitingFor().reduce((n, [, left]) => n + left, 0);
+  /** The same by name. */
+  T.waitingFor = () => [
+    ['chunks', (window.__terrain?.wanted ?? 0) + (window.__terrain?.busy ?? 0)],
+    ['files', window.__pending?.().length ?? 0],
+    ...(window.__wing?.engine?.modules ?? []).map((m) => [m.name, (typeof m.pending === 'function' ? m.pending() : m.pending) || 0]),
+  ].filter(([, left]) => left > 0);
   /**
    * Steps until nothing is pending or `ms` are over. Results of GPU and worker jobs arrive between frames, so it lets them in.
-   * How many frames that takes depends on the machine. So the clock hardly moves meanwhile, and afterwards the frame counter,
+   * How many frames that takes depends on the machine. So the clock hardly moves meanwhile and is then set back, and the frame counter,
    * which drives jitter and noise, continues from the same number each time: two runs give the same picture.
    */
   T.settle = async (ms) => {
     const end = performance.now() + ms, breathe = new MessageChannel();
+    const st = window.__wing?.state, time = st?.time, drift = [...(st?.weather?.drift ?? [])];
     let frames = 0, calm = 0;
     while (performance.now() < end) {
-      await T.step(1e-4, 1);
+      await T.step(1e-6, 1);
       frames++;
       await new Promise((r) => { breathe.port1.onmessage = r; breathe.port2.postMessage(0); });
       calm = T.pending() > 0 ? 0 : calm + 1;
       if (calm >= 4) break;
     }
+    if (time !== undefined) st.time = time;
+    if (drift.length) st.weather.drift = drift;
     const eng = window.__wing?.engine;
     if (typeof eng?.index === 'number') eng.index = 4096;
     // One more cut: exposure and temporal history must not start from a picture that was still incomplete.
     if (window.__wing?.state?.camera) window.__wing.state.camera.cut = true;
     T.clean();
-    return { frames, pending: T.pending() };
+    return { frames, pending: T.pending(), waitingFor: T.waitingFor() };
   };
 
   /**
@@ -290,9 +295,11 @@ export function inpage(opt) {
   T.applyView = async (v) => {
     if (v.phase) await T.call('setPhase', v.phase);
     // A preset brings its own sun, set at the next frame. Views without weather after one with weather get the default back.
-    if (v.weather !== T.weather && (v.weather || T.weather)) { if (await T.call('setWeather', v.weather ?? 'auto:0', true)) { await T.call('freeze', true); await T.step(1 / 60, 1); } T.weather = v.weather; }
+    if (v.weather !== T.weather && (v.weather || T.weather)) { if (await T.call('setWeather', v.weather ?? 'auto:0', true)) { await T.call('freeze', true); await T.step(1 / 60, 1); } T.weather = v.weather; T.start = null; }
     if (v.sun) await T.setSun(v.sun[0], v.sun[1]);
     const st = window.__wing?.state;
+    // Every view starts at the same moment, with the clouds in the same place: its picture does not depend on the views before it.
+    if (st?.weather?.drift) { T.start ??= { time: st.time, drift: [...st.weather.drift] }; st.time = T.start.time; st.weather.drift = [...T.start.drift]; }
     const az = v.sun?.[0] ?? (st?.sunAzimuth ?? 128 * deg) / deg, el = v.sun?.[1] ?? (st?.sunElevation ?? 36 * deg) / deg;
     const out = { ...v, yaw: v.yaw === 'sun' ? az + (v.yawOffset ?? 0) : v.yaw, pitch: v.pitch === 'sun' ? el + (v.pitchOffset ?? 0) : v.pitch };
     if (v.freeze !== false) await T.call('freeze', true);

@@ -17,10 +17,10 @@ function blade(n: number) {
   idx.push(2 * n - 2, 2 * n - 1, 2 * n);
   return idx;
 }
-/** The blade repeated `count` times with its vertices counted on. */
-function repeated(n: number, count: number) {
-  const one = blade(n), out = new Uint32Array(one.length * count);
-  for (let i = 0, k = 0; i < count; i++) for (const v of one) out[k++] = v + i * (2 * n + 1);
+/** The blade of level `lod` repeated `count` times. An index is not a number of a vertex, it says all of it: lod << 24 | blade << 4 | vertex. */
+function repeated(lod: number, count: number) {
+  const one = blade(SEGS[lod]), out = new Uint32Array(one.length * count);
+  for (let i = 0, k = 0; i < count; i++) for (const v of one) out[k++] = (lod << 24) | (i << 4) | v;
   return out;
 }
 
@@ -35,25 +35,27 @@ export class Grass {
   private index: GPUBuffer[];
   private shadowIndex: GPUBuffer;
   private compute!: { tiles: GPUComputePipeline; blades: GPUComputePipeline; finish: GPUComputePipeline };
-  private draw!: GPURenderPipeline[];
-  private shade!: GPURenderPipeline[];
+  private pipe!: { blades: GPURenderPipeline; tiny: GPURenderPipeline; shadow: GPURenderPipeline };
   private groups!: { tiles: GPUBindGroup; blades: GPUBindGroup; finish: GPUBindGroup; draw: GPUBindGroup };
 
   constructor(private eng: Engine, private fields: Fields) {
     const S = GPUBufferUsage.STORAGE, I = GPUBufferUsage.INDIRECT;
-    this.index = [0, 1, 2].map((i) => eng.buffer(`grass index ${i}`, repeated(SEGS[i], CAPS[i]), GPUBufferUsage.INDEX));
+    this.index = [0, 1, 2].map((i) => eng.buffer(`grass index ${i}`, repeated(i, CAPS[i]), GPUBufferUsage.INDEX));
     this.shadowIndex = eng.buffer('grass shadow index', new Uint16Array([...blade(2), 0]), GPUBufferUsage.INDEX);
     this.blades = eng.buffer('grass blades', CAPS.reduce((a, b) => a + b) * 32, S);
     this.keep = eng.buffer('grass keep', new Float32Array([1]), S);
     this.tiles = eng.buffer('grass tiles', 16 + MAX_TILES * 16, S | I);
     // Four camera draws, then four shadow draws. finish.wgsl fills in the counts.
     const args = new Uint32Array(8 * 5);
-    SEGS.forEach((_, i) => args.set([9, 0, 0, 0, 0], (4 + i) * 5));
+    BASES.forEach((base, i) => {
+      args.set(i < 3 ? [0, 0, 0, base << 4, 0] : [0, 0, base * 3, 0, 0], i * 5);
+      args.set([9, 0, 0, base << 4, 0], (4 + i) * 5);
+    });
     this.args = eng.buffer('grass args', args.byteLength, S | I | GPUBufferUsage.COPY_SRC);
     this.reset = eng.buffer('grass args reset', new Uint32Array([...args, 0, 1, 1, 0]), GPUBufferUsage.COPY_SRC);
   }
 
-  async init() {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
     const C = GPUShaderStage.COMPUTE;
@@ -70,27 +72,26 @@ export class Grass {
       d.createComputePipelineAsync({ label, layout, compute: { module: eng.shader(path, defines), entryPoint } });
     const shared = (l: GPUBindGroupLayout) => eng.pipelineLayout(eng.layouts.frame, none, this.fields.layout, l);
     const gm = eng.shader('render/ground/grass.wgsl');
-    const sm = eng.shader('render/ground/grass.wgsl', { SHADOW: 1 });
+    const sm = eng.shader('render/ground/grass.wgsl', { SHADOW: 1, STEP: SHADOW_STEP });
     const primitive: GPUPrimitiveState = { topology: 'triangle-list', cullMode: 'none' };
-    const [tiles, blades, finish, ...rest] = await Promise.all([
+    const camera = (label: string, entryPoint: string) => d.createRenderPipelineAsync({
+      label, layout: eng.pipelineLayout(eng.layouts.frame, none, lay.draw),
+      vertex: { module: gm, entryPoint }, fragment: { module: gm, targets: GBUFFER_FORMATS.map((format) => ({ format })) },
+      primitive, depthStencil: OPAQUE_DEPTH,
+    });
+    const [tiles, blades, finish, ...draws] = await Promise.all([
       comp('grass tiles', 'render/ground/grow.wgsl', 'tilesMain', shared(lay.tiles), { ...defs, TILES: 1 }),
       comp('grass blades', 'render/ground/grow.wgsl', 'bladesMain', shared(lay.blades), { ...defs, BLADES: 1 }),
       comp('grass finish', 'render/ground/finish.wgsl', 'main', eng.pipelineLayout(lay.finish), { ...defs, STEP: SHADOW_STEP }),
-      ...SEGS.map((segs, i) => d.createRenderPipelineAsync({
-        label: `grass lod ${i}`, layout: eng.pipelineLayout(eng.layouts.frame, none, lay.draw),
-        vertex: { module: gm, entryPoint: i === 3 ? 'vsTiny' : 'vs', constants: { SEGS: segs, BASE: BASES[i] } },
-        fragment: { module: gm, targets: GBUFFER_FORMATS.map((format) => ({ format })) },
-        primitive, depthStencil: OPAQUE_DEPTH,
-      })),
-      ...SEGS.map((segs, i) => d.createRenderPipelineAsync({
-        label: `grass shadow ${i}`, layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, lay.draw),
-        vertex: { module: sm, constants: { SEGS: 2, BASE: BASES[i], STEP: SHADOW_STEP } },
-        primitive, depthStencil: OPAQUE_DEPTH,
-      })),
+      camera('grass', 'vs'),
+      camera('grass far', 'vsTiny'),
+      d.createRenderPipelineAsync({
+        label: 'grass shadow', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, lay.draw),
+        vertex: { module: sm }, primitive, depthStencil: OPAQUE_DEPTH,
+      }),
     ]);
     this.compute = { tiles, blades, finish } as typeof this.compute;
-    this.draw = rest.slice(0, 4) as GPURenderPipeline[];
-    this.shade = rest.slice(4) as GPURenderPipeline[];
+    this.pipe = { blades: draws[0], tiny: draws[1], shadow: draws[2] };
     const group = (layout: GPUBindGroupLayout, ...bufs: GPUBuffer[]) => d.createBindGroup({ layout, entries: bufs.map((buffer, binding) => ({ binding, resource: { buffer } })) });
     this.groups = { tiles: group(lay.tiles, this.tiles), blades: group(lay.blades, this.tiles, this.args, this.blades, this.keep), finish: group(lay.finish, this.args, this.keep), draw: group(lay.draw, this.blades) };
   }
@@ -121,12 +122,12 @@ export class Grass {
   gbuffer(pass: GPURenderPassEncoder) {
     if (this.hidden) return;
     pass.setBindGroup(2, this.groups.draw);
+    pass.setPipeline(this.pipe.blades);
     for (let i = 0; i < 3; i++) {
-      pass.setPipeline(this.draw[i]);
       pass.setIndexBuffer(this.index[i], 'uint32');
       pass.drawIndexedIndirect(this.args, i * 20);
     }
-    pass.setPipeline(this.draw[3]);
+    pass.setPipeline(this.pipe.tiny);
     pass.drawIndirect(this.args, 60);
   }
 
@@ -135,6 +136,7 @@ export class Grass {
     if (cascade > 1 || this.hidden) return;
     pass.setBindGroup(2, this.groups.draw);
     pass.setIndexBuffer(this.shadowIndex, 'uint16');
-    for (const i of cascade === 0 ? [0, 1] : [1]) { pass.setPipeline(this.shade[i]); pass.drawIndexedIndirect(this.args, (4 + i) * 20); }
+    pass.setPipeline(this.pipe.shadow);
+    for (const i of cascade === 0 ? [0, 1] : [1]) pass.drawIndexedIndirect(this.args, (4 + i) * 20);
   }
 }

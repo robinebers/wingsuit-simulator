@@ -146,10 +146,10 @@ fn cloudDetail(p: vec3f, e: Env, foot: f32, shape: vec2f) -> CloudPoint {
   return CloudPoint(core * edge * water, s, core, a.a, bump);
 }
 
-/** Cheap version for volumes and probes: the mean effect of the detail, softened to the voxel size. */
-fn cloudMean(p: vec3f, e: Env, drift: vec2f, soft: f32) -> f32 {
-  let body = cloudShape(p, e, drift, 0.0) - EROSION * 0.40;
-  let wisp = wispShape(p, e, drift) - EROSION * 0.45;
+/** Cheap version for volumes: the mean effect of the detail on a body (main layer, wisps), softened to the voxel size. */
+fn cloudMean(p: vec3f, e: Env, shape: vec2f, soft: f32) -> f32 {
+  let body = shape.x - EROSION * 0.40;
+  let wisp = shape.y - EROSION * 0.45;
   let w = 18.0 + soft;
   return coreExtinction(p, e) * max(smoothstep(-0.4 * soft, w, body), 0.25 * smoothstep(-0.4 * soft, w, wisp)) * 0.82;
 }

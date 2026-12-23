@@ -2,6 +2,7 @@
  * Buildings, bridges, pylons, ropes and cable cars. One mesh in 256 m cells with a full and a distance index list, plus instanced boxes and
  * cylinders for balconies, beams, flowers and steelwork. Formats: docs/assets/vectors.md.
  */
+import { finerSampler } from '../../engine/assets';
 import { GBUFFER_FORMATS, OPAQUE_DEPTH, SHADOW_FORMAT, boxVisible, type Engine, type FrameInfo, type Module } from '../../engine/engine';
 import type { Vec3 } from '../../game/state';
 import { GROUPS, loadBuildings, type BuildingData } from './data';
@@ -33,6 +34,7 @@ export default function createBuildings(): Module {
   let data: BuildingData;
   let origins: Float32Array<ArrayBuffer>;
   let originBuf: GPUBuffer;
+  let layout: GPUBindGroupLayout, depthLayout: GPUBindGroupLayout;
   let bind: GPUBindGroup;
   let shadowBind: GPUBindGroup;
   let house: GPURenderPipeline, box: GPURenderPipeline, cylinder: GPURenderPipeline;
@@ -56,7 +58,7 @@ export default function createBuildings(): Module {
       const d = Math.hypot(dx, dy, dz);
       const r = d < near ? c.near : c.far;
       mesh.add(r[0], r[1]);
-      for (let g = 0; g < GROUPS; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
+      for (let g = 0; g < data.groups; g++) if (c.boxes[g][1] && d < REACH[g >> 1] * reach) groups[g].add(c.boxes[g][0], c.boxes[g][1]);
     }
   };
 
@@ -76,20 +78,15 @@ export default function createBuildings(): Module {
   return {
     name: 'buildings',
 
-    async init(eng) {
+    async pipelines(eng) {
       const { device } = eng;
-      data = await loadBuildings(eng);
-      origins = new Float32Array(data.cells.length * 4);
-      originBuf = eng.buffer('buildings origins', origins.byteLength, GPUBufferUsage.STORAGE);
       const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
       const read = { type: 'read-only-storage' } as const;
-      const layout = device.createBindGroupLayout({
-        label: 'buildings', entries: [...[0, 1, 2].map((binding) => ({ binding, visibility: VF, buffer: read })), { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} }],
+      layout = device.createBindGroupLayout({
+        label: 'buildings', entries: [...[0, 1, 2].map((binding) => ({ binding, visibility: VF, buffer: read })), { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} }, { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {} }],
       });
-      const depthLayout = device.createBindGroupLayout({ label: 'buildings depth', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: read }] });
-      bind = device.createBindGroup({ label: 'buildings', layout, entries: [...[originBuf, data.faces, data.houses].map((buffer, binding) => ({ binding, resource: { buffer } })), { binding: 3, resource: data.photo.createView() }] });
-      shadowBind = device.createBindGroup({ label: 'buildings depth', layout: depthLayout, entries: [{ binding: 0, resource: { buffer: originBuf } }] });
-
+      depthLayout = device.createBindGroupLayout({ label: 'buildings depth', entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: read }] });
+      const ropes = lines.pipelines(eng, layout);
       const none = device.createBindGroupLayout({ entries: [] });
       const color = eng.pipelineLayout(eng.layouts.frame, none, layout);
       const depth = eng.pipelineLayout(eng.layouts.frame, eng.layouts.shadowPass, depthLayout);
@@ -122,7 +119,22 @@ export default function createBuildings(): Module {
         shadow('box', [instance]),
         shadow('cylinder', [instance]),
       ]);
-      await lines.init(eng, layout, bind);
+      await ropes;
+    },
+
+    async init(eng) {
+      const { device } = eng;
+      data = await loadBuildings(eng);
+      origins = new Float32Array(data.cells.length * 4);
+      originBuf = eng.buffer('buildings origins', origins.byteLength, GPUBufferUsage.STORAGE);
+      const group = (mip: number) => device.createBindGroup({
+        label: 'buildings', layout,
+        entries: [...[originBuf, data.faces, data.houses].map((buffer) => ({ buffer })), data.photo.createView(), finerSampler(device, mip, { maxAnisotropy: 8 })].map((resource, binding) => ({ binding, resource })),
+      });
+      bind = group(data.finer.mip);
+      data.finer.onFiner = (mip) => { bind = group(mip); };
+      shadowBind = device.createBindGroup({ label: 'buildings depth', layout: depthLayout, entries: [{ binding: 0, resource: { buffer: originBuf } }] });
+      await lines.init(eng, bind);
     },
 
     update(eng: Engine, f: FrameInfo) {

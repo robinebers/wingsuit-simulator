@@ -4,55 +4,54 @@ Built from swisstopo survey data by the scripts in `tools/geo/heights/` (order a
 
 | File | What |
 |---|---|
-| `public/world/height_L0_<tx>_<ty>.hz` | 16 tiles, 1 m cells, 32.3 MB together |
-| `public/world/height_L1_<tx>_<ty>.hz` | 16 tiles, 2 m cells, 41.0 MB together |
+| `public/world/height_L0_<tx>_<ty>.bin` | 64 tiles, 1 m cells, 13.5 MB together |
+| `public/world/height_L1_<tx>_<ty>.bin` | 58 tiles, 2 m cells, 10.8 MB together |
 | `public/world/heights.json` | extent, cell, min, max, tile list with sizes and checksums |
-| `public/world/trees.bin.gz` | 1,568,419 real trees and shrubs, 11.9 MB |
-| `public/world/trees_cells.bin.gz` | start offset of every 64 m cell |
-| `public/world/trees.json` | counts, field layout, cell grid |
+| `public/world/trees.bin.gz` | 1,568,419 real trees and shrubs, 5.9 MB, packed from the three below (`assets.md`) |
+| `trees.bin.gz` | the plain list, 11.9 MB |
+| `trees_cells.bin.gz` | start offset of every 64 m cell |
+| `trees.json` | counts, field layout, cell grid |
 
 ## heights.json
 
-`levels.L0` and `levels.L1` each hold `x0, z0, x1, z1` (metres), `cell`, `size` (samples per side, 8192), `tile` (2048), `min`, `max`, `lsb`
-(metres per step, about 5 cm), `bytes` and `tiles`. A tile entry has `tx, ty, file, bytes, min, max` and two checksums of its u16 samples:
+`levels.L0` and `levels.L1` each hold `x0, z0, x1, z1` (metres), `cell`, `size` (samples per side, 8192), `tile` (1024), `min`, `max`, `lsb`
+(metres per step, about 5 cm), `bytes` and `tiles`. A tile entry has `tx, ty, file, bytes` and two checksums of its u16 samples:
 `sum` is the plain sum, `wsum` is the sum of `value * ((index mod 65521) + 1)`, both modulo 2^32.
 
-## .hz height tiles
+L1 also has `inner {x, y, size, margin}`: this square of samples is the 2x2 mean of L0, made when the game loads. Tiles that lie wholly inside are
+not in the list, the others hold nothing useful there. L0 begins `margin` samples further out, where it fades into L1.
 
-`metres = min + v * (max - min) / 65535`, with `min` and `max` **of the level**. To decode: gunzip, join the low and high byte planes, undo the
-zigzag, then take a running sum along each row and add the row above.
+## Height tiles
 
-```python
-import gzip, numpy as np
+`metres = min + v * (max - min) / 65535`, with `min` and `max` **of the level**. The files are made by `tools/geo/world/` from the rasters that the
+build scripts below write, in a format of our own: `codec.py` writes and reads it, `src/engine/assets/decode.ts` reads it in the browser.
 
-def decode(data, n=2048):
-    raw = np.frombuffer(gzip.decompress(data), np.uint8)
-    z = raw[:n * n].astype(np.uint16) | raw[n * n:].astype(np.uint16) << 8
-    r = (z >> 1) ^ (0 - (z & 1)).astype(np.uint16)          # zigzag back to a signed residual, modulo 65536
-    r = np.cumsum(r.reshape(n, n), axis=1, dtype=np.uint16)  # along the row
-    return np.cumsum(r, axis=0, dtype=np.uint16)             # plus the row above
-```
+- Every sample is predicted from seven neighbours that are known already: three to the west, three in the row above to the north-west, and the
+  north-east. Their weights are fitted per tile. The file holds what is left, in steps, with integers only, so every machine gets the same bits.
+- **Steps.** Each block of 16 x 16 samples has its own, from 5 cm up. An error may add at most half of the roughness that the slope has there
+  anyway, so snow, ice and meadows stay fine while rock and forest floor take more. Roads, water, houses and the river bed keep steps below
+  14 cm, lakes stay level, and within 60 m of the exits nothing is lost.
+- **Distance.** `reach.py` marches rays from everywhere a wingsuit or a parachute can get to, by the glides of `glide.mjs`. Ground that is only
+  seen from afar takes larger steps, and what nobody can see in L2 and L3 is smoothed, though its ridges keep their height for shadows.
+- **Entropy coding** is static rANS: 27 tables of 11 bits, 11 of them for the samples by how large the differences around are, 16 for the steps.
 
-```ts
-// raw = gunzipped bytes (2 * n * n), n = 2048. About 7 ms per tile.
-function decodeHz(raw: Uint8Array, n: number): Uint16Array {
-  const count = n * n;
-  const out = new Uint16Array(count);
-  let k = 0;
-  for (let y = 0; y < n; y++) {
-    let row = 0;
-    for (let x = 0; x < n; x++, k++) {
-      const z = raw[k] | (raw[k + count] << 8);
-      row = (row + ((z >>> 1) ^ -(z & 1))) & 0xffff;
-      out[k] = y ? out[k - n] + row : row; // the array wraps modulo 65536 by itself
-    }
-  }
-  return out;
-}
-```
+A file holds, little-endian: u16 first sample; 7 x i16 weights / 4096 (W, WW, WWW, NW, NWW, NWWW, NE, each minus N); the tables (u8 number of
+symbols, then a frequency each: one byte below 128, else low 7 bits with the top bit set and a second byte); padding to 16 bits; the u16 words of the coder.
+The decoder has to end in its start state with no words left, otherwise the tile is damaged.
 
-**Proof.** `build_heights.py` decodes every file it wrote and compares all 134 million samples with the source values. `verify_hz.mjs` decodes the
-shipped files again in JavaScript and compares both checksums. Result: 32 of 32 tiles bit-exact in both. Largest rounding error 2.7 cm.
+**Measured** by `verify.py` against the reference, with the slope as the renderer takes it:
+
+| Level | Files | Largest error | Mean error (rms) | Error of the slope | as part of its roughness | Local tops |
+|---|---|---|---|---|---|---|
+| L0 | 13.5 MB, was 32.3 | 0.47 m | 0.11 m | 0.056 | 10 % | 0.00 m |
+| L1, seen from less than 500 m (95 %) | 10.8 MB, was 41.0 | 0.75 m | 0.18 m | 0.046 | 12 % | -0.01 m |
+| L2, seen from less than 5 km (19 %) | 3.4 MB, was 17.0 | 1.1 m | 0.52 m | 0.017 | 7 % | 0.00 m |
+| L2, seen from farther (24 %) | | 8.9 m | 1.4 m | 0.045 | 21 % | -0.05 m |
+| L3, seen (34 %) | 3.1 MB, was 18.9 | 22 m from more than 50 km | 4.1 m | 0.033 | 24 % | -0.05 m |
+
+On L0 the mean error is 16 cm on rock, 11 cm on snow and forest floor, 7 cm on grass and at most 4 cm on roads, water and houses.
+
+`check.mjs` decodes the shipped files with the game's decoder and compares every checksum. A tile takes about 15 ms on an M1.
 
 **For the renderer.** The 5 cm step adds 0.6° of noise to normals taken over neighbouring samples. Rock and forest hide it. On snow, ice and water
 take the normal over 3 m or more.
@@ -101,8 +100,21 @@ Larch is a guess based on bright crowns, and in deep shadow the elevation decide
 
 `$S` is the scratch folder, all scripts run with `$S/env/geo/bin/python -I`:
 `fetch_index.py`, `fetch_files.py` (2 m terrain), `fetch_cog.py` (0.5 m terrain, surface model), `mosaic.py` (four arrays), `repair.py`,
-`build_heights.py`, `detect_trees.py L0`, `detect_trees.py L1`, `build_trees.py`, `verify_trees.py`, `verify_hz.mjs`, `facts.py`, `facts_md.py`.
+`build_heights.py` (`.hz` files: gzip of the residuals of `hz.py`), `detect_trees.py L0`, `detect_trees.py L1`, `build_trees.py`, `verify_trees.py`, `tools/pack/pack.mjs <plain> trees` (from the heights in `<plain>`), `verify_hz.mjs`, `facts.py`, `facts_md.py`.
 `hillshade.py`, `view.py` (perspective) and `check_seams.py` are for looking at the result.
+
+These scripts, and those for the photo, the classes and the far terrain, write the **reference**: the rasters with nothing lost, 296 MB. The last
+state of it is in the git history. `tools/geo/world/` packs it for the game (numpy, scipy, numba, pillow, opencv, and `avifenc` 1.4 with libaom 3.15):
+
+```sh
+T=tools/geo/world; R=$S/raw/public/world
+mkdir -p $S/raw && git archive 6fd4114 public/world | tar x -C $S/raw
+$PY $T/reach.py $R $S/world                                     # 12 minutes, only when heights or glides change
+$PY $T/pack.py $R $S/world public/world heights classes colour  # 1 minute, 1 minute, 15 minutes
+node $T/check.mjs; $PY $T/verify.py $R $S/world public/world relief.png
+```
+
+`rasters.py` gives other tools the shipped rasters as arrays.
 
 <!-- fact sheet: generated by tools/geo/heights/facts.py + facts_md.py -->
 

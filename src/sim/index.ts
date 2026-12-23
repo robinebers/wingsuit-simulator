@@ -1,14 +1,13 @@
-import { loadGzip, loadJSON } from '../engine/assets';
+import { loadJSON, loadPacked } from '../engine/assets';
+import { yieldToMain } from '../engine/assets/gpu';
 import type { World as EngineWorld } from '../engine/world';
 import type { ExitFile } from '../game/exits';
-import { cleanSurvey } from '../render/trees/survey';
 import { windAt, windGround } from '../game/wind';
 import { CliffField, type CliffInfo } from './cliffs';
 import { createInput } from './input';
 import { LINES } from './lines';
 import { idleInput } from './pilot';
 import { Sim, type InputSource, type SimOptions } from './sim';
-import { parseBuildings, parseTrees } from './files';
 import { SimWorld, type BuildingData, type CableData, type TreeData } from './world';
 
 export { Sim, STEP, type InputSource, type SimOptions } from './sim';
@@ -51,53 +50,51 @@ const remember = {
   },
 };
 
-/** Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. */
-export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement): Promise<Sim> {
-  const [exits, trees, buildings, cables, cliffs] = await Promise.all([
+/** The camera distance stays for the session, also after a reload. Read early: the first look into this storage can take a while. */
+const zoom = Number(remember.get('zoom'));
+
+/**
+ * Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. The title is ready before
+ * the trees and the houses are there, except for the tools (?still). A flight waits for them and for `drawable`, which must not reject.
+ */
+export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement, drawable: Promise<unknown> = Promise.resolve()): Promise<Sim> {
+  const trees = optional('trees', loadTrees), houses = optional('buildings', loadBuildings);
+  const [exits, cables, cliffs] = await Promise.all([
     optional('exits.json', () => loadJSON<ExitFile>('exits.json')),
-    optional('trees', () => loadTrees(engine)),
-    optional('buildings', loadBuildings),
     optional('cables', loadCables),
     optional('cliffs', loadCliffs),
   ]);
-  const world = SimWorld.fromRasters(engine.rasters, { trees, buildings, cables, cliffs, surfaces: engine.classes });
+  // Three short tasks instead of a long one.
+  await yieldToMain();
+  const world = SimWorld.fromRasters(engine.rasters, { cables, cliffs, surfaces: engine.classes });
+  const obstacles = Promise.all([drawable, optional('trees and buildings', async () => {
+    const t = await trees;
+    await yieldToMain();
+    world.addTrees(t);
+    const h = await houses;
+    await yieldToMain();
+    world.addHouses(h);
+  })]);
+  await (new URLSearchParams(location.search).has('still') ? obstacles : yieldToMain());
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);
-  const sim = createSim(world, createInput(canvas), { exits, wind });
-  // The camera distance stays for the session, also after a reload.
-  const kept = Number(remember.get('zoom'));
-  if (kept) sim.rig.zoomBy(Math.log(kept));
+  const sim = createSim(world, createInput(canvas), { exits, wind, obstacles });
+  if (zoom) sim.rig.zoomBy(Math.log(zoom));
   window.addEventListener('pagehide', () => remember.set('zoom', String(sim.rig.zoom)));
   // For the console and for tools: __sim.skip(40), __sim.spawn({ x, y, z, heading }), __sim.rig.mode = 'helmet'.
   (window as unknown as { __sim: Sim }).__sim = sim;
   return sim;
 }
 
-interface TreeFile {
-  count: number;
-  file: string;
-  stride: number;
-  species: { id: number; name: string }[];
-}
-async function loadTrees(engine: EngineWorld): Promise<TreeData> {
-  const m = await loadJSON<TreeFile>('trees.json');
-  const raw = await loadGzip(m.file, { size: m.count * m.stride });
-  // The same corrections as on screen, so that nobody hits a tree that is not drawn. A height of 0 means there is none.
-  cleanSurvey(raw, m.count, (x, z) => engine.heightAt(x, z));
-  let kept = 0;
-  for (let o = 0; o < m.count * m.stride; o += m.stride) {
-    if (!raw[o + 8]) continue;
-    if (o !== kept * m.stride) raw.copyWithin(kept * m.stride, o, o + m.stride);
-    kept++;
-  }
-  return parseTrees(raw.subarray(0, kept * m.stride), { ...m, count: kept });
-}
-async function loadBuildings(): Promise<BuildingData> {
-  const m = await loadJSON<{ bin: string; rawBytes: number; sections: { buildings: { offset: number; stride: number; count: number } } }>('buildings.json');
-  return parseBuildings(await loadGzip(m.bin, { size: m.rawBytes }), m.sections.buildings);
-}
+// Modules that draw these things have asked for the same files already.
+const shared = { shared: true }, late = { shared: true, rank: 2 };
+const loadTrees = async (): Promise<TreeData> => { const { solid } = await loadPacked('trees', 'trees.bin.gz', late); return solid; };
+const loadBuildings = async (): Promise<BuildingData> => (await loadPacked('houses', 'buildings.bin.gz', late)).solid;
 async function loadCliffs(): Promise<CliffField> {
-  const { sdf } = await loadJSON<{ sdf: CliffInfo & { file: string; raw?: number } }>('cliffs.json');
-  return new CliffField(await loadGzip(sdf.file, { size: sdf.raw }), sdf);
+  const { sdf } = await loadJSON<{ sdf: CliffInfo & { file: string } }>('cliffs.json');
+  return new CliffField(await loadPacked('bricks', sdf.file, shared), sdf);
 }
-const loadCables = async (): Promise<CableData> => Float32Array.from((await loadJSON<{ collision: { data: number[] } }>('lines.json')).collision.data);
+async function loadCables(): Promise<CableData> {
+  const { data, about } = await loadPacked('records', 'lines.bin.gz', shared);
+  return new Float32Array(data.buffer, about.at[1], (about.at[2] - about.at[1]) / 4);
+}

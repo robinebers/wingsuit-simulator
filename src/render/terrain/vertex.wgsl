@@ -27,7 +27,7 @@ struct ChunkVertex { rel: vec3f, slide: f32 }
 /** Camera-relative position after morphing and how far it slid to the parent. Vertices start one voxel below the chunk's origin. */
 fn chunkVertex(v: VertexIn) -> ChunkVertex {
   let c = chunks[v.instance];
-  let unit = exp2(f32(c.level) - 14.0);
+  let unit = f32(1u << c.level) / 16384.0;
   let own = vec3f(c.origin + vec3i(vec3u(v.a, v.b.x)) - 1024) * unit - terrain.anchorToCam;
   let parent = vec3f((c.origin >> vec3u(1u)) + vec3i(v.b.yzw) - 1024) * (unit * 2.0) - terrain.anchorToCam;
   let m = terrain.morph[c.level];

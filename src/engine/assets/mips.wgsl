@@ -1,14 +1,12 @@
 // Mip filters as fragment shaders, so any renderable format works and textures need no storage usage (which would
 // switch off their lossless compression on Apple GPUs). Everything reads with textureLoad: 16 bit unorm cannot be filtered.
-//
-// DECODE / ENCODE: the texels hold sRGB encoded colour in a format without hardware conversion. Filter in linear light.
 
 struct Region {
   offset: vec2f,  // source position = (output position - dst) * scale + offset, in texels
   scale: vec2f,   // source size / output size, 2 except next to odd sizes
   dst: vec2f,     // first output texel of the job
   wrap: f32,      // 1 for textures that repeat
-  pad: f32,
+  light: f32,     // colour to be stored sRGB encoded: 1 when the source gives linear light, 2 when it is encoded itself. 0 for anything else
   lo: vec2f,      // texels the kernel may read, inclusive
   hi: vec2f,
 }
@@ -26,11 +24,8 @@ fn texel(p: vec2f) -> vec4f {
   let n = U.hi - U.lo + 1.0;
   let q = select(clamp(p, U.lo, U.hi), U.lo + (p - U.lo) - floor((p - U.lo) / n) * n, U.wrap == 1.0);
   let c = textureLoad(src, vec2i(q), 0);
-#if DECODE
-  return vec4f(toLinear(c.rgb), c.a);
-#else
+  if (U.light == 2.0) { return vec4f(toLinear(c.rgb), c.a); }
   return c;
-#endif
 }
 
 /** Lanczos kernel with two lobes, x in output texels. */
@@ -57,11 +52,8 @@ fn lanczos2(x: vec4f) -> vec4f {
     sum += row * select(y1[j & 3], y0[j & 3], j < 4);
   }
   sum = clamp(sum / (dot(x0 + x1, vec4f(1)) * dot(y0 + y1, vec4f(1))), vec4f(0), vec4f(1));
-#if ENCODE
-  return vec4f(toSrgb(sum.rgb), sum.a);
-#else
+  if (U.light > 0.0) { return vec4f(toSrgb(sum.rgb), sum.a); }
   return sum;
-#endif
 }
 
 /** Plain mean of the covered texels. The last row and column of odd sizes count towards their neighbour. */

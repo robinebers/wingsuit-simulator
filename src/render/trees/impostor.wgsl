@@ -5,7 +5,8 @@
 @group(2) @binding(1) var<storage, read> variants: array<Variant, VARIANTS>;
 @group(2) @binding(3) var<storage, read> instances: array<Instance>;
 @group(2) @binding(5) var colorTex: texture_2d_array<f32>;   // albedo, coverage
-@group(2) @binding(6) var lightTex: texture_2d_array<f32>;   // open direction (octahedral), open share, depth
+@group(2) @binding(6) var lightTex: texture_2d_array<f32>;   // open direction (octahedral), open share
+@group(2) @binding(8) var pictures: sampler;
 
 const COLS = 8.0;
 const ROWS = 5.0;
@@ -88,9 +89,9 @@ struct VOut {
   let uv = (vec2f(col, row) + clamp(in.uv, vec2f(0.004, 0.002), vec2f(0.996, 0.998))) / vec2f(COLS, ROWS);
   let v = in.look.x & 15u;
   let mip = bitcast<f32>(in.look.w);
-  let a = textureSampleLevel(colorTex, sLinearClamp, uv, v, mip);
+  let a = textureSampleLevel(colorTex, pictures, uv, v, mip);
   if (a.a < 0.5) { discard; }
-  let b = textureSampleLevel(lightTex, sLinearClamp, uv, v, mip);
+  let b = textureSampleLevel(lightTex, pictures, uv, v, mip);
   let local = oct(b.xy * 2.0 - 1.0);
   let yaw = bitcast<f32>(in.look.z);
   let open = rotY(local, cos(yaw), sin(yaw));

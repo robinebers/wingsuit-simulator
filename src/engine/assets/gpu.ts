@@ -41,6 +41,7 @@ export function perDevice<T>(device: GPUDevice, key: string, make: () => Promise
 
 async function shaderModule(device: GPUDevice, label: string, code: string): Promise<GPUShaderModule> {
   const module = device.createShaderModule({ label, code });
+  if (!import.meta.env.DEV) return module;
   const bad = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
   if (bad.length) throw new Error(`${label}: ${bad.map((m) => `line ${m.lineNum}: ${m.message}`).join('; ')}`);
   return module;
@@ -65,11 +66,10 @@ export function fillPipeline(device: GPUDevice, label: string, code: string, ent
   });
 }
 
-/** A uniform buffer with its content. Written while mapped, so it needs no queue operation. */
+/** A uniform buffer with its content. Not mapped at creation: in Safari that asks the GPU process and stops the page until it answers. */
 export function uniformBuffer(device: GPUDevice, label: string, words: ArrayLike<number>): GPUBuffer {
-  const b = device.createBuffer({ label, size: Math.ceil(words.length / 4) * 16, usage: GPUBufferUsage.UNIFORM, mappedAtCreation: true });
-  new Int32Array(b.getMappedRange()).set(words);
-  b.unmap();
+  const b = device.createBuffer({ label, size: Math.ceil(words.length / 4) * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(b, 0, new Int32Array(words));
   return b;
 }
 
@@ -148,3 +148,20 @@ export const yieldToMain = () => new Promise<void>((go) => {
   c.port1.onmessage = () => { c.port1.close(); go(); };
   c.port2.postMessage(0);
 });
+
+/** Resolves when the browser has taken over all that the queue was given so far. The GPU need not have done it yet. */
+export async function taken(device: GPUDevice): Promise<void> {
+  device.pushErrorScope('validation');
+  await device.popErrorScope();
+}
+
+const lines = new WeakMap<GPUDevice, Promise<void>>();
+/**
+ * Writes megabytes to the queue, one caller after another. What the browser has not taken over yet fills a small memory, and when there is
+ * no room left, the next write stops the page: in Chrome for up to 4.5 s while it is busy with shaders.
+ */
+export function inTurn(device: GPUDevice, write: () => void): Promise<void> {
+  const turn = (lines.get(device) ?? taken(device)).then(() => { write(); return taken(device); });
+  lines.set(device, turn.catch(() => {}));
+  return turn;
+}

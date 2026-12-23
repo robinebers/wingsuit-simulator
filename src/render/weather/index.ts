@@ -11,9 +11,15 @@ export default function createWeatherModule(): Module & { force?: number } {
     name: 'weather',
     /** Tests can set how much falls at the camera, 0 .. 1. */
     force: undefined,
-    async init(eng) {
+    async pipelines(eng) {
+      await Promise.all([fall.pipelines(eng), bolt.pipelines(eng)]);
+    },
+    async init(eng, compiled) {
       setWeatherGround((x, z) => eng.world.heightAt(x, z));
-      await Promise.all([fall.init(eng), bolt.init(eng)]);
+      fall.init(eng);
+      bolt.init(eng);
+      await compiled;
+      await fall.growAtlas(eng);
     },
     resize: (eng) => fall.resize(eng),
     update(eng, f) {

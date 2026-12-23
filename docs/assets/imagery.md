@@ -5,14 +5,16 @@ Frame, extents and grids are those of `docs/BRIEF.md`.
 
 | File | What |
 |---|---|
-| `public/world/color_L0_<tx>_<ty>.webp` | 8 x 8 tiles of 2048², 0.5 m, sRGB encoded albedo |
-| `public/world/color_L1_<tx>_<ty>.webp` | 4 x 4 tiles of 2048², 2 m |
-| `public/world/surf_L0_<tx>_<ty>.gz` | 4 x 4 tiles of 2048² u8, 1 m, gzip, on the L0 height grid |
-| `public/world/surf_L1_<tx>_<ty>.gz` | 4 x 4 tiles of 2048² u8, 2 m, gzip, on the L1 height grid |
+| `public/world/photo_L0_<tx>_<ty>.avif` | 8 x 8 tiles of 2048², 0.5 m, sRGB encoded albedo, 45.1 MB. With 8 pixels of each neighbour, so 2064² |
+| `public/world/photo_L1_<tx>_<ty>.avif` | 4 x 4 tiles of 2048², 2 m, 9.9 MB |
+| `public/world/photo_L1s_<tx>_<ty>.avif` | 8 of these tiles once more with 1024², 4 m, 2.2 MB, see "Photo files" |
+| `public/world/classes_L0_<tx>_<ty>.bin` | 4 x 4 tiles of 2048² u8, 1 m, on the L0 height grid, 0.65 MB |
+| `public/world/classes_L1_<tx>_<ty>.bin` | 4 x 4 tiles of 2048² u8, 2 m, on the L1 height grid, 0.72 MB |
 | `public/world/imagery.json` | manifest, always written last |
 
 `tx` counts east, `ty` south, row 0 is north. The manifest holds `levels.<L>.<color|surf>` with `size`, `tile`, `cell`, `bytes` and
-`tiles[] {tx, ty, file, bytes}`, plus `extent` as `[x0, z0, x1, z1]` and `classes`, the class names by id.
+`tiles[] {tx, ty, file, bytes}`, plus `extent` as `[x0, z0, x1, z1]` and `classes`, the class names by id. `border` is the rim of the L0 photo,
+`inner` the part of the L1 classes that comes from L0, and `sum` and `wsum` are checksums, both as in `docs/assets/heights.md`.
 
 ## What is in a texel
 
@@ -34,11 +36,28 @@ set to the reflectances measured in `docs/LOOK.md`:
 - **Forest** shows crowns from above, without the shadows between terrain parts. Towards clearings it gets a little darker and browner.
 - **Houses, cars and roads** are still in the colour. Tree shadows on meadows are mostly gone; a crown may leave a dark spot under its 3D tree.
 
+## Photo files
+
+AVIF with 8 bits and full colour resolution (4:4:4: with 4:2:0 small green patches fade, and turf and moss are placed by the green of the photo),
+quality 70 for L0 and 65 for the rest, packed by `tools/geo/world/pack.py`. The L1 photo inside L0 is the L0 photo, reduced with the filter of
+the game's own mips, so that one can take over from the other. Ground that can only be seen from afar (`reach.py`) is softened to what a pixel shows
+from there. That hardly touches L1, but it is most of L2 and L3.
+
+21 tiles of L1 to L3 do not show their finest mip in the first view of the title screen. In the manifest they have a `small` with `file` and `bytes`: the
+same picture with 1024² pixels at quality 80. The game starts with that as mip 1 and enlarged as mip 0, and every coarser mip is made from it.
+The tile itself goes over mip 0 after the first picture, which brings 4.6 MB less before it. Another start exit or first view needs
+`pack.py ... small` again.
+
 ## Classes
 
-0 rock, 1 scree, 2 snow, 3 glacier ice, 4 grass, 5 forest floor, 8 water, 9 building, 10 riverbed. 6 and 7 (roads) are never set here: they,
-and the exact water and houses, come from the overlay in `docs/assets/vectors.md`. Snow and rock follow the photo of August 2024, late
+0 rock, 1 scree, 2 snow, 3 glacier ice, 4 grass, 5 forest floor, 6 dirt or gravel, 7 asphalt, 8 water, 9 building, 10 riverbed. The scripts here never
+set 6 and 7: the packer lays roads and the exact water and houses over them, from the overlay in `docs/assets/vectors.md`. Snow and rock follow the photo of August 2024, late
 summer with little snow. Walls steeper than 66° are always rock.
+
+**Class files** hold yes and no answers. A block of 8 x 8 samples is of one class: that of the sample above it, or a number of 4 bits. Otherwise each
+sample answers: like the one to the left? above? above to the right? If none, the number. Each question keeps its own probability per pattern of
+neighbours, the mean of a quick and a slow running average (1/16 and 1/128), and binary rANS with 12 bits stores the answers. Nothing is lost where
+ground can be seen. Encoder in `tools/geo/world/codec.py`, decoder in `src/engine/assets/decode.ts`.
 
 ## How it is made
 
@@ -53,7 +72,7 @@ summer with little snow. Walls steeper than 66° are always rock.
 8. `landcover.py`, `classes.py`: classes from colour, slope, roughness, canopy height and the land cover of the base map.
 9. `finish.py`: shade takes its colour from sunlit ground of the same class nearby and keeps its own detail; noise is shrunk by its signal to
    noise ratio; old penumbra lines are bridged; walls are rebuilt; albedo is calibrated per class.
-10. `publish.py`: tiles, then the manifest. `relight.py` renders perspective checks under any sun.
+10. `publish.py`: tiles, then the manifest. These are the reference, `docs/assets/heights.md` says how the game's files are packed from them. `relight.py` renders perspective checks under any sun.
 
 ```sh
 PY=$S/env/imagery/bin/python; T=tools/geo/imagery; R=$S/raw/imagery; H=$S/raw/shared     # env: numpy scipy numba rasterio pillow opencv

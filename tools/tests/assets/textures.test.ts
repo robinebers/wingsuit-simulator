@@ -1,5 +1,6 @@
 /** Layer arrays, single textures, mip filters and the BC4/BC5 encoders. */
 import * as assets from '../../../src/engine/assets';
+import { loadStrips } from '../../../src/engine/assets/finer';
 import { errors, makeDevice, readTexture, StallMeter, type TestResult, trackMemory } from './harness';
 
 const D = '/testdata/';
@@ -50,27 +51,18 @@ export const tests = {
     const files = (k: string) => [0, 1, 2, 3].map((i) => `${set}_${k}_${i}.png`);
     const meter = new StallMeter(), t0 = performance.now();
     if (!p.has('quiet')) meter.start();
-    const [nra, dh, pair] = await Promise.all([
+    const [nra, dh] = await Promise.all([
       assets.loadLayerArray(device, files('nra'), { kind: 'normal-rough-ao', base: D }),
       assets.loadLayerArray(device, files('dh'), { kind: 'detail-height', base: D }),
-      p.has('fast') ? null : assets.loadNormalLayers(device, files('nra'), { base: D }),
     ]);
     const ms = Math.round(performance.now() - t0), stall = meter.stop(), resident = memory.live;
     const head = { ms, stall, residentMB: Math.round(resident / 1e6), peakTemporaryMB: Math.round((memory.peak - resident) / 1e6), left: memory.left() };
-    if (p.has('fast') || !pair) return { ok: !errors.length, errors, ...head };
-    /** The two BC5 textures put together as normal x, y, roughness, occlusion. */
-    const decodePair = async (mip: number, i: number) => {
-      const [a, b] = [await decode(device, pair.normal, mip, i), await decode(device, pair.roughAo, mip, i)];
-      for (let k = 0; k < a.length; k += 4) { a[k + 2] = b[k]; a[k + 3] = b[k + 1]; }
-      return a;
-    };
+    if (p.has('fast')) return { ok: !errors.length, errors, ...head };
     const problems: string[] = [], q: Record<string, unknown> = {};
     for (let i = 0; i < 4; i++) {
       const [a, b] = [await original(device, `${set}_nra_${i}.png`), await original(device, `${set}_dh_${i}.png`)];
       const [da, dc] = [await decode(device, nra, 0, i), await decode(device, dh, 0, i)];
       q[`layer ${i}`] = { normal: psnr(da, a, 255, 1, [0, 1]), rough: psnr(da, a, 255, 1, [2]), ao: psnr(da, a, 255, 1, [3]), detail: psnr(dc, b, 255, 1, [0, 1, 2]), height: psnr(dc, b, 255, 1, [3]) };
-      const dp = await decodePair(0, i);
-      q[`layer ${i} as pair`] = { normal: psnr(dp, a, 255, 1, [0, 1]), rough: psnr(dp, a, 255, 1, [2]), ao: psnr(dp, a, 255, 1, [3]) };
       if (i) continue;
       // Reference for the normal mips: box means of unit normals, alpha² and occlusion from mip 0, in doubles.
       let w = 2048, n = new Float64Array(w * w * 5);
@@ -88,15 +80,50 @@ export const tests = {
         }
         const got = await decode(device, nra, mip, 0);
         const s = { normal: psnr(got, want, 255, 255, [0, 1]), rough: psnr(got, want, 255, 255, [2]), ao: psnr(got, want, 255, 255, [3]) };
-        // The pair is precise enough to prove the arithmetic: normals of length 1 and roughness with the lost length in it.
-        const two = await decodePair(mip, 0), t = { normal: psnr(two, want, 255, 255, [0, 1]), rough: psnr(two, want, 255, 255, [2]), ao: psnr(two, want, 255, 255, [3]) };
-        if (mip < 6) mips[mip] = { bc7: s, pair: t };
-        if (set === 'real' && (Math.min(s.normal, s.rough, s.ao) < 25 || Math.min(t.normal, t.rough, t.ao) < 34)) problems.push(`mip ${mip} ${JSON.stringify({ s, t })}`);
+        if (mip < 6) mips[mip] = s;
+        if (set === 'real' && Math.min(s.normal, s.rough, s.ao) < 25) problems.push(`mip ${mip} ${JSON.stringify(s)}`);
         n = m; w = v;
       }
       q.normalMips = mips;
     }
     return { ok: !errors.length && !problems.length, problems, errors, ...head, q };
+  },
+
+  /** Several pictures in one queue, with enough time for all of them in every call, against each of them alone. */
+  async queue(): Promise<TestResult> {
+    const device = await makeDevice();
+    const problems: string[] = [];
+    for (const [format, kind] of [['bc7-normals', 'nra'], ['bc7', 'dh'], ['bc7-opaque', 'dh']] as const) {
+      const o = { format, srgb: false, size: 2048, mips: 12, wrap: true };
+      const make = (layers: number) => device.createTexture({ format: assets.blockTextureFormat(format, false), size: [2048, 2048, layers], mipLevelCount: 12, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC });
+      const load = (i: number) => loadStrips(`${D}real_${kind}_${i}.png`, [2048, 2048]);
+      const fill = async (texture: GPUTexture, files: number[]) => {
+        const encoder = await assets.GradualEncoder.create(device, o);
+        const strips = await Promise.all(files.map(load));
+        const done = Promise.all(strips.map((s, layer) => encoder.add(s, texture, { layer })));
+        while (encoder.pending) {
+          const e = device.createCommandEncoder();
+          encoder.encode(e, 1000);
+          device.queue.submit([e.finish()]);
+          await device.queue.onSubmittedWorkDone();
+        }
+        await done;
+        encoder.destroy();
+      };
+      const all = make(4);
+      await fill(all, [0, 1, 2, 3]);
+      for (let layer = 0; layer < 4; layer++) {
+        const alone = make(1);
+        await fill(alone, [layer]);
+        for (let mip = 0; mip < 12; mip++) {
+          const [a, b] = await Promise.all([readTexture(device, all, 16, { mip, layer, block: 4 }), readTexture(device, alone, 16, { mip, block: 4 })]);
+          if (a.some((v, i) => v !== b[i])) problems.push(`${format}: layer ${layer} differs in mip ${mip}`);
+        }
+        alone.destroy();
+      }
+      all.destroy();
+    }
+    return { ok: !problems.length && !errors.length, problems, errors };
   },
 
   /** loadTexture in every variant, checked by exact bytes, known answers and PSNR. */

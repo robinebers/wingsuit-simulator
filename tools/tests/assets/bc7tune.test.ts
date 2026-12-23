@@ -21,17 +21,18 @@ export const tests = {
     const file = (n: string) => (/^\d_\d$/.test(n) ? `color_L0_${n}.webp` : `${n}.png`);
     const tiles = await Promise.all(names.map((n) => load(device, `/testdata/${file(n)}`)));
     const all: Record<string, Defs> = {
-      t4: { FREE_P: true, TOP: 4 }, t8: { FREE_P: true, TOP: 8 }, t4exactAlpha: { TOP: 4 },
-      alpha4: { ALPHA: true, WEIGHTS: 'vec4f(1)', TOP: 4 }, alpha8: { ALPHA: true, WEIGHTS: 'vec4f(1)', TOP: 8 },
-      w50: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.5, 0.5)', TOP: 4 }, w25: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.25, 0.25)', TOP: 4 }, w12: { ALPHA: true, WEIGHTS: 'vec4f(1, 1, 0.12, 0.12)', TOP: 4 },
+      opaque: { FREE_P: true }, exactAlpha: {},
+      s1: { ALPHA: true, SPLITS: 1 }, s3: { ALPHA: true, SPLITS: 3 }, s6: { ALPHA: true, SPLITS: 6 },
+      w5: { ALPHA: true, SPLITS: 3 }, w4: { ALPHA: true, SPLITS: 3 }, w2: { ALPHA: true, SPLITS: 3 },
     };
     const pick = (q.get('v') ?? Object.keys(all).join('+')).split('+');
     const out: Record<string, unknown> = {};
     const blocks = device.createBuffer({ size: 512 * 512 * 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
     const bc = device.createTexture({ format: 'bc7-rgba-unorm', size: [2048, 2048], usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
-    const u = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(u, 0, new Uint32Array([0, 0, 512, 512, 2047, 2047, 0, 512]));
+    const u = device.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     for (const v of pick) {
+      const weight = v[0] === 'w' ? Number(v[1]) : 10; // of blue and alpha, in tenths
+      device.queue.writeBuffer(u, 0, new Uint32Array([0, 0, 512, 512, 2047, 2047, 0, 512, 10, 10, weight, weight]));
       const t0 = performance.now();
       const module = device.createShaderModule({ code: preprocess(shader, all[v]) });
       const info = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error').map((m) => `${m.lineNum}:${m.linePos} ${m.message}`);

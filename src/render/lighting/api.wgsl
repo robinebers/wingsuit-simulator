@@ -9,6 +9,8 @@
 //                       4096 x 5120: L1 at 4 m on top, L2 at 64 m in the lower left
 //   bounceTex           2048 x 4096 atlas with mips, see LT_* below
 
+#include "render/lighting/shadow_edges.wgsl"
+
 const LT_HEIGHT_ZERO = 2400.0;   // bounceTex.a stores elevation minus this, to keep half floats precise
 const LT_SUN_TAN = 0.00465;      // tangent of the sun's angular radius
 
@@ -26,9 +28,9 @@ fn ltShadowHeights(p: vec2f) -> vec2f {
   var s = vec2f(-1e4);
   if (e1 < 1.0) {
     let uv2 = (p - frame.levels[2].origin) * frame.levels[2].invSize;
-    if (ltEdge(uv2) > 0.0) { s = textureSampleLevel(terrainShadowL2, sLinearClamp, uv2, 0.0).rg; }
+    if (ltEdge(uv2) > 0.0) { s = shadowEdges(terrainShadowL2, uv2); }
   }
-  if (e1 > 0.0) { s = mix(s, textureSampleLevel(terrainShadowL1, sLinearClamp, vec2f(uv1.x, min(uv1.y, 0.99987) * 0.6666667), 0.0).rg, min(e1, 1.0)); }
+  if (e1 > 0.0) { s = mix(s, shadowEdges(terrainShadowL1, vec2f(uv1.x, min(uv1.y, 0.99987) * 0.6666667)), min(e1, 1.0)); }
   return s;
 }
 
@@ -48,7 +50,7 @@ fn ltFarSunVisibility(abs_: vec3f) -> f32 {
   let uv1 = (abs_.xz - frame.levels[1].origin) * frame.levels[1].invSize;
   if (ltEdge(uv1) <= 0.0) { return 1.0; }
   let uv = clamp(uv1, vec2f(0.00025), vec2f(0.99975)) * vec2f(0.5, 0.3333333) + vec2f(0.0, 0.6666667);
-  let s = textureSampleLevel(terrainShadowL1, sLinearClamp, uv, 0.0).rg;
+  let s = shadowEdges(terrainShadowL1, uv);
   return ltDisc((abs_.y + 0.5 - s.x) / max(s.y - s.x, 0.05));
 }
 

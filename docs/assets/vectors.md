@@ -1,10 +1,12 @@
 # Buildings, water, lines, roads
 
 Everything man-made plus the course of water. World frame as in `docs/BRIEF.md`. All binaries are little-endian, gzipped,
-and described by the JSON file next to them. Built by `tools/geo/vectors/` with at most three workers, about 90 s in total without downloads:
+and described by the JSON file next to them. The game loads them packed (`assets.md`): `$W` is the folder with the plain files, afterwards run
+`node tools/pack/pack.mjs <plain> water lines buildings`, put the overlay into the class files with `tools/geo/world/pack.py`, and pack
+`buildings_roofs.webp` with `python tools/textures/pack.py <plain> public world/`. Built by `tools/geo/vectors/` with at most three workers, about 90 s in total without downloads:
 
 ```sh
-PY="nice -n 10 $S/env/geo/bin/python"; T=tools/geo/vectors; R=$S/raw/vectors; W=public/world
+PY="nice -n 10 $S/env/geo/bin/python"; T=tools/geo/vectors; R=$S/raw/vectors; W=<plain>/world
 $PY -I $T/fetch_buildings.py $S/raw/index/ch.swisstopo.swissbuildings3d_3_0.json $R
 $PY -I $T/fetch_osm.py $R/osm
 $PY -I $T/parse_citygml.py $R/citygml $R/parsed
@@ -50,6 +52,9 @@ Discharge is catchment area times 0.085 m³/s per km², a normal summer day. Sca
 
 **lakes** (52): `y`, `area`, `rings` (outer first, then islands) as `[x, z]`.
 
+**In the game:** `world/hydro.bin.gz` holds what `tools/pack/hydro.ts` makes of this: the table of 128 heights per fall, the stream points with their
+wave phases, the triangles of the lakes. `falls.json` is the short list for the sound.
+
 ## lines.json
 
 `lines[]`: `kind` (tram, 3s, gondola, chair, tbar, goods, power, minor), `name`, `length`, `gauge`, `supports[]` (`type`, `x`, `y` ground, `z`, `h` rope
@@ -65,6 +70,9 @@ catenary parameter, chord error under 6 cm) and clear the ground everywhere.
 
 ## vectors.json, overlay tiles
 
+For tools only, so the game ships neither: `tools/blender/life` routes traffic along the lines, and `tools/geo/world` puts the overlay into the class
+files. Both stay with the plain files (`docs/assets/heights.md`).
+
 `roads[]` and `rails[]`: `k` kind, `n` name, `w` width, `s` surface class, `b` bridge, `t` tunnel or gallery, `p` flat x, y, z (at most 14 m apart, on the
 ground; bridges are straight between their ends).
 
@@ -72,7 +80,7 @@ ground; bridges are straight between their ends).
 10 riverbed, 255 no override. Bare ground between houses, roads and rails that the photo classifier calls rock or scree becomes 7 or 6 (reads
 `surf_*` tiles, so rerun `overlay.py` after they change). Bridges and tunnels are left out, so the river under a bridge stays water.
 
-## buildings.json, buildings.bin.gz, buildings_roofs.webp
+## buildings.json, buildings.bin.gz, buildings_roofs.avif
 
 `sections` in the JSON gives offset, stride and count of each block. Cells are 256 m, 4096 possible, in an order that keeps neighbours together.
 
@@ -102,15 +110,18 @@ The first eight values are an oriented box, good enough for physics.
 **Box** (8 x u32): f32 centre in the cell, half size in 2 mm (3 x u16), material u8, cylinder flag u8, quaternion snorm16 xyzw, building u16, cell u16.
 Tier 0 is large structure (pylons), tier 1 balconies, purlins and chimneys, tier 2 rafters, flowers, gutters, firewood.
 
-`buildings_roofs.webp` (4096 x 8192): every roof of the valley villages from the 0.2 m aerial photo, unrolled along eave and slope, 5 texels per
+`buildings_roofs.avif` (4096 x 8192, made from the WebP by `tools/textures/pack.py`): every roof of the valley villages from the 0.2 m aerial photo, unrolled along eave and slope, 5 texels per
 metre. A texel is `sqrt(ratio / 4)` against the mean colour of its roof, so 0.5 changes nothing. Tree shadows and foliage are levelled out.
 
-`places[]` lists named buildings with position, for labels or audio.
+`places[]` lists named buildings with position. The game does not use it, so it is not shipped.
+
+**In the game:** `buildings.bin.gz` holds the houses, cells and pylons, `buildings_detail.bin.gz` the boxes of tiers 1 and 2, which come after the first
+picture. Positions are kept to 2 mm along the axes of the house.
 
 ## Footprints and checks
 
-`tools/tests/buildings/check_data.py <public/world> $S/raw/shared` checks all shipped files in about 10 s: indices, bounds, winding, closed volumes, rope
-clearance, water against the terrain, overlay tiles.
+`tools/tests/buildings/check_data.py $W $S/raw/shared` checks all plain files in about 10 s: indices, bounds, winding, closed volumes, rope
+clearance, water against the terrain. It also checks roads and water in the class files that the game loads.
 
 - `$S/raw/shared/footprints_L0.npy` and `_L1.npy`: u8 8192², 1 inside a building footprint dilated by 1 m.
 - Closed: of 7,460 closed buildings none shows more than 6 % back faces from outside, 21 show more than 1 % (missing parts in the survey).

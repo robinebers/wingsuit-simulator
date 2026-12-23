@@ -1,4 +1,5 @@
 // The packed models, paths and placements of public/life, made by tools/blender/life. Format: docs/assets/life.md.
+import { loadPacked } from '../../engine/assets';
 import type { Vec3 } from '../../game/state';
 
 export interface LodDesc {
@@ -102,18 +103,8 @@ export class LifeData {
   }
 }
 
-/** The number goes up with every change of the format, so that running code never meets data it does not understand. */
-const FILE = 'life-2';
 let loading: Promise<LifeData> | undefined;
 /** Loads once, however many modules ask. ?life=<name> opens another build of the data. */
-export function loadLife(name = new URLSearchParams(location.search).get('life') || FILE): Promise<LifeData> {
-  return (loading ??= (async () => {
-    const get = async (ext: string) => {
-      const r = await fetch(`/life/${name}.${ext}`);
-      if (!r.ok || r.headers.get('content-type')?.includes('html')) throw new Error(`/life/${name}.${ext} is missing (${r.status})`);
-      return r;
-    };
-    const [json, bin] = await Promise.all([get('json').then((r) => r.json() as Promise<LifeJson>), get('bin').then((r) => r.arrayBuffer())]);
-    return new LifeData(json, bin);
-  })());
+export function loadLife(name = new URLSearchParams(location.search).get('life') || 'life'): Promise<LifeData> {
+  return (loading ??= loadPacked('records', `/life/${name}.bin.gz`, { rank: 3 }).then(({ data, about }) => new LifeData(about, data.buffer)));
 }

@@ -90,7 +90,7 @@ export function compose(path: string, own: Defines = {}): Composed {
 export function createShader(device: GPUDevice, path: string, defines: Defines = {}): GPUShaderModule {
   const { code, origin } = compose(path, defines);
   const module = device.createShaderModule({ label: path, code });
-  void module.getCompilationInfo().then((info) => {
+  if (import.meta.env.DEV) void module.getCompilationInfo().then((info) => {
     for (const m of info.messages) {
       if (m.type === 'info') continue;
       const o = origin[m.lineNum - 1];

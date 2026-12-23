@@ -25,16 +25,20 @@ export class Streams {
   private nearPipe!: GPURenderPipeline;
   private nearLayout!: GPUBindGroupLayout;
   private nearGroup!: GPUBindGroup;
-  private points: GPUBuffer;
+  private segments!: Segments;
+  private points!: GPUBuffer;
   private runs: Run[] = [];
   /** Point ranges on the screen, for the profiler and tests. */
   drawn = 0;
 
-  constructor(private eng: Engine, private segments: Segments, private falls: Falls, private uniform: GPUBuffer) {
-    this.points = eng.buffer('stream points', segments.points, GPUBufferUsage.STORAGE);
+  constructor(private eng: Engine, private falls: Falls, private uniform: GPUBuffer) {}
+
+  init(segments: Segments) {
+    this.segments = segments;
+    this.points = this.eng.buffer('stream points', segments.points, GPUBufferUsage.STORAGE);
   }
 
-  async init() {
+  async pipelines() {
     const { eng } = this;
     const d = eng.device;
     const VF = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT;
@@ -43,7 +47,7 @@ export class Streams {
       label: 'water layer',
       entries: [
         { binding: 0, visibility: VF, buffer: {} },
-        { binding: 1, visibility: VF, texture: { sampleType: 'depth' } },
+        { binding: 1, visibility: VF, texture: { sampleType: 'unfilterable-float' } },
         { binding: 2, visibility: VF, texture: { viewDimension: '3d' } },
         store(3), store(4), store(5), store(6),
       ],
@@ -143,6 +147,7 @@ export class Streams {
       label: 'water on the ground', timestampWrites: eng.profiler.pass('water ground'),
       colorAttachments: [keep(t.albedo), keep(t.normal), keep(t.material), keep(t.velocity)], depthStencilAttachment: { view: t.depth.createView(), depthReadOnly: true },
     });
+    p.setViewport(0, 0, ...eng.renderSize, 0, 1);
     p.setBindGroup(0, eng.bind.frame);
     p.setBindGroup(1, this.group);
     const draw = (kind: Kind, runs: Run[]) => {

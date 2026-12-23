@@ -1,4 +1,5 @@
 import { HDR_FORMAT, TRANSPARENT_DEPTH, type Engine, type FrameInfo } from '../../engine/engine';
+import { growerPipelines, growTexture, type Grower } from '../../engine/grown';
 import { lerp, smoothstep, v3 } from '../../engine/math';
 import { exposureTime } from '../post/inputs';
 
@@ -25,6 +26,8 @@ export class Fall {
   private atlas!: GPUTexture;
   private move!: GPUComputePipeline;
   private draw!: GPURenderPipeline;
+  private flakes!: Grower;
+  private moveLayout!: GPUBindGroupLayout;
   private moveGroup!: GPUBindGroup;
   private drawLayout!: GPUBindGroupLayout;
   private drawGroup!: GPUBindGroup;
@@ -35,40 +38,42 @@ export class Fall {
   private active = false;
   private moving = false;
 
-  async init(eng: Engine): Promise<void> {
-    const d = eng.device;
+  init(eng: Engine): void {
     const { STORAGE, UNIFORM, INDIRECT } = GPUBufferUsage;
     this.uniform = eng.buffer('fall', UNIFORM_BYTES, UNIFORM);
     this.particles = eng.buffer('fall particles', this.scatter(), STORAGE);
     this.drawn = eng.buffer('fall drawn', MAX_DRAWN * 64, STORAGE);
     this.args = eng.buffer('fall args', new Uint32Array([4, 0, 0, 0]), STORAGE | INDIRECT);
+    this.moveGroup = eng.device.createBindGroup({
+      layout: this.moveLayout,
+      entries: [this.uniform, this.particles, this.drawn, this.args].map((buffer, binding) => ({ binding, resource: { buffer } })),
+    });
+  }
 
+  async pipelines(eng: Engine): Promise<void> {
+    const d = eng.device;
     const ends = LAYERS.map((_, i) => LAYERS.slice(0, i + 1).reduce((n, l) => n + l.count, 0));
     const defines = { N0: ends[0], N1: ends[1], N2: ends[2] };
     const C = GPUShaderStage.COMPUTE;
-    const moveLayout = d.createBindGroupLayout({
+    this.moveLayout = d.createBindGroupLayout({
       label: 'fall move',
       entries: [
         { binding: 0, visibility: C, buffer: {} },
         ...[1, 2, 3].map((binding) => ({ binding, visibility: C, buffer: { type: 'storage' as const } })),
       ],
     });
-    this.moveGroup = d.createBindGroup({
-      layout: moveLayout,
-      entries: [this.uniform, this.particles, this.drawn, this.args].map((buffer, binding) => ({ binding, resource: { buffer } })),
-    });
     this.drawLayout = d.createBindGroupLayout({
       label: 'fall draw',
       entries: [
         { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: 'read-only-storage' } },
         { binding: 1, visibility: GPUShaderStage.FRAGMENT, texture: {} },
-        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: 'unfilterable-float' } },
       ],
     });
     const module = eng.shader('render/weather/fall_draw.wgsl', defines);
-    [this.move, this.draw] = await Promise.all([
+    [this.move, this.draw, this.flakes] = await Promise.all([
       d.createComputePipelineAsync({
-        label: 'fall move', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, moveLayout),
+        label: 'fall move', layout: eng.pipelineLayout(eng.layouts.frame, eng.layouts.light, this.moveLayout),
         compute: { module: eng.shader('render/weather/fall_move.wgsl', defines) },
       }),
       d.createRenderPipelineAsync({
@@ -80,7 +85,7 @@ export class Fall {
         },
         primitive: { topology: 'triangle-strip' }, depthStencil: TRANSPARENT_DEPTH,
       }),
-      this.growAtlas(eng),
+      growerPipelines(eng, 'render/weather/fall_atlas.wgsl'),
     ]);
   }
 
@@ -159,25 +164,7 @@ export class Fall {
     return out;
   }
 
-  private async growAtlas(eng: Engine): Promise<void> {
-    const d = eng.device;
-    const levels = 5;
-    this.atlas = eng.texture('snowflakes', [512, 256], 'rgba8unorm', 0, { mipLevelCount: levels });
-    const module = eng.shader('render/weather/fall_atlas.wgsl');
-    const view = (level: number) => this.atlas.createView({ baseMipLevel: level, mipLevelCount: 1 });
-    const make = (entryPoint: string) => d.createComputePipelineAsync({ label: `snowflakes ${entryPoint}`, layout: 'auto', compute: { module, entryPoint } });
-    const [grow, shrink] = await Promise.all([make('grow'), make('shrink')]);
-    const e = d.createCommandEncoder({ label: 'snowflakes' });
-    const p = e.beginComputePass();
-    p.setPipeline(grow);
-    p.setBindGroup(0, d.createBindGroup({ layout: grow.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(0) }] }));
-    p.dispatchWorkgroups(64, 32);
-    p.setPipeline(shrink);
-    for (let l = 1; l < levels; l++) {
-      p.setBindGroup(0, d.createBindGroup({ layout: shrink.getBindGroupLayout(0), entries: [{ binding: 0, resource: view(l) }, { binding: 1, resource: view(l - 1) }] }));
-      p.dispatchWorkgroups(64 >> l, 32 >> l);
-    }
-    p.end();
-    d.queue.submit([e.finish()]);
+  async growAtlas(eng: Engine) {
+    this.atlas = await growTexture(eng, 'snowflakes', [512, 256], 5, [8, 8, 1], this.flakes);
   }
 }

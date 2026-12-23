@@ -190,8 +190,8 @@ export interface GameState {
   proximityKind: 'none' | 'terrain' | 'tree' | 'building' | 'cable';
   /** 0 .. 1 parachute damage from an opening at too much speed. */
   canopyDamage: number;
-  /** The one key worth suggesting right now, '' for none. */
-  hint: '' | 'start' | 'deploy' | 'flare' | 'restart';
+  /** The one key worth suggesting right now, '' for none. 'wait': the start was pressed, but the trees and houses are still on their way. */
+  hint: '' | 'start' | 'wait' | 'deploy' | 'flare' | 'restart';
 }
 
 export function createGameState(): GameState {

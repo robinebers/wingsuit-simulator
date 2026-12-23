@@ -1,3 +1,4 @@
+import { inTurn } from '../../engine/assets';
 import type { Engine, FrameInfo, Module } from '../../engine/engine';
 import { clamp, lerp, m4, quat, saturate, smoothstep, v3 } from '../../engine/math';
 import { sunDirection, type GameState, type Quat, type Vec3 } from '../../game/state';
@@ -26,6 +27,8 @@ const TILE = 16;
 const FINE = 6;
 const WIDE = 10;
 const PASSING = 16;
+/** Without storage use the GPU keeps a texture compressed. */
+const TARGET = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC;
 
 /** Everything that shapes the picture. Tools may change values at run time through `__wing.engine.modules`. */
 export const defaults = {
@@ -78,13 +81,13 @@ interface Sized {
   bw: number; bh: number;
   levels: number;
   motion: GPUTexture[]; nearDepth: GPUTexture[]; moments: GPUTexture[];
-  color: GPUTexture; streak: GPUTexture; fineTex: GPUTexture; wideTex: GPUTexture;
+  encoded: GPUTexture; color: GPUTexture; streak: GPUTexture; fineTex: GPUTexture; wideTex: GPUTexture;
   glare: GPUTexture; glass: GPUTexture; downTex: GPUTexture; upTex: GPUTexture;
   tiles: GPUBuffer; reach: GPUBuffer; args: GPUBuffer; lists: GPUBuffer;
   destroy(): void;
 }
 /** Bind groups that change with even and odd frames, because history, moments and exposure swap roles. */
-type Swapped = Record<'prep' | 'upscale' | 'setup' | 'histogram' | 'sun' | 'glare' | 'quads' | 'final' | 'debug', GPUBindGroup>;
+type Swapped = Record<'prep' | 'encode' | 'upscale' | 'setup' | 'histogram' | 'sun' | 'glare' | 'quads' | 'final', GPUBindGroup> & { debug: GPUBindGroup | null };
 interface Groups {
   perFrame: Swapped[];
   tiles: GPUBindGroup; fine: GPUBindGroup; wide: GPUBindGroup; first: GPUBindGroup;
@@ -125,7 +128,7 @@ export default function createPost(): PostModule {
   let output: Output = 'sdr';
   let bakedFor = '';
 
-  let prep: Compute, upscale: Compute[], setup: Compute, histogram: Compute, adapt: Compute, sun: Compute;
+  let prep: Compute, histogram: Compute, adapt: Compute, sun: Compute;
   let tileSteps: Record<'gather' | 'scatter' | 'reset' | 'classify', Compute>;
   let fine: Compute[], wide: Compute[];
   let first: Compute, down: Compute, up: Compute, bake: Compute;
@@ -137,8 +140,13 @@ export default function createPost(): PostModule {
   let bound: Groups | null = null;
   let displayKey = '';
   let history: GPUTexture[] = [];
+  const makeHistory = (eng: Engine) => {
+    for (const t of history) t.destroy();
+    history = [0, 1].map((i) => eng.texture(`post history ${i}`, eng.displaySize, 'rgba16float', TARGET | (reference ? GPUTextureUsage.STORAGE_BINDING : 0)));
+    prev.valid = false;
+  };
 
-  const prev = { pos: [0, 0, 0] as Vec3, quat: [0, 0, 0, 1] as Quat, fwd: [0, 0, -1] as Vec3, viewProj: m4.create(), valid: false };
+  const prev = { size: [1, 1], pos: [0, 0, 0] as Vec3, quat: [0, 0, 0, 1] as Quat, fwd: [0, 0, -1] as Vec3, viewProj: m4.create(), valid: false };
   let tick = 0;
   let hold = false;
   let exposed = 1 / 60;
@@ -148,12 +156,12 @@ export default function createPost(): PostModule {
   let cloudMemory = 0;
   let sceneTime = 0;
 
-  const rasterPass = async (eng: Engine, name: string, path: string, slots: Slot[], format: GPUTextureFormat, o: { vs?: string; fs?: string; blend?: GPUBlendState; strip?: boolean } = {}) => {
+  const rasterPass = async (eng: Engine, name: string, path: string, slots: Slot[], format: GPUTextureFormat, o: { vs?: string; fs?: string; blend?: GPUBlendState; strip?: boolean; targets?: GPUColorTargetState[] } = {}) => {
     const layout = layoutOf(eng.device, name, GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, slots);
     const module = eng.shader(path, { LUT: LUT_SIZE });
     const pipeline = await eng.device.createRenderPipelineAsync({
       label: name, layout: eng.pipelineLayout(eng.layouts.frame, empty, layout),
-      vertex: { module, entryPoint: o.vs ?? 'vsFullscreen' }, fragment: { module, entryPoint: o.fs, targets: [{ format, blend: o.blend }] },
+      vertex: { module, entryPoint: o.vs ?? 'vsFullscreen' }, fragment: { module, entryPoint: o.fs, targets: o.targets ?? [{ format, blend: o.blend }] },
       primitive: { topology: o.strip ? 'triangle-strip' : 'triangle-list' },
     });
     raster[name] = { pipeline, layout };
@@ -164,8 +172,10 @@ export default function createPost(): PostModule {
     if (want === '1' || (want !== '0' && matchMedia('(dynamic-range: high)').matches)) return 'hdr';
     return matchMedia('(color-gamut: p3)').matches ? 'p3' : 'sdr';
   }
+  /** Only for the present kind of display. */
+  const finalPass = (eng: Engine, o: Output) =>
+    rasterPass(eng, 'final', 'render/post/final.wgsl', ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'], o === 'hdr' ? 'rgba16float' : navigator.gpu.getPreferredCanvasFormat());
   function configure(eng: Engine) {
-    output = pickOutput();
     if (output === 'hdr') {
       eng.configureCanvas({ format: 'rgba16float', colorSpace: 'display-p3', toneMapping: { mode: 'extended' } });
     } else {
@@ -175,7 +185,7 @@ export default function createPost(): PostModule {
 
   function createSized(eng: Engine): Sized {
     const [dw, dh] = eng.displaySize;
-    const [rw, rh] = eng.renderSize;
+    const { width: rw, height: rh } = eng.targets.hdr;
     // Motion blur, bloom and glare need no Retina resolution: work at about 2 megapixels.
     const half = dw * dh > 3.2e6 ? 2 : 1;
     const mw = Math.ceil(dw / half);
@@ -186,7 +196,6 @@ export default function createPost(): PostModule {
       made.push(t);
       return t;
     };
-    const target = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     const buffers: GPUBuffer[] = [];
     const buf = (label: string, bytes: number, usage: GPUBufferUsageFlags) => {
       const b = eng.buffer(label, bytes, usage);
@@ -197,14 +206,15 @@ export default function createPost(): PostModule {
     const ty = Math.ceil(mh / TILE);
 
     const motion = [tex('post motion 0', rw, rh), tex('post motion 1', rw, rh)];
-    const nearDepth = [tex('post near depth 0', rw, rh, 'r32float'), tex('post near depth 1', rw, rh, 'r32float')];
+    const nearDepth = [tex('post near depth 0', rw, rh, 'r16float'), tex('post near depth 1', rw, rh, 'r16float')];
     const moments = [tex('post moments 0', rw, rh), tex('post moments 1', rw, rh)];
-    const color = tex('post blur colour', mw, mh);
-    const streak = tex('post blur streak', mw, mh);
+    const encoded = tex('post encoded', rw, rh, 'rgba16float', TARGET);
+    const color = tex('post blur colour', mw, mh, 'rgba16float', TARGET);
+    const streak = tex('post blur streak', mw, mh, 'rgba16float', TARGET);
     const fineTex = tex('post blur fine', mw, mh);
     const wideTex = tex('post blur wide', mw, mh);
-    const glare = tex('post glare', mw, mh, 'rgba16float', target);
-    const glass = tex('post glass', Math.ceil(dw / (2 * half)), Math.ceil(dh / (2 * half)), 'rgba16float', target);
+    const glare = tex('post glare', mw, mh, 'rgba16float', TARGET);
+    const glass = tex('post glass', Math.ceil(dw / (2 * half)), Math.ceil(dh / (2 * half)), 'rgba16float', TARGET);
     const bw = Math.ceil(mw / 2);
     const bh = Math.ceil(mh / 2);
     const levels = Math.min(BLOOM_LEVELS, Math.floor(Math.log2(Math.min(bw, bh))));
@@ -215,7 +225,7 @@ export default function createPost(): PostModule {
     const args = buf('post args', 48, GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT);
     const lists = buf('post lists', tx * ty * 12, GPUBufferUsage.STORAGE);
     return {
-      mw, mh, tx, ty, bw, bh, levels, motion, nearDepth, moments, color, streak, fineTex, wideTex, glare, glass, downTex, upTex, tiles, reach, args, lists,
+      mw, mh, tx, ty, bw, bh, levels, motion, nearDepth, moments, encoded, color, streak, fineTex, wideTex, glare, glass, downTex, upTex, tiles, reach, args, lists,
       destroy() {
         for (const t of made) t.destroy();
         for (const b of buffers) b.destroy();
@@ -233,14 +243,15 @@ export default function createPost(): PostModule {
       const image = history[i];
       return {
         prep: prep.bind(uniform, last, v(t.depth), v(t.velocity), v(t.hdr), v(s.moments[1 - i]), v(s.motion[i]), v(s.moments[i]), v(s.nearDepth[i]), v(s.nearDepth[1 - i]), v(s.motion[1 - i])),
-        upscale: upscale[0].bind(uniform, last, v(t.hdr), v(s.motion[i]), v(history[1 - i]), v(image)),
-        setup: setup.bind(uniform, last, v(image), v(s.motion[i]), v(s.nearDepth[i]), v(s.color), v(s.streak)),
+        encode: group('encode', uniform, last, v(t.hdr), v(s.motion[i])),
+        upscale: group('upscale', uniform, last, v(s.encoded), v(s.motion[i]), v(history[1 - i])),
+        setup: group('blur setup', uniform, last, v(image), v(s.motion[i]), v(s.nearDepth[i])),
         histogram: histogram.bind(uniform, last, next, bins, mip(s.downTex, Math.min(2, s.levels - 1)), v(s.glare)),
         sun: sun.bind(uniform, last, next, v(t.depth)),
         glare: group('glare', uniform, next, mip(s.upTex, 0), v(star)),
         quads: group('quads', uniform, next, mip(s.upTex, 0), v(star)),
-        final: group('final sdr', uniform, next, v(image), v(s.wideTex), v(s.glare), v(table), v(s.glass), v(s.downTex)),
-        debug: group('debug', uniform, next, v(image), v(s.motion[i]), v(s.streak), v(s.wideTex), v(s.glare), v(s.glass), s.reach, s.tiles, v(s.moments[i])),
+        final: group('final', uniform, next, v(image), v(s.wideTex), v(s.glare), v(table), v(s.glass), v(s.downTex)),
+        debug: debugMode ? group('debug', uniform, next, v(image), v(s.motion[i]), v(s.streak), v(s.wideTex), v(s.glare), v(s.glass), s.reach, s.tiles, v(s.moments[i])) : null,
       };
     });
     return {
@@ -288,6 +299,8 @@ export default function createPost(): PostModule {
       const pass = await Compute.create(eng, 'reference', 'render/post/reference.wgsl', ['uniform', 'read', 'raw', 'write', 'out:rgba16float']);
       reference = { pass, sums: eng.buffer('post reference', eng.displaySize[0] * eng.displaySize[1] * 16, GPUBufferUsage.STORAGE) };
       params.blur = 0;
+      makeHistory(eng);
+      if (size) bound = bindAll(eng, size);
       return exposed;
     },
 
@@ -305,32 +318,8 @@ export default function createPost(): PostModule {
       };
     },
 
-    async init(eng) {
-      const d = eng.device;
-      empty = d.createBindGroupLayout({ entries: [] });
-      configure(eng);
-      const reconfigure = () => {
-        if (pickOutput() !== output) configure(eng);
-      };
-      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
-      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
-
-      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
-      const start = new Float32Array(EXPOSURE_BYTES / 4);
-      start[0] = start[1] = 0.05;
-      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
-      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
-      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
-      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
-      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
-
-      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
-      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
-        eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]);
-        worker.terminate();
-      };
-
+    async pipelines(eng) {
+      empty = eng.device.createBindGroupLayout({ entries: [] });
       const out: Slot = 'out:rgba16float';
       const defs = { FINE, WIDE, PASSING };
       const add: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
@@ -339,16 +328,18 @@ export default function createPost(): PostModule {
       const tileSlots: Slot[] = ['uniform', 'raw', 'write', 'write', 'write', 'write'];
       const blurSlots: Slot[] = ['uniform', 'tex', 'raw', 'read', 'read', out];
       const quadSlots: Slot[] = ['uniform', 'read', 'tex', 'tex'];
-      const finalSlots: Slot[] = ['uniform', 'read', 'tex', 'tex', 'tex', 'cube3', 'tex', 'tex'];
       const tile = (entry: string) => Compute.create(eng, 'blur tiles', 'render/post/blur_tiles.wgsl', tileSlots, { entry });
       const blur = (label: string, entry: string) => Compute.create(eng, label, 'render/post/blur.wgsl', blurSlots, { entry, defines: defs });
       const bloom = (entry: string) => Compute.create(eng, 'bloom', 'render/post/bloom.wgsl', ['uniform', 'tex', 'tex', out], { entry });
-      const upscaler = (DIM: number) => Compute.create(eng, 'upscale', 'render/post/upscale.wgsl', ['uniform', 'read', 'raw', 'raw', 'tex', out], { defines: { DIM } });
+      const setupSlots: Slot[] = ['uniform', 'read', 'tex', 'raw', 'raw'];
+      const setup = (writeMask: number) => ({ targets: [{ format: 'rgba16float' as const }, { format: 'rgba16float' as const, writeMask }] });
       const [gather, scatter, reset, classify] = await Promise.all([
         Promise.all([tile('gather'), tile('scatter'), tile('reset'), tile('classify')]),
-        Compute.create(eng, 'prep', 'render/post/prep.wgsl', ['uniform', 'read', 'depth', 'raw', 'raw', 'raw', out, out, 'out:r32float', 'raw', 'raw']).then((x) => (prep = x)),
-        Promise.all([upscaler(10), upscaler(13)]).then((x) => (upscale = x)),
-        Compute.create(eng, 'blur setup', 'render/post/blur_setup.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', out, out]).then((x) => (setup = x)),
+        Compute.create(eng, 'prep', 'render/post/prep.wgsl', ['uniform', 'read', 'depth', 'raw', 'raw', 'raw', out, out, 'out:r16float', 'raw', 'raw']).then((x) => (prep = x)),
+        rasterPass(eng, 'encode', 'render/post/encode.wgsl', ['uniform', 'read', 'raw', 'raw'], 'rgba16float'),
+        rasterPass(eng, 'upscale', 'render/post/upscale.wgsl', ['uniform', 'read', 'raw', 'raw', 'tex'], 'rgba16float'),
+        rasterPass(eng, 'blur setup', 'render/post/blur_setup.wgsl', setupSlots, 'rgba16float', setup(GPUColorWrite.ALL)),
+        rasterPass(eng, 'blur setup hold', 'render/post/blur_setup.wgsl', setupSlots, 'rgba16float', setup(0)),
         Promise.all([blur('blur fine', 'fineCopy'), blur('blur fine', 'finePlain'), blur('blur fine', 'fineLayered')]).then((x) => (fine = x)),
         Promise.all([blur('blur wide', 'wideClear'), blur('blur wide', 'widePlain'), blur('blur wide', 'wideLayered')]).then((x) => (wide = x)),
         bloom('first').then((x) => (first = x)),
@@ -368,11 +359,42 @@ export default function createPost(): PostModule {
         rasterPass(eng, 'quads', 'render/post/glare.wgsl', quadSlots, 'rgba16float', { vs: 'vsQuad', fs: 'fsQuad', blend: add, strip: true }),
         rasterPass(eng, 'fog', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { fs: 'fog' }),
         rasterPass(eng, 'drops', 'render/post/lens.wgsl', ['uniform', 'read'], 'rgba16float', { vs: 'vsDrop', fs: 'fsDrop', blend: over, strip: true }),
-        rasterPass(eng, 'final sdr', 'render/post/final.wgsl', finalSlots, navigator.gpu.getPreferredCanvasFormat()),
-        rasterPass(eng, 'final hdr', 'render/post/final.wgsl', finalSlots, 'rgba16float'),
-        rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()),
+        finalPass(eng, (output = pickOutput())),
+        debugMode ? rasterPass(eng, 'debug', 'render/post/debug.wgsl', ['uniform', 'read', 'tex', 'raw', 'raw', 'tex', 'tex', 'tex', 'read', 'read', 'raw'], navigator.gpu.getPreferredCanvasFormat()) : null,
       ]).then(([tiles]) => tiles);
       tileSteps = { gather, scatter, reset, classify };
+    },
+
+    async init(eng) {
+      configure(eng);
+      // The picture keeps its old format until the pipeline for another is ready. One change after the other: displays can flip back meanwhile.
+      let done = Promise.resolve();
+      const reconfigure = () => (done = done.catch(() => {}).then(async () => {
+        const next = pickOutput();
+        if (next === output) return;
+        await finalPass(eng, next);
+        output = next;
+        configure(eng);
+      }));
+      matchMedia('(dynamic-range: high)').addEventListener('change', reconfigure);
+      matchMedia('(color-gamut: p3)').addEventListener('change', reconfigure);
+      void reconfigure();
+
+      uniform = eng.buffer('post uniform', u.byteLength, GPUBufferUsage.UNIFORM);
+      const start = new Float32Array(EXPOSURE_BYTES / 4);
+      start[0] = start[1] = 0.05;
+      exposure = [0, 1].map((i) => eng.buffer(`post exposure ${i}`, start, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC));
+      bins = eng.buffer('post histogram', 512, GPUBufferUsage.STORAGE);
+      lookBuf = eng.buffer('post look', lookData(params, false), GPUBufferUsage.STORAGE);
+      dropBuf = eng.buffer('post drops', MAX_DROPS * DROP_FLOATS * 4, GPUBufferUsage.STORAGE);
+      table = eng.texture('post grade', [LUT_SIZE, LUT_SIZE, LUT_SIZE], 'rgba16float', 0, { dimension: '3d' });
+
+      star = eng.texture('post star', [BURST_SIZE, BURST_SIZE], 'rgba16float', GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST);
+      const worker = new Worker(new URL('./starburst.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (e: MessageEvent<Uint16Array<ArrayBuffer>>) => {
+        void inTurn(eng.device, () => eng.queue.writeTexture({ texture: star }, e.data, { bytesPerRow: BURST_SIZE * 8 }, [BURST_SIZE, BURST_SIZE]));
+        worker.terminate();
+      };
       const objects = query.get('posttest');
       if (objects) test = await createTestScene(eng, objects.split(','));
     },
@@ -381,10 +403,8 @@ export default function createPost(): PostModule {
       size?.destroy();
       const key = eng.displaySize.join('x');
       if (key !== displayKey) {
-        for (const t of history) t.destroy();
-        history = [0, 1].map((i) => eng.texture(`post history ${i}`, eng.displaySize, 'rgba16float'));
+        makeHistory(eng);
         displayKey = key;
-        prev.valid = false;
       }
       size = createSized(eng);
       bound = bindAll(eng, size);
@@ -436,7 +456,7 @@ export default function createPost(): PostModule {
       u.set([...prev.fwd, lens.prev.lambda], 20);
       u.set([...lens.now.srcT, ...lens.now.outS, ...lens.prev.srcT, ...lens.prev.outS], 24);
       const ratio = (dh / rh) * (lens.now.srcT[1] / lens.now.outS[1]);
-      u.set([0, 0, ratio, cut ? 0 : 1], 32);
+      u.set([...prev.size, ratio, cut ? 0 : 1], 32);
       u.set([s.mw, s.mh, 1 / s.mw, 1 / s.mh], 36);
       const shutter = f.dt > 1e-5 ? (exposed * params.blur) / f.dt : 0;
       u.set([shutter, s.mw * 0.2, hold ? 1 : 0, rescaled || cut ? 1 : 0], 40);
@@ -458,6 +478,7 @@ export default function createPost(): PostModule {
       eng.queue.writeBuffer(uniform, 0, u);
       if (surface.count) eng.queue.writeBuffer(dropBuf, 0, surface.data, 0, surface.count * DROP_FLOATS);
 
+      prev.size = eng.renderSize;
       prev.pos = [...view.pos];
       prev.quat = [...view.quat];
       prev.fwd = [...view.fwd];
@@ -488,12 +509,32 @@ export default function createPost(): PostModule {
         bake.run(f, bake.bind(uniform, table.createView(), lookBuf), groups(LUT_SIZE, 4), groups(LUT_SIZE, 4), groups(LUT_SIZE, 4));
       }
 
-      const kind = eng.renderSize[0] / eng.displaySize[0] <= 0.62 ? 0 : 1;
+      const draw = (label: string, targets: (GPUTexture | GPUTextureView)[], body: (p: GPURenderPassEncoder) => void, loadOp: GPULoadOp = 'clear') => {
+        const p = enc.beginRenderPass({
+          label, timestampWrites: eng.profiler.pass(label),
+          colorAttachments: targets.map((t) => ({ view: t instanceof GPUTexture ? t.createView() : t, loadOp, storeOp: 'store', clearValue: [0, 0, 0, 0] })),
+        });
+        p.setBindGroup(0, eng.bind.frame);
+        body(p);
+        p.end();
+      };
+      const quad = (p: GPURenderPassEncoder, name: string, group: GPUBindGroup, vertices = 3, instances = 1) => {
+        p.setPipeline(raster[name].pipeline);
+        p.setBindGroup(2, group);
+        p.draw(vertices, instances);
+      };
       if (reference) {
         const bind = reference.pass.bind(uniform, exposure[1 - (tick & 1)], eng.targets.hdr.createView(), reference.sums, history[tick & 1].createView());
         reference.pass.run(f, bind, groups(eng.displaySize[0]), groups(eng.displaySize[1]));
-      } else upscale[kind].run(f, g.upscale, groups(eng.displaySize[0]), groups(eng.displaySize[1]));
-      setup.run(f, g.setup, groups(s.mw), groups(s.mh));
+      } else {
+        draw('encode', [s.encoded], (p) => {
+          p.setViewport(0, 0, ...eng.renderSize, 0, 1);
+          quad(p, 'encode', g.encode);
+        });
+        draw('upscale', [history[tick & 1]], (p) => quad(p, 'upscale', g.upscale));
+      }
+      // While time stands still last frame's streaks stay.
+      draw('blur setup', [s.color, s.streak], (p) => quad(p, hold ? 'blur setup hold' : 'blur setup', g.setup), hold ? 'load' : 'clear');
 
       if (!hold) {
         const p = enc.beginComputePass({ label: 'blur tiles', timestampWrites: eng.profiler.pass('blur tiles') });
@@ -542,30 +583,19 @@ export default function createPost(): PostModule {
         p.end();
       }
 
-      const draw = (label: string, view: GPUTextureView, body: (p: GPURenderPassEncoder) => void) => {
-        const p = enc.beginRenderPass({ label, timestampWrites: eng.profiler.pass(label), colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
-        p.setBindGroup(0, eng.bind.frame);
-        body(p);
-        p.end();
-      };
-      const quad = (p: GPURenderPassEncoder, name: string, group: GPUBindGroup, vertices = 3, instances = 1) => {
-        p.setPipeline(raster[name].pipeline);
-        p.setBindGroup(2, group);
-        p.draw(vertices, instances);
-      };
       if (surface.active) {
-        draw('glass', s.glass.createView(), (p) => {
+        draw('glass', [s.glass], (p) => {
           if (surface.fog > 0.004) quad(p, 'fog', all.fog);
           if (surface.count) quad(p, 'drops', all.drops, 4, surface.count);
         });
       }
-      draw('glare', s.glare.createView(), (p) => {
+      draw('glare', [s.glare], (p) => {
         quad(p, 'glare', g.glare);
         quad(p, 'quads', g.quads, 4, 12);
       });
-      draw('final', eng.canvasView(), (p) => {
-        if (debugMode && output !== 'hdr') quad(p, 'debug', g.debug);
-        else quad(p, output === 'hdr' ? 'final hdr' : 'final sdr', g.final);
+      draw('final', [eng.canvasView()], (p) => {
+        if (g.debug && output !== 'hdr') quad(p, 'debug', g.debug);
+        else quad(p, 'final', g.final);
       });
       tick++;
     },

@@ -56,10 +56,10 @@ for (const a of actors()) { a.kind; a.pos; a.vel; a.radius; a.forward; a.halfLen
 Cost on an M5 Max at 1728 x 1117 (`cost.mjs`, whole frame with and without): GPU at most 0.11 ms, which is about the noise of the
 measurement, CPU 0.08 to 0.11 ms.
 
-## Files: `life-2.json`, `life-2.bin`
+## Files: `life.bin.gz`
 
-The binary is little-endian, all offsets in the JSON are bytes. `?life=<name>` loads `<name>.json` and `<name>.bin` instead. The number in the name
-goes up when the format changes (`FILE` in `data.ts`, default in `pack.py`).
+Packed from `life-2.json` and `life-2.bin` (`assets.md`), which it becomes again when it is loaded. The binary is little-endian, all offsets in the
+JSON are bytes. `?life=<name>` loads `<name>.bin.gz` instead.
 
 - `meshes.<name>`: `scale`, `center`, `radius`, `lods[]` (`vertices`, `vertexCount`, `indices` u16, `indexCount`). A vertex has 28 bytes: position snorm16x4
   times scale, normal octahedral snorm16x2, colour unorm8x4 (rgb with gamma 2, a = openness), bytes tint slot, surface, pattern, parameter,
@@ -88,7 +88,7 @@ $PY -I $T/data/lines.py $S $W $R/lines.npz [picture.png]
 $PY -I $T/models/canopy.py $R/canopy.npz
 $PY -I $T/models/people.py $R/bodies.npz $R/weights.npz $R
 $PY -I $T/models/birds.py $R; $PY -I $T/models/cow.py $R; $PY -I $T/models/vehicles.py $R
-$PY -I $T/pack.py $R public/life
+$PY -I $T/pack.py $R <plain>/life && node tools/pack/pack.mjs <plain> life
 blender -b --factory-startup -P $T/models/view_mesh.py -- $R/mesh_cow.npz cow.png --clip graze:20,230     # quick look
 ```
 

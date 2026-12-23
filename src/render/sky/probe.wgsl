@@ -55,10 +55,15 @@ struct Clear { up: vec4f, down: vec4f }
 @group(2) @binding(4) var transTex: texture_2d<f32>;
 #include "render/sky/atmosphere.wgsl"
 
-@compute @workgroup_size(1) fn main() {
-  var c = array<vec3f, 9>();
-  var clear = vec3f(0.0);
-  for (var i = 0; i < 256; i++) {
+/** Nine coefficients and the sky behind the clouds, of a few rays and of all. */
+const SUMS = 10u;
+var<workgroup> some: array<array<vec3f, SUMS>, 64>;
+var<workgroup> all_: array<vec3f, SUMS>;
+
+@compute @workgroup_size(64) fn main(@builtin(local_invocation_index) li: u32) {
+  // Everything after this pass waits for it. One invocation alone would take 1.5 ms in Safari.
+  var c = array<vec3f, SUMS>();
+  for (var i = li; i < 256u; i += 64u) {
     let n = rays[i].dir.xyz;
     let r = rays[i].light.rgb;
     c[0] += r;
@@ -67,13 +72,22 @@ struct Clear { up: vec4f, down: vec4f }
     // The sky behind the clouds, which is what lights their tops.
     if (n.y > 0.0) {
       let uv = (skyViewUv(frame.camPos.y * 0.001, n, frame.sunDir) * (SKY_SIZE - 1.0) + 0.5) / vec2f(SKY_SIZE.x, SKY_SIZE.y * 2.0);
-      clear += (textureSampleLevel(skyTex, sLinearClamp, uv, 0.0).rgb + textureSampleLevel(skyTex, sLinearClamp, uv + vec2f(0.0, 0.5), 0.0).rgb * phaseAerosol(dot(n, frame.sunDir))) * n.y;
+      c[9] += (textureSampleLevel(skyTex, sLinearClamp, uv, 0.0).rgb + textureSampleLevel(skyTex, sLinearClamp, uv + vec2f(0.0, 0.5), 0.0).rgb * phaseAerosol(dot(n, frame.sunDir))) * n.y;
     }
   }
+  some[li] = c;
+  workgroupBarrier();
+  if (li < SUMS) {
+    var s = vec3f(0.0);
+    for (var i = 0u; i < 64u; i++) { s += some[i][li]; }
+    all_[li] = s;
+  }
+  workgroupBarrier();
+  if (li > 0u) { return; }
   // Solid angle of a sample, basis constants squared and the cosine lobe (pi, 2 pi / 3, pi / 4).
   let k = 4.0 * PI / 256.0;
   let b = array<f32, 9>(0.0795775 * PI, 0.2387324 * 2.0943951, 0.2387324 * 2.0943951, 0.2387324 * 2.0943951, 1.1936621 * 0.7853982, 1.1936621 * 0.7853982, 0.0994718 * 0.7853982, 1.1936621 * 0.7853982, 0.2984155 * 0.7853982);
-  var up = clear * k / PI;
+  var up = all_[9] * k / PI;
   let sun = clearSun(transTex, sLinearClamp, 1.2, frame.sunDir.y) * max(frame.sunDir.y, 0.0);
   var down = ATM_ALBEDO * 0.85 / PI * (sun * (1.0 - 0.75 * frame.weather.cloudCover) + up * PI);
   // Flanks in the shade of a broken field face the sunlit flanks of other clouds.
@@ -81,7 +95,9 @@ struct Clear { up: vec4f, down: vec4f }
   up += field * 0.045;
   down += field * 0.085;
   let extra = array<f32, 9>(up.r, up.g, up.b, down.r, down.g, down.b, 0.0, 0.0, 0.0);
+  let here = clearSun(transTex, sLinearClamp, frame.camPos.y * 0.001, frame.sunDir.y);   // sunAtCamera() in api.wgsl
   let mixIn = select(0.06, 1.0, frame.cut > 0.5 || sh[0].r <= 0.0);
-  for (var i = 0; i < 9; i++) { sh[i] = mix(sh[i], vec4f(c[i] * k * b[i], extra[i]), mixIn); }
+  for (var i = 0; i < 9; i++) { sh[i] = mix(sh[i], vec4f(all_[i] * k * b[i], extra[i]), mixIn); }
+  for (var i = 0; i < 3; i++) { sh[6 + i].w = here[i]; }
 }
 #endif

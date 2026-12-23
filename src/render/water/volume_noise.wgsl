@@ -4,17 +4,7 @@
 //   g = billows for mist, same scale in all directions when z is sampled 4x denser
 //   b = fine streaks
 //   a = ragged holes that eat into the clumps
-#if MIP
-@group(0) @binding(0) var src: texture_3d<f32>;
-@group(0) @binding(1) var dst: texture_storage_3d<rgba8unorm, write>;
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id >= textureDimensions(dst))) { return; }
-  var s = vec4f(0.0);
-  for (var i = 0u; i < 8u; i++) { s += textureLoad(src, id * 2u + vec3u(i & 1u, (i >> 1u) & 1u, i >> 2u), 0); }
-  textureStore(dst, id, s / 8.0);
-}
-#else
-@group(0) @binding(1) var dst: texture_storage_3d<rgba8unorm, write>;
+#include "shaders/grown.wgsl"
 
 fn h3(p: vec3i, period: vec3i, seed: u32) -> vec3f {
   let q = vec3u(((p % period) + period) % period);
@@ -68,8 +58,9 @@ fn clumps(p: vec3f, freq: vec3f, seed: u32) -> f32 {
   return d;
 }
 
-@compute @workgroup_size(4, 4, 4) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let dim = vec3f(textureDimensions(dst));
+@compute @workgroup_size(4, 4, 4) fn grow(@builtin(global_invocation_id) at: vec3u) {
+  let id = at + vec3u(0u, 0u, level.z);
+  let dim = vec3f(level.size);
   let p = (vec3f(id) + 0.5) / dim;
   // Neighbouring strands wander around each other.
   let warp = vec3f(pnoise(p, vec3f(3.0, 3.0, 9.0), 11u), pnoise(p, vec3f(3.0, 3.0, 9.0), 12u), pnoise(p, vec3f(4.0, 4.0, 6.0), 13u));
@@ -90,6 +81,5 @@ fn clumps(p: vec3f, freq: vec3f, seed: u32) -> f32 {
   let b = clamp(0.5 + 0.75 * f1 + 0.45 * f2, 0.0, 1.0);
 
   let a = clamp(worley(q, vec3f(7.0, 7.0, 13.0), 61u) * 0.7 + worley(q, vec3f(15.0, 15.0, 31.0), 62u) * 0.4 - 0.08, 0.0, 1.0);
-  textureStore(dst, id, vec4f(1.0 - exp(-r / 0.17), g, b, a));
+  put(id, vec4f(1.0 - exp(-r / 0.17), g, b, a));
 }
-#endif

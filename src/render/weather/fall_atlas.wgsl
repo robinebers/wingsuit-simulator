@@ -1,8 +1,6 @@
 // Grows 32 snowflakes once at start: 8 single crystals, then 24 clumps of tangled, tilted crystals, 64 x 64 texels each.
 #include "shaders/noise.wgsl"
-
-@group(0) @binding(0) var outTex: texture_storage_2d<rgba8unorm, write>;
-@group(0) @binding(1) var inTex: texture_2d<f32>;
+#include "shaders/grown.wgsl"
 
 fn segment(p: vec2f, a: vec2f, b: vec2f) -> f32 {
   let d = b - a;
@@ -64,11 +62,5 @@ fn crystal(p0: vec2f, seed: u32, soft: f32) -> f32 {
     }
     clear += 0.25 * open;
   }
-  textureStore(outTex, id.xy, vec4f(vec3f(1.0 - clear), 1.0));
-}
-
-@compute @workgroup_size(8, 8) fn shrink(@builtin(global_invocation_id) id: vec3u) {
-  var s = 0.0;
-  for (var i = 0u; i < 4u; i++) { s += 0.25 * textureLoad(inTex, id.xy * 2u + vec2u(i & 1u, i >> 1u), 0).r; }
-  textureStore(outTex, id.xy, vec4f(vec3f(s), 1.0));
+  put(id, vec4f(vec3f(1.0 - clear), 1.0));
 }

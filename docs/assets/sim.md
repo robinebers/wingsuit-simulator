@@ -4,7 +4,7 @@ How the game plays: physics, controls, cameras, game flow, scripted flights. Eve
 `public/world/exits.json`, types in `src/game/exits.ts`. The sim writes `GameState`, everybody else reads it.
 
 ```ts
-const sim = await createSimFromEngine(engineWorld, canvas); // loads exits, trees, buildings, ropes; missing files are skipped
+const sim = await createSimFromEngine(engineWorld, canvas); // loads exits, ropes, cliffs, trees, buildings; missing files are skipped
 sim.update(realDt);                 // once per frame, after weather.update()
 sim.reset('silberhorn');            // stand on an exit (title)
 sim.playAutopilot('expert');        // scripted flight, '' gives the controls back
@@ -14,6 +14,11 @@ sim.onMute = () => {};              // M. Without it the sim flips state.muted
 
 `createSim(new SimWorld({ heights, trees, buildings, cables }), input)` runs without a browser. `events` and `camera.cut` are only
 raised here; the caller clears them after each frame.
+
+The title does not wait for the trees and the houses: none is near the two high exits. `sim.obstacles` resolves when they and the parachute are
+there and can be drawn. Whoever presses Space, picks Mürren or asks for a scripted flight before that gets it in the first frame after it
+(`state.hint` is `wait` until then), unless a reset or `playAutopilot('')` cancels it. A file that fails is skipped. With `?still` the simulation
+has them from the start.
 
 For the console and tools: `__sim.skip(40)` jumps 40 seconds ahead, `__sim.spawn({ x, y, z, heading, speed, dive })` starts in mid-air,
 `__sim.rig.mode = 'helmet'`.
@@ -80,19 +85,21 @@ ignored, so one can fly under an overhang. `ground(x, z, y)` gives the first gro
 
 ## Controls
 
-| | Keyboard | Gamepad | Mouse, trackpad (pointer lock) |
-|---|---|---|---|
-| bank, toggles | A D, arrows | left stick | sideways: turns to where it points |
-| pull, flare / dive | S / W, arrows | left stick | pull back or push, springs back |
-| tuck | Shift | triggers | |
-| start, parachute | Space, Enter | A | |
-| camera, restart | C, R | Y or RB, B | |
-| pause, mute | P or Esc, M | Start | |
-| look around | | right stick | right button held |
-| camera distance | + and - | | wheel, two-finger scroll, pinch |
+| | Keyboard | Gamepad | Touch | Mouse, trackpad |
+|---|---|---|---|---|
+| exit, weather | left/right, up/down | D-pad | tap a place or the weather | |
+| bank, toggles | A D, arrows | left stick | drag left or right | |
+| pull, flare / dive | S / W, arrows | left stick | drag down / up | |
+| tuck | Shift | triggers | tap Tuck, then Spread | |
+| start, parachute | Space, Enter | A | tap to jump, then Parachute | |
+| camera, restart | C, R | Y or RB, B | Camera or Restart in pause | |
+| pause, resume | P or Esc | Start | Pause, Resume | click to resume |
+| mute | M | | Sound in pause | |
+| back to the title | T | X | Change spot in pause or after a flight | |
+| camera distance | + and - | | pinch | wheel, two-finger scroll, pinch |
 
-Left and right on the title change the exit, up and down the weather. A tap on a key is a small correction, a held key asks for
-more over two seconds. A swipe of n degrees turns the flight by n degrees without overshoot.
+A tap on a key is a small correction, a held key asks for more over two seconds. On glass each thumb starts from neutral
+where it touches down. At 64 points it asks for everything, beyond that the centre follows it. Lift to let go.
 
 ## Cameras
 

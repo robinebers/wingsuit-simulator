@@ -4,7 +4,6 @@
 // sample every metre, only near the surface. A hash table finds the brick. Where there is none, the height raster is right about
 // inside and outside.
 
-const NO_BRICK = 0xffffffffu;
 fn cliffKey(c: vec3i) -> u32 { return u32(c.x + 1152) | (u32(c.z + 1024) << 11u) | (u32(c.y) << 22u); }
 
 /** x distance, positive in the air, reliable within 2 m of the surface. y 1 when there is a brick at p. */
@@ -17,11 +16,13 @@ fn cliffDistance(p: vec3f) -> vec2f {
   h = (h ^ (h >> 15u)) & (slots - 1u);
   for (var i = 0u; i < 24u; i++) {
     let e = textureLoad(cliffTable, vec2u(h % size.x, h / size.x), 0).rg;
-    if (e.r == NO_BRICK) { break; }
-    if (e.r == key) {
+    if (e.r < 0.0) { break; }
+    let rest = u32(e.g);
+    if (u32(e.r) == (key & 0xffffffu) && (rest >> 16u) == (key >> 24u)) {
+      let index = rest & 0xffffu;
       let atlas = textureDimensions(cliffBricks);
       let n = atlas.x / 5u;
-      let brick = vec3u(e.g % n, (e.g / n) % n, e.g / (n * n));
+      let brick = vec3u(index % n, (index / n) % n, index / (n * n));
       let at = (vec3f(brick * 5u) + (p - vec3f(c) * 4.0) + 0.5) / vec3f(atlas);
       return vec2f(textureSampleLevel(cliffBricks, sLinearClamp, at, 0.0).r * 3.0, 1.0);
     }

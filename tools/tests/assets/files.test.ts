@@ -81,8 +81,8 @@ export const tests = {
     const plain = await assets.loadGzip(blob(packed)), sized = await assets.loadGzip(blob(packed), { size: 300000 }), open = await assets.loadGzip(blob('not packed'));
     if (plain.length !== 300000 || sized.length !== 300000 || plain.some((v, i) => v !== 97 + (i % 3)) || new TextDecoder().decode(open) !== 'not packed') bad.push('gzip');
     await fails('gzip of another size', () => assets.loadGzip(blob(packed), { size: 300001 }), /unpacks to 300000 bytes instead of 300001/, 'blob');
-    await fails('height tile with the wrong size', () => assets.loadHeightLevel(device, { size: 1024, tile: 1024, min: 0, max: 1, tiles: [{ tx: 0, ty: 0, file: 'height_L0_0_0.hz', bytes: 1 }] }, undefined, { base: D }), /unpacks to more than/, 'height_L0_0_0.hz');
-    await fails('one height tile missing', () => assets.loadHeightLevel(device, { ...l0, tiles: l0.tiles.map((t, i) => (i === 9 ? { ...t, file: 'gone.hz' } : t)) }, undefined, { base: D }), /HTTP 404/, 'gone.hz');
+    await fails('height tile with the wrong size', () => assets.loadHeightLevel(device, { size: 1024, tile: 1024, min: 0, max: 1, tiles: [{ tx: 0, ty: 0, file: 'height_L0_0_0.bin', bytes: 1 }] }, undefined, { base: D }), /is damaged/, 'height_L0_0_0.bin');
+    await fails('one height tile missing', () => assets.loadHeightLevel(device, { ...l0, tiles: l0.tiles.map((t, i) => (i === 9 ? { ...t, file: 'gone.bin' } : t)) }, undefined, { base: D }), /HTTP 404/, 'gone.bin');
     await fails('manifest without a tile', () => assets.loadHeightLevel(device, { ...l0, tiles: l0.tiles.slice(1) }, undefined, { base: D }), /lists 15 tiles, a complete 4 x 4 grid has 16/);
     await fails('one colour tile missing', () => assets.loadColorLevel(device, { ...color, tiles: color.tiles.map((t, i) => (i === 30 ? { ...t, file: 'gone.webp' } : t)) }, { base: D }), /HTTP 404/, 'gone.webp');
     await fails('colour tile with the wrong size', () => assets.loadColorLevel(device, { size: 4096, tile: 2048, tiles: four(['color_L0_0_0.webp', 'color_L0_1_0.webp', 'exact_rgb.webp', 'color_L0_1_1.webp']) }, { base: D }), /256 x 256 pixels instead of 2048 x 2048/, 'exact_rgb.webp');
@@ -127,15 +127,19 @@ export const tests = {
     const meter = new StallMeter(), t0 = performance.now(), done: Record<string, number> = {};
     if (!p.has('quiet')) meter.start();
     const go = <T>(name: string, size: number, f: (r: assets.ProgressFn) => Promise<T>) => progress.watch(name, size, f).then((r) => { done[name] = Math.round(performance.now() - t0); return r; });
-    const L = far.levels;
+    const L = far.levels, { L0, L1 } = h.levels;
+    const nested = () => {
+      const finer = go('height L0', L0.bytes, (r) => assets.loadHeightLevel(device, L0, r, { half: L1 }));
+      return Promise.all([finer, go('height L1', L1.bytes, (r) => assets.loadHeightLevel(device, L1, r, { finer }))]);
+    };
     await Promise.all([
-      ...['L0', 'L1'].map((l) => go(`height ${l}`, h.levels[l].bytes, (r) => assets.loadHeightLevel(device, h.levels[l], r))),
+      nested(),
       ...['L2', 'L3'].map((l) => go(`height ${l}`, L[l].height.bytes, (r) => assets.loadHeightLevel(device, L[l].height, r))),
       go('color L0', bytes(m.color.L0), (onProgress) => assets.loadColorLevel(device, m.color.L0, { base: D, onProgress })),
       // L1 is not there yet, a second 8192² level stands in for it.
       ...['L2', 'L2', 'L3'].map((l, i) => go(`color ${['L1', 'L2', 'L3'][i]}`, L[l].color.bytes, (onProgress) => assets.loadColorLevel(device, L[l].color, { onProgress }))),
       go('surface L0', bytes(m.surf.L0), (r) => assets.loadSurfaceLevel(device, m.surf.L0, r, { base: D })),
-      go('normals', 6e7, (onProgress) => assets.loadNormalLayers(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_nra_${i}.png`), { base: D, onProgress })),
+      go('normals', 6e7, (onProgress) => assets.loadLayerArray(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_nra_${i}.png`), { kind: 'normal-rough-ao', base: D, onProgress })),
       go('detail', 6e7, (onProgress) => assets.loadLayerArray(device, [0, 1, 2, 3, 0, 1, 2, 3].map((i) => `real_dh_${i}.png`), { kind: 'detail-height', base: D, onProgress })),
     ]);
     await device.queue.onSubmittedWorkDone();

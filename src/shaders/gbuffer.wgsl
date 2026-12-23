@@ -17,6 +17,7 @@ const SHADE_METAL = 6u;     // albedo is F0
 const SHADE_GLASS = 7u;     // visor, windows: dark, strong reflection
 const SHADE_EMISSIVE = 8u;  // custom * 8 kcd/m2 * albedo on top of normal shading
 const SHADE_CANOPY = 9u;    // tree crowns. custom = share of direct sun (0..1) already solved by the trees, the normal is only for sky light, snow and wetness
+const SHADE_TERRAIN = 16u;  // from here on: ground that render/terrain/terrain.wgsl still has to give its material, never seen by lighting
 
 struct GBuffer {
   @location(0) albedo: vec4f,

@@ -9,13 +9,15 @@ import { Senses } from './sense';
 export type { ListenerWorld } from './places';
 
 export interface Audio {
+  /** Builds the sounds and loads the start of the music, which browsers allow at any time. Safe to call again. */
+  prepare(): Promise<void>;
   /** Call from the first key press or click: browsers only allow sound after one. Safe to call again. */
   init(): Promise<void>;
   /** Once per frame, after the sim and before events are cleared. Never throws. */
   update(state: GameState): void;
   setMuted(muted: boolean): void;
   readonly muted: boolean;
-  /** Real places of waterfalls, rivers, bells and herds. The parsed hydro.json can be passed as it is. */
+  /** Real places of waterfalls, rivers, bells and herds. The parsed falls.json can be passed as it is. */
   setListenerWorld(data: ListenerWorld): void;
   dispose(): void;
   /** Null until init() has finished. For tests and the mixing page. */
@@ -34,9 +36,11 @@ export interface AudioOptions {
 }
 
 export function createAudio({ context, music: withMusic = true }: AudioOptions = {}): Audio {
-  const painter = new Painter();
   const senses = new Senses();
-  let ctx: BaseAudioContext | null = context ?? null;
+  // Opening the sound device holds up the page for a fifth of a second. Better now than in the first jump.
+  const ctx: BaseAudioContext = context ?? new AudioContext({ sampleRate: 48000, latencyHint: 0.02 });
+  const live = ctx instanceof AudioContext ? ctx : null;
+  let painter: Painter | null = null;
   let graph: Graph | null = null;
   let scene: Scene | null = null;
   let cues: Cues | null = null;
@@ -58,12 +62,9 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
     }
   };
 
-  const realtime = (): AudioContext | null => (ctx instanceof AudioContext ? ctx : null);
   const onVisibility = (): void => {
-    const live = realtime();
-    if (!live) return;
-    if (document.hidden) void live.suspend();
-    else void live.resume();
+    if (document.hidden) void live?.suspend();
+    else void live?.resume();
   };
 
   const applyMute = (): void => graph?.toMaster({ type: 'muted', value: muted || silenced });
@@ -77,18 +78,18 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
   /** Nobody told us where the water falls, so look it up. Without the file the built-in list has to do. */
   const loadFalls = async (): Promise<void> => {
     try {
-      const { falls } = (await (await fetch(`${import.meta.env.BASE_URL}world/hydro.json`)).json()) as ListenerWorld;
+      const { falls } = (await (await fetch(`${import.meta.env.BASE_URL}world/falls.json`)).json()) as ListenerWorld;
       if (!world.falls && falls) world = { ...world, falls };
       applyWorld();
     } catch (e) {
-      console.warn('[audio] hydro.json:', e);
+      console.warn('[audio] falls.json:', e);
     }
   };
 
   const start = async (): Promise<void> => {
-    ctx ??= new AudioContext({ sampleRate: 48000, latencyHint: 0.02 });
-    const live = realtime();
-    void live?.resume();
+    // A phone call or another app took the sound.
+    live?.addEventListener('statechange', () => { if (live.state === 'interrupted') window.dispatchEvent(new Event('wing-interrupted')); });
+    painter = new Painter();
     const g = await Graph.create(ctx, painter);
     if (disposed) return g.dispose();
     scene = new Scene(g, senses);
@@ -109,18 +110,22 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
     }
   };
 
+  const prepare = (): Promise<void> => {
+    if (disposed) return Promise.resolve();
+    return (starting ??= start().catch((e) => {
+      console.error('[audio] no sound:', e);
+    }));
+  };
+
   return {
+    prepare,
     init() {
-      if (disposed) return Promise.resolve();
-      void realtime()?.resume();
-      starting ??= start().catch((e) => {
-        console.error('[audio] no sound:', e);
-      });
-      return starting;
+      if (!disposed) void live?.resume();
+      return prepare();
     },
 
     update(state) {
-      if (!graph || !scene || !cues || disposed) return;
+      if (!graph || !scene || !cues || disposed || (live && live.state !== 'running')) return;
       if (state.time === lastTime) return;
       const dt = Math.min(Math.max(state.dt, 1 / 1000), 0.1);
       lastTime = state.time;
@@ -169,8 +174,8 @@ export function createAudio({ context, music: withMusic = true }: AudioOptions =
       guard('music', () => music?.dispose?.());
       graph?.dispose();
       graph = null;
-      painter.dispose();
-      void realtime()?.close();
+      painter?.dispose();
+      void live?.close();
     },
 
     get graph() {

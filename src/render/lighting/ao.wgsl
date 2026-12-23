@@ -9,17 +9,28 @@
 @group(1) @binding(2) var gVelocity: texture_2d<f32>;
 @group(1) @binding(3) var outZ: texture_storage_2d<r32float, write>;       // distance along the view axis, 1e6 = sky
 @group(1) @binding(4) var outNv: texture_storage_2d<rgba16float, write>;   // octahedral normal, motion
+@group(1) @binding(5) var outFar: texture_storage_2d<r32float, write>;     // the distance of the farthest pixel of a group
 
-@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= textureDimensions(outZ))) { return; }
+/** Its depth as inverted bits, so that the smallest becomes the largest number. */
+var<workgroup> deepest: atomic<u32>;
+
+@compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) li: u32) {
   // The nearest of the four pixels keeps thin things alive.
   let top = vec2u(frame.renderSize) - 1u;
   var best = vec2u(0u);
   var d = -1.0;
+  var far = 1.0;
   for (var i = 0u; i < 4u; i++) {
     let c = min(id.xy * 2u + vec2u(i & 1u, i >> 1u), top);
     let e = textureLoad(gDepth, c, 0);
     if (e > d) { d = e; best = c; }
+    far = min(far, e);
+  }
+  atomicMax(&deepest, ~bitcast<u32>(far));
+  workgroupBarrier();
+  if (li == 0u) {
+    let e = bitcast<f32>(~atomicLoad(&deepest));
+    textureStore(outFar, group.xy, vec4f(select(1e6, frame.near / e, e > 0.0)));
   }
   textureStore(outZ, id.xy, vec4f(select(1e6, frame.near / d, d > 0.0)));
   textureStore(outNv, id.xy, vec4f(textureLoad(gNormal, best, 0).rg, textureLoad(gVelocity, best, 0).rg));
@@ -31,6 +42,7 @@
 @group(1) @binding(1) var inNv: texture_2d<f32>;
 @group(1) @binding(2) var history: texture_2d<f32>;
 @group(1) @binding(3) var outAo: texture_storage_2d<rgba16float, write>;   // visibility, view distance, frames collected
+@group(1) @binding(4) var<uniform> before: vec4f;                          // xy: size of the picture in the history
 
 const SLICES = 2;
 const STEPS = 5;
@@ -49,7 +61,7 @@ fn fastAcos(x: f32) -> f32 {
 }
 
 @compute @workgroup_size(8, 8) fn main(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2f(textureDimensions(outAo));
+  let size = ceil(frame.renderSize * 0.5);
   if (any(id.xy >= vec2u(size))) { return; }
   let z = textureLoad(inZ, id.xy, 0).r;
   if (z > 1e5) { textureStore(outAo, id.xy, vec4f(1.0, z, 0.0, 0.0)); return; }
@@ -115,14 +127,14 @@ fn fastAcos(x: f32) -> f32 {
   if (frame.cut < 0.5 && all(prevUv > vec2f(0.0)) && all(prevUv < vec2f(1.0))) {
     let rel = frame.camFwd * z + frame.camRight * p.x + frame.camUp * p.y;
     let expected = (frame.prevViewProj * vec4f(rel + frame.camDelta, 1.0)).w;
-    let st = prevUv * size - 0.5;
+    let st = prevUv * before.xy - 0.5;
     let b = floor(st);
     let f = st - b;
     var acc = vec2f(0.0);
     var wsum = 0.0;
     for (var i = 0; i < 4; i++) {
       let o = vec2f(f32(i & 1), f32(i >> 1));
-      let h = textureLoad(history, vec2u(clamp(b + o, vec2f(0.0), size - 1.0)), 0);
+      let h = textureLoad(history, vec2u(clamp(b + o, vec2f(0.0), before.xy - 1.0)), 0);
       let bw = mix(1.0 - f.x, f.x, o.x) * mix(1.0 - f.y, f.y, o.y);
       let w = bw * select(0.0, 1.0, abs(h.g - expected) < 0.06 * expected + 0.05);
       acc += vec2f(h.r, h.b) * w;

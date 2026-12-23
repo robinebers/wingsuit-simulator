@@ -8,9 +8,13 @@
 | File | Content |
 |---|---|
 | `trees.json` | manifest: counts, offsets, shapes, colours, impostor frames |
-| `mesh.bin.gz` | all triangle corners, 16 bytes each, no index buffer |
-| `impostor.bin.gz` | BC7 blocks: albedo + coverage (sRGB), then open direction + open share + depth. All layers of mip 0, then mip 1 .. 4 |
-| `detail.bin.gz` | BC7 blocks of the 512 x 512 needle, leaf, twig and bark tiles, all layers of mip 0, then mip 1 and so on |
+| `mesh_<level>.bin.gz` | the triangles of a level, packed (`assets.md`). Unpacked: all corners, 16 bytes each, no index buffer. Levels 2 and 3 come before the first picture, 1, 0 and 4 after it |
+| `color_<mip>_<layer>.avif` | impostors: albedo + coverage (sRGB) |
+| `light_<mip>_<layer>.avif` | impostors: open direction + open share |
+| `detail_<mip>_<layer>.avif` | 512 x 512 needle, leaf, twig and bark tiles |
+
+An image holds one mip of several layers, one below the other from `<layer>` on. `tools/blender/trees/pack.py` writes `impostor.bin.gz` and `detail.bin.gz` with BC7
+blocks, `tools/textures/trees.py` turns them into these images. The first picture waits for mips 2 and coarser (assets.md, "Small images first").
 
 Shapes, in layer order: `spruce_a` (32 m, bare lower stem, for dense stands), `spruce_b` (25 m, full crown), `spruce_c` (16 m), `spruce_d` (7.5 m),
 `larch_a`, `larch_b`, `maple`, `beech`, `ash`, `alder` (shrub), `mugo` (mountain pine). `place.wgsl` picks one per tree from species, height, slimness and
@@ -54,9 +58,9 @@ because each switch makes the tile GPU shade what it had hidden. Distances are i
 
 ## Survey corrections
 
-`survey.ts` runs while loading: ground steeper than 70 degrees (over 8 m) keeps only small plants on ledges (7 m at most), from 55 to 70 degrees the
-height limit falls from 30 to 14 m, elsewhere spruce 45, larch 42, broadleaf 38 m. It is pure: `cleanSurvey(raw, count, ground)`. Physics should call it too.
-`cliffs.ts` stands trees on the wall field once `src/render/terrain/cliffs.ts` exists (`?treecliffs=1|0` overrides).
+`tools/pack` works these into the tree list, so drawing and physics see the same trees. `survey.ts`: ground steeper than 70 degrees (over 8 m) keeps only small plants on ledges (7 m at most), from 55 to 70 degrees the
+height limit falls from 30 to 14 m, elsewhere spruce 45, larch 42, broadleaf 38 m.
+`ledges.ts` stands trees on the wall field. All other feet are put on the ground when the game starts.
 
 ## Build
 
@@ -64,7 +68,8 @@ height limit falls from 30 to 14 m, elsewhere spruce 45, larch 42, broadleaf 38 
 E=$S/env/trees/bin/python          # numpy numba scipy pillow, etcpak==0.9.13 (newer ones crash on macOS arm64)
 $E -I detail.py <polyhaven_textures> <build>   # 30 s
 $E -I build_all.py <build> [names]             # 140 s with 3 processes; <build>/prev has pictures of all levels
-$E -I pack.py <build> public/trees             # 10 s
+$E -I pack.py <build> <plain>/trees            # 10 s. Impostors, detail and trees.json go to public/ as they are
+node tools/pack/pack.mjs <plain> crowns
 ```
 
 Checks: `node tools/tests/trees/wgsl.mjs` compiles all shaders in a second, `bench.mjs --sets parts|lod` measures lists and distances against a noisy GPU,

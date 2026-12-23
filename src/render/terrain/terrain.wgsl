@@ -1,23 +1,16 @@
+// The ground in the G-buffer, in two steps. Triangles are only a few pixels large, and at their edges a GPU shades every pixel several
+// times. So the mesh (draw.wgsl) writes little more than its normal, and this pass gives every pixel its material exactly once.
 #include "shaders/gbuffer.wgsl"
 #include "shaders/world.wgsl"
-#include "render/terrain/vertex.wgsl"
+#include "shaders/fullscreen.wgsl"
 #include "render/terrain/raster.wgsl"
 #include "render/terrain/resources.wgsl"
 #include "render/terrain/ground.wgsl"
 
-struct VertexOut {
-  @builtin(position) pos: vec4f,
-  @location(0) rel: vec3f,
-  @location(1) @interpolate(flat) level: u32,
-  @location(2) normal: vec3f,   // of the undisplaced ground
-  @location(3) rock: vec2f,     // share of the laser field, projection plane
-}
-
-@vertex fn vs(v: VertexIn) -> VertexOut {
-  let c = chunkVertex(v);
-  let n = mix(octDecode(v.normals.xy), octDecode(v.normals.zw), c.slide);
-  return VertexOut(frame.viewProj * vec4f(curve(c.rel), 1.0), c.rel, chunks[v.instance].level, n, mix(v.rock.xy, v.rock.zw, c.slide));
-}
+// What draw.wgsl wrote.
+@group(2) @binding(0) var normalTex: texture_2d<f32>;
+@group(2) @binding(1) var materialTex: texture_2d<f32>;
+@group(2) @binding(2) var depthTex: texture_2d<f32>;
 
 /** Normal of the smooth raster, filtered over the pixel. */
 fn rasterNormal(p: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
@@ -57,7 +50,7 @@ fn rockTint(p: vec2f, footprint: f32) -> vec3f {
 }
 
 /** Everything that colours a wall at larger scales than the scans. */
-fn paintRock(tint: vec3f, p: vec3f, n: vec3f, r: RockPlace, green: f32) -> vec3f {
+fn paintRock(tint: vec3f, p: vec3f, n: vec3f, r: RockPlace) -> vec3f {
   // Water runs down from ledges and leaves black bands, a few metres wide and very long.
   let s = textureSampleLevel(noiseTex, sLinearRepeat, vec3f(p.x / 3.7, p.y / 70.0, p.z / 3.7) / 8.0, 0.0);
   let zone = smoothstep(0.42, 0.72, s.g * 0.45 + r.hue * 0.55);
@@ -99,7 +92,10 @@ fn shadeRock(s: ptr<function, Surface>, p: vec3f, dx: vec3f, dy: vec3f, metres: 
   // The scans are more colourful than the walls of this valley.
   let light = dot(detail, vec3f(0.2126, 0.7152, 0.0722));
   detail = mix(vec3f(light), detail, 0.5);
-  var c = paintRock(rockTint(p.xz, metres), p, n, place, guide.green) * detail * wallStains(p, place, dx, dy);
+  // The survey only knows the border of the rock to a few metres. The relief decides where exactly it runs.
+  var share = smoothstep(0.28, 0.62, guide.rock + (light - 1.0) * 0.45 + (place.hue - 0.5) * 0.3 * (1.0 - guide.rock));
+  var c = vec3f(0.0);
+  if (share > 0.0) { c = paintRock(rockTint(p.xz, metres), p, n, place) * detail * wallStains(p, place, dx, dy); }
   // Grass and moss hold on where the photo is green and the rock leaves a ledge.
   let hold = smoothstep(0.34, 0.6, n.y + guide.green * 0.45 - 0.3 + (light - 1.0) * 0.5 + (place.hue - 0.5) * 0.35) * smoothstep(0.08, 0.4, guide.green) * smoothstep(2700.0, 2300.0, p.y);
   if (hold > 0.01) {
@@ -114,8 +110,6 @@ fn shadeRock(s: ptr<function, Surface>, p: vec3f, dx: vec3f, dy: vec3f, metres: 
     c = mix(c, turf, hold);
     rough = mix(rough, 0.9, hold);
   }
-  // The survey only knows the border of the rock to a few metres. The relief decides where exactly it runs.
-  var share = smoothstep(0.28, 0.62, guide.rock + (light - 1.0) * 0.45 + (place.hue - 0.5) * 0.3 * (1.0 - guide.rock));
   // Snow keeps to gullies, cracks and ledges.
   let lies = smoothstep(0.35, 0.65, snow + (n.y - 0.45) * 0.55 - (open - 0.8) * 0.5 - (light - 1.0) * 0.3) * step(0.02, snow);
   share *= 1.0 - lies;
@@ -128,40 +122,63 @@ fn shadeRock(s: ptr<function, Surface>, p: vec3f, dx: vec3f, dy: vec3f, metres: 
   else if (share >= 0.5) { (*s).shade = SHADE_DEFAULT; (*s).translucency = 0.0; (*s).custom = 0.5; }
 }
 
-@fragment fn fs(in: VertexOut) -> GBuffer {
-  let abs_ = in.rel + frame.camPos;
+/** How far the visible point moves from one pixel to the next, whose view ray is `r` further: along the plane of the triangle with normal n. */
+fn derivative(rel: vec3f, r: vec3f, n: vec3f) -> vec3f {
+  let next = rel + r;
+  return next * clamp(dot(rel, n) / min(dot(next, n), -1e-6), 0.02, 50.0) - rel;
+}
+
+struct Out {
+  @location(0) albedo: vec4f,
+  @location(1) normal: vec2f,
+  @location(2) material: vec4f,
+}
+@fragment fn fs(in: FsIn) -> Out {
+  let q = vec2i(in.pos.xy);
+  let drawn = textureLoad(materialTex, q, 0);
+  // The return matters: Chrome goes on with a pixel that is discarded, and most of a picture can be trees.
+  if (shadeId(drawn) < SHADE_TERRAIN) { discard; return Out(); }
+  let depth = textureLoad(depthTex, q, 0).r;
+  let rel = relFromDepth(in.uv, depth);
+  let laser = drawn.xz;   // share of the laser field, projection plane
+  let meshNormal = octDecode(textureLoad(normalTex, q, 0).rg);
+  var triangle = meshNormal;
+  if (laser.x > 0.002) { triangle = octDecode(vec2f((drawn.y * 255.0 - f32(SHADE_TERRAIN)) / 239.0, drawn.w) * 2.0 - 1.0); }
+  let abs_ = rel + frame.camPos;
   let p = abs_.xz;
-  let metres = length(in.rel) * frame.pixelAngle;
+  let metres = length(rel) * frame.pixelAngle;
   let bias = exp2(frame.mipBias);
-  let dx = dpdx(in.rel) * bias; let dy = dpdy(in.rel) * bias;
+  let pixel = 2.0 * dot(rel, frame.camFwd) * frame.tanHalfFov * frame.invRenderSize;
+  let dx = derivative(rel, frame.camRight * pixel.x, triangle) * bias;
+  let dy = derivative(rel, -frame.camUp * pixel.y, triangle) * bias;
 
   var s = defaultSurface();
   s.normal = rasterNormal(p, dx.xz, dy.xz);
   s.roughness = 0.88;
   // Measured walls have their own shape, the raster only knows them from above.
-  if (in.rock.x > 0.004) { s.normal = normalize(mix(s.normal, normalize(in.normal), in.rock.x)); }
+  if (laser.x > 0.002) { s.normal = normalize(mix(s.normal, meshNormal, laser.x)); }
   let base = s.normal;
   var guide = guideAt(p, metres);
-  guide.rock = mix(guide.rock, steepShare(length(normalize(in.normal).xz)), in.rock.x);
+  guide.rock = mix(guide.rock, steepShare(length(meshNormal.xz)), laser.x);
+  let high = abs_.y > 2250.0;
+  var photo = vec3f(0.0);
+  if (guide.rock < 0.99 || high) { photo = groundColor(p, metres); }
   if (guide.rock < 0.99) {
-    s.albedo = groundColor(p, metres);
-    var cover = coverAt(p, dx.xz, dy.xz);
+    s.albedo = photo;
     // Materials, as long as a pixel is smaller than what they show.
     let near = 1.0 - smoothstep(0.35, 0.7, metres);
-    if (near > 0.0 && max(abs(p.x), abs(p.y)) < 8190.0) {
+    let inside = max(abs(p.x), abs(p.y)) < 8190.0;
+    var cover = vec4f(0.0);
+    if (near < 1.0 || !inside) { cover = coverAt(p, dx.xz, dy.xz); }
+    if (near > 0.0 && inside) {
       let l = layersAt(abs_, base.y);
-      var g = groundMaterial(abs_, dx, dy, l.a, base.y, guide.facing, metres);
-      var t = 0.0;
-      if (l.t > 0.04) {
-        let h = groundMaterial(abs_, dx, dy, l.b, base.y, guide.facing, metres);
-        t = smoothstep(0.32, 0.68, l.t + (h.height - g.height) * 1.6);
-        g = mixGround(g, h, t);
-      }
+      let m = groundMaterial(abs_, dx, dy, l, base.y, guide.facing, metres);
+      let g = m.ground;
       s.albedo *= mix(vec3f(1.0), g.detail, near);
       s.normal = normalize(s.normal - g.gradient * near);
       s.roughness = mix(s.roughness, g.rough, near);
       s.occlusion = mix(1.0, g.occlusion, near);
-      let exact = vec4f(f32(l.a == SNOW) * (1.0 - t) + f32(l.b == SNOW) * t, f32(l.a == ICE) * (1.0 - t) + f32(l.b == ICE) * t, l.water, 0.0);
+      let exact = vec4f(f32(l.a == SNOW) * (1.0 - m.t) + f32(l.b == SNOW) * m.t, f32(l.a == ICE) * (1.0 - m.t) + f32(l.b == ICE) * m.t, l.water, 0.0);
       cover = mix(cover, exact, near);
     }
     // One shading model per pixel, by majority. No dither: it would flicker wherever temporal filtering drops its history.
@@ -184,17 +201,12 @@ fn shadeRock(s: ptr<function, Surface>, p: vec3f, dx: vec3f, dy: vec3f, metres: 
   }
   if (guide.rock > 0.01) {
     var snow = 0.0;
-    if (abs_.y > 2250.0) {
-      let photo = groundColor(p, max(metres, 0.7));
+    if (high) {
+      if (metres < 0.7) { photo = groundColor(p, 0.7); }
       snow = smoothstep(0.36, 0.60, dot(photo, vec3f(0.2126, 0.7152, 0.0722))) * smoothstep(2250.0, 2500.0, abs_.y);
     }
-    shadeRock(&s, abs_, dx, dy, metres, guide, in.rock, snow);
+    shadeRock(&s, abs_, dx, dy, metres, guide, laser, snow);
   }
-#if DEBUG_LOD
-  let h = f32(in.level) * 0.381966;
-  s.albedo = 0.1 + 0.35 * (0.5 + 0.5 * cos(6.2832 * (h + vec3f(0.0, 0.33, 0.67))));
-  s.normal = normalize(cross(dy, dx));
-#endif
-  s.velocity = staticMotion(in.rel);
-  return packGBuffer(s);
+  let g = packGBuffer(s);
+  return Out(g.albedo, g.normal, g.material);
 }

@@ -1,3 +1,4 @@
+import { loadJSON, loadPacked } from '../../engine/assets';
 import type { Engine } from '../../engine/engine';
 import { LEVELS } from '../../engine/world';
 
@@ -9,6 +10,14 @@ export const NO_FLOOR = -1e5;
 interface Manifest {
   sdf?: { file: string; cell: number; samples: number; stride: number; range: number; i0: number; k0: number; nx: number; nz: number; slots: number; count: number };
 }
+interface Place { x: number; y: number; w: number; h: number; sdf: NonNullable<Manifest['sdf']> }
+/** Without cliff data the floor lies outside the raster. */
+const NOWHERE = -1e6;
+/** Constants of cliff_floor.wgsl. */
+export const cliffDefines = async () => {
+  const place = await CliffFloor.place();
+  return { CLIFF_X: place?.x ?? NOWHERE, CLIFF_Y: place?.y ?? NOWHERE };
+};
 
 /**
  * The height raster knows one height per point, so an overhanging wall hangs like a curtain in front of the real rock and would
@@ -27,6 +36,22 @@ export class CliffFloor {
     readonly texture: GPUTexture,
   ) {}
 
+  private static manifest?: Promise<Place | null>;
+  /** Where the floor lies on the L1 raster, a constant of the shaders. */
+  static place(): Promise<Place | null> {
+    return (this.manifest ??= (async () => {
+      const { sdf } = await loadJSON<Manifest>('cliffs.json');
+      if (!sdf) return null;
+      const l = LEVELS[1];
+      const brick = sdf.stride * sdf.cell;
+      const cell = l.size / l.samples;
+      const first = (from: number, origin: number) => Math.ceil((from - origin) / cell - 0.5);
+      const x = first(sdf.i0 * brick, l.x0);
+      const y = first(sdf.k0 * brick, l.z0);
+      return { x, y, w: first((sdf.i0 + sdf.nx) * brick, l.x0) - x, h: first((sdf.k0 + sdf.nz) * brick, l.z0) - y, sdf };
+    })().catch(() => null));
+  }
+
   /** Without cliff data the result covers nothing, and everything falls back to the raster. */
   static async load(eng: Engine): Promise<CliffFloor> {
     const upload = (x: number, y: number, w: number, h: number, data: Float32Array<ArrayBuffer>) => {
@@ -34,23 +59,14 @@ export class CliffFloor {
       eng.queue.writeTexture({ texture: t }, data, { bytesPerRow: w * 4 }, [w, h]);
       return new CliffFloor(x, y, w, h, data, t);
     };
-    const none = () => upload(-1e6, -1e6, 1, 1, new Float32Array([NO_FLOOR]));
+    const place = await this.place();
+    const none = () => upload(place?.x ?? NOWHERE, place?.y ?? NOWHERE, 1, 1, new Float32Array([NO_FLOOR]));
     try {
-      const res = await fetch('/world/cliffs.json');
-      if (!res.ok || !res.headers.get('content-type')?.includes('json')) return none();
-      const m = ((await res.json()) as Manifest).sdf;
-      if (!m) return none();
-      const packed = await fetch(`/world/${m.file}`);
-      if (!packed.ok || !packed.body) return none();
-      const raw = await gunzip(await packed.arrayBuffer());
+      if (!place) return none();
+      const { x, y, w, h, sdf: m } = place;
+      const raw = (await loadPacked('bricks', m.file, { shared: true })).buffer;
       const l = LEVELS[1];
-      const brick = m.stride * m.cell;
       const cell = l.size / l.samples;
-      const first = (from: number, origin: number) => Math.ceil((from - origin) / cell - 0.5);
-      const x = first(m.i0 * brick, l.x0);
-      const y = first(m.k0 * brick, l.z0);
-      const w = first((m.i0 + m.nx) * brick, l.x0) - x;
-      const h = first((m.k0 + m.nz) * brick, l.z0) - y;
       const data = new Float32Array(w * h);
       const floor = columnFloor(raw, m);
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data[j * w + i] = floor(l.x0 + (x + i + 0.5) * cell, l.z0 + (y + j + 0.5) * cell);
@@ -71,13 +87,6 @@ export class CliffFloor {
     const v = this.data[j * this.width + i];
     return v > NO_FLOOR ? v : null;
   }
-}
-
-/** The server may already have unpacked the file (Content-Encoding), so look at the bytes instead of trusting the name. */
-async function gunzip(data: ArrayBuffer): Promise<ArrayBuffer> {
-  const head = new Uint8Array(data, 0, 2);
-  if (head[0] !== 0x1f || head[1] !== 0x8b) return data;
-  return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
 /** Climbs a column of the coarse distance field from below until rock ends and at least GAP metres of air follow. */

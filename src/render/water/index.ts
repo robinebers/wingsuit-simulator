@@ -1,10 +1,11 @@
 /** Water and everything that floats in the air. See docs/assets/water.md. */
+import { loadPacked } from '../../engine/assets';
 import type { Engine, Module } from '../../engine/engine';
 import { saturate, smoothstep } from '../../engine/math';
 import { exposureTime, postInputs } from '../post/inputs';
 import { Air } from './air';
 import { Falls } from './falls';
-import { loadHydro } from './hydro';
+import { readHydro } from './hydro';
 import { Lakes } from './lakes';
 import { Streams } from './streams';
 
@@ -38,15 +39,19 @@ export default function createWater(): WaterModule {
     get parts() {
       return { falls, streams, lakes, air, off };
     },
-    async init(eng: Engine) {
+    async pipelines(eng: Engine) {
       uniform = eng.buffer('water', data.byteLength, GPUBufferUsage.UNIFORM);
-      const hydro = await loadHydro();
-      falls = new Falls(eng, hydro, uniform);
-      streams = new Streams(eng, hydro.segments, falls, uniform);
-      lakes = new Lakes(eng, hydro.lakes, uniform);
-      await Promise.all([falls.init(), streams.init(), lakes.init()]);
+      falls = new Falls(eng, uniform);
+      streams = new Streams(eng, falls, uniform);
+      lakes = new Lakes(eng, uniform);
       air = new Air(eng, falls);
-      await air.init();
+      await Promise.all([falls.pipelines(), streams.pipelines(), lakes.pipelines(), air.pipelines()]);
+    },
+    async init(_eng, compiled) {
+      const hydro = readHydro(await loadPacked('records', 'hydro.bin.gz', { shared: true, rank: 3 }));
+      streams.init(hydro.segments);
+      lakes.init(hydro.lakes);
+      await Promise.all([falls.init(hydro, compiled), air.init()]);
     },
     resize() {
       falls.resize();
