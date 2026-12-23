@@ -37,7 +37,7 @@ and edges with a change of sign, the exact crossings on those edges, the vertice
   border can begin, and the next level starts its own slide behind it (`ChunkTree.morphRange`).
 - **No loading after a cut:** a chunk is drawn in the frame it is meshed, from the mesher's slot and with draw arguments written on the
   GPU. A few frames later the CPU knows its size and moves it into the pools.
-- **Even frames:** new cubes get 15 % of a frame, 2.5 ms of GPU time at 60 fps, and 8 ms or more while something in view is missing after
+- **Even frames:** new cubes get 15 % of a frame, 2.5 ms of GPU time at 60 fps, and 4 ms or more while something in view is missing after
   a cut. `Mesher.affords()` knows from the last frames how many that is. Behind the loading screen it is 40 ms, and the screen goes when
   everything in view is there. What is needed is looked up every 8 frames, or when the camera has moved so far that a level could end too
   early.

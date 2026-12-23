@@ -25,7 +25,6 @@ struct Light {
 @group(1) @binding(7) var aerialLut: texture_3d<f32>;
 @group(1) @binding(8) var cloudShadowTex: texture_2d<f32>;
 @group(1) @binding(9) var<storage, read> skySH: array<vec4f, 9>;     // sky irradiance, klux
-@group(1) @binding(10) var skySpecular: texture_2d<f32>;             // octahedral sky + distant terrain radiance, mips = roughness
 @group(1) @binding(11) var horizonTex: texture_2d<f32>;              // L1 extent: rgb bent normal (snorm), a sky openness 0..1
 @group(1) @binding(12) var bounceTex: texture_2d<f32>;               // L1 extent: radiance leaving the lit terrain, with mips
 

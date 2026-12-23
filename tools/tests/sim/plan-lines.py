@@ -7,7 +7,8 @@ push-overs. tools/tests/sim/lines.test.mjs then flies the result with the real p
 usage: python plan-lines.py <public_world_dir> <starts.json> <out.json>
 Needs numpy, scipy and numba. starts.json comes from make-lines.mjs (the first seconds of a hands-off exit).
 """
-import gzip, json, sys
+import json, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 from scipy.interpolate import CubicSpline
@@ -56,8 +57,10 @@ def read_heights():
 
 
 def read_trees():
-    m = json.load(open(f'{W}/trees.json'))
-    a = np.frombuffer(gzip.decompress(open(f"{W}/{m['file']}", 'rb').read()), np.dtype([('x', '<f4'), ('z', '<f4'), ('h', 'u1'), ('r', 'u1'), ('s', 'u1'), ('q', 'u1')]))
+    # Only the game's own code knows how the file is packed.
+    unpack = "import('./load.mjs').then(({ packed }) => process.stdout.write(packed('trees', 'trees.bin.gz').records))"
+    raw = subprocess.run(['node', '-e', unpack], cwd=Path(__file__).parent, stdout=subprocess.PIPE, check=True).stdout
+    a = np.frombuffer(raw, np.dtype([('x', '<f4'), ('z', '<f4'), ('h', 'u1'), ('r', 'u1'), ('s', 'u1'), ('q', 'u1')]))
     return a[a['s'] != 3]
 
 

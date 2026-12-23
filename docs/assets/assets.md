@@ -35,7 +35,7 @@ node tools/pack/pack.mjs <folder with the plain files> [trees crowns life buildi
 python -I tools/pack/squeeze.py <file.gz> ...          # last of all, saves up to 6 percent more
 ```
 
-The other pages describe the plain files. Those of the last build are in the git history: `git show 253efbe:public/world/hydro.json`. Never pack a packed file.
+The other pages describe the plain files. Those of the last build are in the git history: `git show 6fd4114:public/world/hydro.json`. Never pack a packed file.
 
 | Shape | File | Plain files | Difference |
 |---|---|---|---|

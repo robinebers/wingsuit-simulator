@@ -115,7 +115,7 @@ async function boot() {
       const p = progress.tick(Math.min((now - shownAt) / 1000, 0.1));
       shownAt = now;
       shown = Math.max(shown, SHARES[0] * p + SHARES[1] * compiled + SHARES[2] * modulesReady + SHARES[3] * groundReady);
-      ui?.setLoading(shown, p < 1 ? 'Terrain' : 'Preparing');
+      ui?.setLoading(shown, p < 1 ? 'Terrain' : compiled < 1 ? 'Preparing, quicker next time' : 'Preparing');
       requestAnimationFrame(showProgress);
     };
     requestAnimationFrame(showProgress);

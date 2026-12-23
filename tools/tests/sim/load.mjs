@@ -13,6 +13,11 @@ export { SimWorld, CliffField, createHit };
 
 const shared = (T, n) => new T(new SharedArrayBuffer(n * T.BYTES_PER_ELEMENT));
 const json = (f) => JSON.parse(readFileSync(join(ROOT, 'public/world', f), 'utf8'));
+/** A packed file of public/world as its worker hands it out. */
+export function packed(shape, f) {
+  const b = gunzipSync(readFileSync(join(ROOT, 'public/world', f)));
+  return unpack(shape, new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).result;
+}
 
 const { decodeHeights, decodeClasses, halveHeights, halveClasses, packClasses } = await import('../../../src/engine/assets/decode.ts');
 
@@ -52,12 +57,12 @@ export function loadHeights() {
 }
 /** The obstacles exactly as the game reads them: 770,000 trees, 7,800 buildings, 9,400 capsules of rope and pylon. */
 export function loadObstacles(only) {
-  const out = {}, file = (shape, f) => { const b = gunzipSync(readFileSync(join(ROOT, 'public/world', f))); return unpack(shape, new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length))).result; };
+  const out = {};
   const has = (f) => (!only || f.startsWith(only)) && existsSync(join(ROOT, 'public/world', f));
-  if (has('trees.bin.gz')) out.trees = file('trees', 'trees.bin.gz').solid;
-  if (has('buildings.bin.gz')) out.buildings = file('houses', 'buildings.bin.gz').solid;
-  if (has('cliffs.json')) { const { sdf } = json('cliffs.json'); if (sdf) out.cliffs = new CliffField(file('bricks', sdf.file), sdf); }
-  if (has('lines.bin.gz')) { const { data, about } = file('records', 'lines.bin.gz'); out.cables = new Float32Array(data.buffer, about.at[1], (about.at[2] - about.at[1]) / 4); }
+  if (has('trees.bin.gz')) out.trees = packed('trees', 'trees.bin.gz').solid;
+  if (has('buildings.bin.gz')) out.buildings = packed('houses', 'buildings.bin.gz').solid;
+  if (has('cliffs.json')) { const { sdf } = json('cliffs.json'); if (sdf) out.cliffs = new CliffField(packed('bricks', sdf.file), sdf); }
+  if (has('lines.bin.gz')) { const { data, about } = packed('records', 'lines.bin.gz'); out.cables = new Float32Array(data.buffer, about.at[1], (about.at[2] - about.at[1]) / 4); }
   return out;
 }
 /** Bare terrain, or the whole world with `true`. */

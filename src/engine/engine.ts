@@ -107,7 +107,6 @@ export interface Shared {
   aerialLut: GPUTextureView;
   cloudShadow: GPUTextureView;
   skySH: GPUBuffer;
-  skySpecular: GPUTextureView;
   horizon: GPUTextureView;
   bounce: GPUTextureView;
 }
@@ -226,7 +225,7 @@ export class Engine {
           tex(7, 'float', '3d'),
           tex(8),
           { binding: 9, visibility: V | F | C, buffer: { type: 'read-only-storage' } },
-          tex(10), tex(11), tex(12),
+          tex(11), tex(12),
         ],
       }),
       shadowPass: device.createBindGroupLayout({ label: 'shadowPass', entries: [{ binding: 0, visibility: V | F | C, buffer: {} }] }),
@@ -602,7 +601,6 @@ export class Engine {
     s.aerialLut = zero('aerial default', '3d');
     s.cloudShadow = one('cloudShadow default', 'rgba8unorm', new Uint8Array([255, 255, 255, 255]), 4);
     s.skySH = this.buffer('skySH default', new Float32Array(36), GPUBufferUsage.STORAGE);
-    s.skySpecular = zero('skySpecular default');
     s.horizon = one('horizon default', 'rgba8unorm', new Uint8Array([128, 255, 128, 255]), 4);
     s.bounce = zero('bounce default');
   }
@@ -622,7 +620,6 @@ export class Engine {
         { binding: 7, resource: s.aerialLut },
         { binding: 8, resource: s.cloudShadow },
         { binding: 9, resource: { buffer: s.skySH } },
-        { binding: 10, resource: s.skySpecular },
         { binding: 11, resource: s.horizon },
         { binding: 12, resource: s.bounce },
       ],

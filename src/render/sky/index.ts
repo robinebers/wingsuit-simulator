@@ -93,7 +93,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
     tile = d.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear', addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat' });
     sh = eng.buffer('sky irradiance', 144, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     rays = eng.buffer('sky probe rays', 256 * 32, GPUBufferUsage.STORAGE);
-    numbers = Array.from({ length: 8 }, (_, i) => eng.buffer(`sky number ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
+    numbers = Array.from({ length: 16 }, (_, i) => eng.buffer(`sky number ${i}`, new Uint32Array([i, 0, 0, 0]), GPUBufferUsage.UNIFORM));
     camBuf = eng.buffer('sky camera probe', 16, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC);
     for (let i = 0; i < 3; i++) reads.push({ buf: d.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), busy: false });
     uniform = eng.buffer('sky uniform', U_BYTES, GPUBufferUsage.UNIFORM);
@@ -123,7 +123,7 @@ export default function createSky(): Module & { readonly debug: Record<string, u
   const bakeNoise = (eng: Engine) => {
     const { noiseMip: km, cirrus: kc, cirrusMip: kcm } = k;
     for (const [bake, t] of [[k.shapeNoise, shapeNoise], [k.detailNoise, detailNoise]] as const) {
-      for (const part of numbers) alone(eng, 'sky noise', (pass) => bake.run(pass, [128, 128, 16], bake.group({ dst: view(t, 0), part }), undefined, [4, 4, 4]));
+      for (const part of numbers) alone(eng, 'sky noise', (pass) => bake.run(pass, [128, 128, 8], bake.group({ dst: view(t, 0), part }), undefined, [4, 4, 4]));
       alone(eng, 'sky noise mips', (pass) => {
         for (let m = 1; m < 7; m++) km.run(pass, [128 >> m, 128 >> m, 128 >> m], km.group({ src: view(t, m - 1), dst: view(t, m) }), undefined, [4, 4, 4]);
       });
