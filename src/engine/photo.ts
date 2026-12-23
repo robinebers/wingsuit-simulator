@@ -30,8 +30,10 @@ const HOME_REACH = 700;
 const TURF = 140;
 const PARALLEL = 3;
 const FADE = 0.5;
+/** Milliseconds until a tile that could not be loaded is asked for again. Networks come back. */
+const AGAIN = 10e3;
 
-interface Tile { file: string; x: number; z: number; slot: number; share: number; state: 'none' | 'loading' | 'there'; distance: number }
+interface Tile { file: string; x: number; z: number; slot: number; share: number; state: 'none' | 'loading' | 'there'; distance: number; after: number }
 
 export class Photo implements Module {
   readonly name = 'photo';
@@ -43,14 +45,13 @@ export class Photo implements Module {
   private tiles: Tile[];
   private free: number[];
   private loading = 0;
-  private broken = 0;
   private warm = false;
 
   constructor(device: GPUDevice, level: TileLevel, private encoder: GradualEncoder) {
     this.texture = createBlockTexture(device, 'photo tiles', 'bc7-rgba-unorm-srgb', PHOTO.texels * COLUMNS, PHOTO.texels * ROWS, 1, PHOTO.mips);
     this.free = Array.from({ length: COLUMNS * ROWS }, (_, i) => i);
     const { x0, z0, size } = LEVELS[0];
-    this.tiles = Array.from({ length: SIDE * SIDE }, (_, i) => ({ file: '', x: x0 + ((i % SIDE) * size) / SIDE, z: z0 + (Math.floor(i / SIDE) * size) / SIDE, slot: -1, share: 0, state: 'none', distance: Infinity }));
+    this.tiles = Array.from({ length: SIDE * SIDE }, (_, i) => ({ file: '', x: x0 + ((i % SIDE) * size) / SIDE, z: z0 + (Math.floor(i / SIDE) * size) / SIDE, slot: -1, share: 0, state: 'none', distance: Infinity, after: 0 }));
     for (const t of level.tiles) this.tiles[t.ty * SIDE + t.tx].file = fileUrl(t.file);
   }
 
@@ -61,10 +62,9 @@ export class Photo implements Module {
   }
 
   get pending() {
-    if (this.broken >= 8) return 0;
-    const reach = this.warm ? FIRST_REACH : REACH;
+    const reach = this.warm ? FIRST_REACH : REACH, now = performance.now();
     let n = 0;
-    for (const t of this.tiles) if (t.state !== 'there' && t.file && t.distance < reach) n++;
+    for (const t of this.tiles) if (t.state !== 'there' && t.file && t.distance < reach && t.after <= now) n++;
     return n;
   }
 
@@ -98,11 +98,12 @@ export class Photo implements Module {
   }
 
   private load() {
-    while (this.loading < PARALLEL && this.broken < 8) {
+    const now = performance.now();
+    while (this.loading < PARALLEL) {
       let next: Tile | undefined;
       let last: Tile | undefined;
       for (const t of this.tiles) {
-        if (t.state === 'none' && t.file && t.distance <= REACH && (!next || t.distance < next.distance)) next = t;
+        if (t.state === 'none' && t.file && t.after <= now && t.distance <= REACH && (!next || t.distance < next.distance)) next = t;
         if (t.state === 'there' && (!last || t.distance > last.distance)) last = t;
       }
       if (!next) return;
@@ -124,9 +125,8 @@ export class Photo implements Module {
       await this.encoder.add(picture, this.texture, { x: (slot % COLUMNS) * PHOTO.texels, y: Math.floor(slot / COLUMNS) * PHOTO.texels });
       Object.assign(t, { state: 'there', slot, share: 0 });
     } catch (e) {
-      this.broken++;
       this.free.push(slot);
-      t.state = 'none';
+      Object.assign(t, { state: 'none', after: performance.now() + AGAIN });
       console.error('[photo]', e);
     }
     this.loading--;
