@@ -8,7 +8,7 @@ import { canopyAxes, createCanopy, stepCanopy, type CanopyState } from './canopy
 import { clamp, damp, DEG, lerp, qbasis, qcopy, qeuler, qmul, qrot, qrotInv, qslerp, rng, saturate, smoothstep, vcopy, vdot, vlen, vlerp, vset } from './math';
 import { idleInput, Pilot, type InputFrame } from './pilot';
 import { createSuit, resetSuit, stepSuit, type ExitHelp, type SuitState } from './wingsuit';
-import { followCourse, MIDDLE, resetCourse } from './course';
+import { followCourse, joinCourse, MIDDLE, resetCourse } from './course';
 import { createHit, SURFACE, type HitKind, type SimWorld } from './world';
 
 /** Length of a physics step. Everything that matters happens in these steps, frames only blend between them. */
@@ -184,6 +184,7 @@ export class Sim {
   playAutopilot(name: string): boolean {
     if (!name) {
       this.cancel();
+      if (this.auto && this.state.phase === 'flight') joinCourse(this.state.course, this.suit.pos);
       this.auto = null;
       this.state.autopilot = '';
       return true;

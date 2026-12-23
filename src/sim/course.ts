@@ -48,6 +48,15 @@ function through(r: Ring, a: Readonly<Vec3>, b: Readonly<Vec3>, clock: number): 
   return d <= 1.06 ? d : Infinity;
 }
 
+/** Somebody takes over in the middle of a scripted flight: what lies behind does not count as missed on the way. */
+export function joinCourse(c: Course, p: Readonly<Vec3>): void {
+  while (c.next < c.rings.length) {
+    ringAt(c.rings[c.next], c.clock, at);
+    if (behind(c.rings[c.next], p) < 0) return;
+    c.marks[c.next++] = 3;
+  }
+}
+
 /** Follows the pilot through the course. `hit` gets how far from the middle it was, 0 .. 1, `miss` how many went by. */
 export function followCourse(c: Course, a: Readonly<Vec3>, b: Readonly<Vec3>, hit: (off: number, ring: Ring) => void, miss: (count: number) => void): void {
   const pass = (i: number, mark: number) => {

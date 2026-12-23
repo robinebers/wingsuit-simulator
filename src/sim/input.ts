@@ -106,7 +106,7 @@ export function createInput(target: HTMLElement): InputSource {
   const down = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const action = PRESS[e.code];
-    if (action || HELD.has(e.code) || ZOOM[e.key]) {
+    if (action || HELD.has(e.code) || ZOOM[e.key] || e.code === 'KeyQ' || e.code === 'KeyE') {
       use('keyboard');
       e.preventDefault();
     }

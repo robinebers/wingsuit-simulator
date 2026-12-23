@@ -32,6 +32,11 @@ for (const { id } of exits.exits) {
     if (name !== 'wings swept') check(c.got >= c.rings.length * 0.9 && c.next === c.rings.length, 'the course can be flown');
   }
 }
+{
+  const { LINES } = await import('../../../src/sim/lines.ts');
+  const r = flight(world, { exits, lines: LINES, auto: 'expert', arcade: true, max: 40, onFrame: (_st, sim, t) => { if (t > 30 && sim.state.autopilot) sim.playAutopilot(''); } });
+  check(count(r, 'ringMissed') < 6 && r.state.course.next > 3, `taking over from a scripted flight joins the course at ring ${r.state.course.next}`);
+}
 console.log('Letting go');
 {
   // Nobody touches the stick any more after a dive or a climb: the path may only ease back, not jump.
