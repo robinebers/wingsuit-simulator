@@ -235,10 +235,10 @@ export class Animator {
       this.fadeTime = s.phase === 'exit' ? 0.02 : s.phase === 'flight' ? 0.5 : s.phase === 'landed' ? 0.7 : s.phase === 'deploy' ? 0.18 : s.phase === 'canopy' ? 0.5 : 0.3;
       this.phase = s.phase;
     }
-    const k = damp(7, sdt);
+    const k = damp(s.flow.on ? 11 : 7, sdt);
     this.roll += (clamp(c.roll, -1, 1) - this.roll) * k;
     this.dive += (saturate(Math.max(c.tuck, c.pitch * 0.75)) - this.dive) * k;
-    this.flare += (saturate(-c.pitch) - this.flare) * k;
+    this.flare += (saturate(Math.max(-c.pitch, s.flow.spread)) - this.flare) * k;
     this.reachFwd += ((this.pov ? 1 - 0.8 * this.dive : 0) - this.reachFwd) * (this.pov ? damp(4, sdt) : 1);
     const under = s.phase === 'canopy' || s.phase === 'deploy';
     this.brakeL += ((under ? saturate(-c.roll * 0.9 - c.pitch * 0.9) : 0) - this.brakeL) * k;

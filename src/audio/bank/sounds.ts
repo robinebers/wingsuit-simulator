@@ -22,6 +22,52 @@ export const SOUNDS = {
     return c.done();
   },
 
+  // ---- Rings and jet ----------------------------------------------------------------------------------------------
+  /** A glass bell with a bright edge. The game plays it higher with every ring in a row. */
+  chime: () => {
+    const c = new Clip(1.3, 2, 91);
+    c.strike([[660, 0.95, 0.5], [1320, 0.6, 0.34], [1983, 0.2, 0.2], [3310, 0.1, 0.12]], { gain: 0.8 });
+    c.strike([[990, 0.45, 0.4], [1980, 0.25, 0.2]], { at: 0.06, gain: 0.7, pan: 0.2 });
+    c.burst({ gain: 0.25, f: 5200, to: 2600, glide: 0.08, q: 0.9, attack: 0.001, decay: 0.03, wide: true });
+    return c.done(0.3);
+  },
+  /** Compressed air throws paper out of a gate. */
+  popper: () => {
+    const c = new Clip(0.7, 2, 93);
+    c.tone({ gain: 0.9, f: 150, to: 58, glide: 0.04, attack: 0.002, decay: 0.07, punch: 2 });
+    c.burst({ gain: 1.2, f: 1500, to: 500, glide: 0.08, q: 0.6, attack: 0.001, decay: 0.05, wide: true });
+    c.grains({ from: 0.05, to: 0.55, count: 160, lo: 2500, hi: 7500, gain: 0.2, shape: (x) => Math.exp(-3 * x) });
+    return c.done(0.2);
+  },
+  /** Fuel meets the igniter: a thump, then the flame catches and the shaft runs up. */
+  ignite: () => {
+    const c = new Clip(1.4, 2, 94);
+    c.tone({ gain: 1.1, f: 120, to: 42, glide: 0.07, attack: 0.004, decay: 0.14, punch: 3 });
+    c.burst({ kind: 'low', gain: 2.4, f: 380, to: 900, glide: 0.25, q: 0.7, attack: 0.02, hold: 0.12, decay: 0.2, wide: true });
+    c.tone({ gain: 0.16, f: 900, to: 2900, glide: 0.4, attack: 0.1, decay: 0.45 });
+    c.tone({ gain: 0.09, f: 1350, to: 4350, glide: 0.4, attack: 0.1, decay: 0.4, pan: 0.3 });
+    return c.done(0.3);
+  },
+  /** The tank is dry: the flame coughs and the shaft runs down. */
+  flameout: () => {
+    const c = new Clip(1.6, 2, 95);
+    for (const [at, gain] of [[0, 1], [0.13, 0.75], [0.31, 0.5]]) {
+      c.tone({ at, gain: 0.9 * gain, f: 95, to: 50, glide: 0.05, attack: 0.003, decay: 0.05, punch: 3 });
+      c.burst({ at, gain: 1.1 * gain, f: 700, to: 300, glide: 0.06, q: 0.7, attack: 0.002, decay: 0.05, wide: true });
+    }
+    c.tone({ gain: 0.14, f: 2700, to: 500, glide: 0.6, attack: 0.02, decay: 0.5 });
+    return c.done(0.3);
+  },
+  /** One breath of the jet, long enough to melt into the next. */
+  jet: () => {
+    const c = new Clip(1.5, 2, 92);
+    c.burst({ kind: 'low', gain: 2.2, f: 620, to: 480, glide: 0.8, q: 0.7, attack: 0.16, hold: 0.45, decay: 0.28, wide: true });
+    c.burst({ gain: 0.7, f: 1700, to: 1300, glide: 0.8, q: 0.5, attack: 0.18, hold: 0.42, decay: 0.24, wide: true });
+    c.tone({ gain: 0.5, f: 72, to: 61, glide: 0.7, attack: 0.12, decay: 0.5 });
+    c.tone({ gain: 0.05, f: 2900, to: 2860, glide: 0.7, attack: 0.2, decay: 0.4 });
+    return c.done(0.3);
+  },
+
   // ---- Exit point ----------------------------------------------------------------------------------------------
   step0: () => crunch(0.42, 21, 1),
   step1: () => crunch(0.4, 22, 0.85),

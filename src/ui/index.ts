@@ -3,10 +3,11 @@ import type { ExitPoint } from '../game/exits';
 import type { GameState } from '../game/state';
 import type { Device } from '../sim/input';
 import { CONTROLS, CREDITS, GPU_LOST, HEAD, LABEL, NO_MOBILE_GPU, NO_WEBGPU, PAD_CONTROLS, PAD_PROMPT, PROMPT, SOUND, TOUCH, TOUCH_CONTROLS, WAIT, WEATHER } from './copy';
+import { Combo, points, record } from './combo';
 import { el, Figure, keyed, Line } from './dom';
 import { Section } from './section';
 import { speedUnit } from './speed-unit';
-import { button, command, screenGuard } from './touch';
+import { button, command, hold, screenGuard } from './touch';
 
 export { GPU_LOST, NO_WEBGPU };
 
@@ -92,13 +93,36 @@ export function createUI(root: HTMLElement): UI {
   const distance = new Line();
   const stat = (cls: string, label: string, value: Line, unit?: Node | string) =>
     el(`stat ${cls}`, el('value', value.node), ...(unit ? [el('unit', unit)] : []), el('small label', label));
-  const landedStats = el('rest', stat('airtime', LABEL.airtime, airtime), stat('closest', LABEL.closest, closest, closestUnit.node), stat('distance', LABEL.distance, distance, 'km'));
+  // What a flight through the rings shows in place of the closest pass and the distance.
+  const played = () => {
+    const rings = new Line(), score = new Line(), best = new Line();
+    const all = [stat('rings', LABEL.rings, rings), el('stat score', el('value', score.node), el('small label', best.node))];
+    return { rings, score, best, all };
+  };
+  const landedGame = played(), diedGame = played();
+  const closestStat = stat('closest', LABEL.closest, closest, closestUnit.node), distanceStat = stat('distance', LABEL.distance, distance, 'km');
+  const landedStats = el('rest', stat('airtime', LABEL.airtime, airtime), closestStat, distanceStat, ...landedGame.all);
 
   const diedSpeed = new Line();
   const diedHeight = new Line();
   const diedClosest = new Line();
   const diedClosestStat = stat('closest', LABEL.closest, diedClosest, 'm');
-  const diedStats = el('died', stat('fast', LABEL.speed, diedSpeed, speedLabel), stat('high', LABEL.flown, diedHeight, 'm'), diedClosestStat);
+  const diedHighStat = stat('high', LABEL.flown, diedHeight, 'm');
+  const diedStats = el('died', stat('fast', LABEL.speed, diedSpeed, speedLabel), diedHighStat, diedClosestStat, ...diedGame.all);
+  /** True when there was something to win in this flight. */
+  function fillGame({ flow, course }: GameState, g: ReturnType<typeof played>, others: HTMLElement[]) {
+    const game = course.got > 0 || flow.score > 0;
+    for (const e of g.all) e.hidden = !game;
+    for (const e of others) e.hidden = game;
+    if (!game) return false;
+    const { best, fresh } = record(flow.score);
+    g.rings.set(`${course.got}/${course.rings.length}`);
+    g.score.set(points(flow.score));
+    g.best.set(fresh ? LABEL.record : `${LABEL.best} ${points(best)}`);
+    return true;
+  }
+  const combo = new Combo();
+  speed.append(combo.fuel);
 
   const previous = button(() => command({ exit: -1 }));
   const next = button(() => command({ exit: 1 }));
@@ -135,22 +159,17 @@ export function createUI(root: HTMLElement): UI {
   const veil = el('veil');
 
   const pause = el('pause', button(() => command({ pause: true }), TOUCH.pause));
-  let tucked = false;
-  const tuck = button(() => setTuck(!tucked), TOUCH.tuck);
-  function setTuck(on: boolean) {
-    if (tucked === on) return;
-    tucked = on;
-    tuck.textContent = tucked ? TOUCH.spread : TOUCH.tuck;
-    command({ tuck: tucked ? 1 : 0 });
-  }
+  const fast = hold((on) => command({ tuck: on ? 1 : 0 }), TOUCH.fast);
+  const slow = hold((on) => command({ spread: on ? 1 : 0 }), TOUCH.slow);
+  const boost = hold((on) => command({ jet: on ? 1 : 0 }), TOUCH.boost);
   const deploy = new Line();
-  const parachute = button(() => command({ start: true }), deploy.node);
-  const actions = el('actions', tuck, parachute);
+  const parachute = button(() => command({ chute: true }), deploy.node);
+  const actions = el('actions', el('thumb', fast.el, slow.el), parachute, el('thumb', button(() => command({ trick: 1 }), TOUCH.roll), boost.el));
   const flare = el('flare', el('small', TOUCH.flare));
   const camera = new Line();
   const sound = new Line();
   const options = el('options', button(() => command({ camera: true }), TOUCH.camera, camera.node), button(() => command({ mute: true }), sound.node), el('small', TOUCH.distance));
-  const stage = el('stage', veil, section.el, loadingEl, head, exitsEl, weatherEl, controls, credits, speed, height, landedStats, diedStats, count, hint, note, pause, actions, flare, options);
+  const stage = el('stage', veil, section.el, loadingEl, head, exitsEl, weatherEl, controls, credits, speed, height, landedStats, diedStats, count, combo.el, combo.arrow, hint, note, pause, actions, flare, options);
   const host = el('wsui', stage);
   for (const e of [speed, height]) e.setAttribute('aria-hidden', 'true');
   head.setAttribute('role', 'status');
@@ -158,6 +177,7 @@ export function createUI(root: HTMLElement): UI {
 
   // ---------- layout, read once per resize ----------
   let width = 0;
+  let tall = 0;
   let unit = 14;
   /** Pixels the height number can rise from the ground line to the top line. */
   let travel = 0;
@@ -173,6 +193,7 @@ export function createUI(root: HTMLElement): UI {
   function layout() {
     const oldTravel = travel - clearance;
     width = stage.clientWidth;
+    tall = stage.clientHeight;
     const style = getComputedStyle(stage);
     unit = parseFloat(style.getPropertyValue('--m')) || 14;
     clearance = parseFloat(style.getPropertyValue('--clearance')) || 0;
@@ -418,7 +439,7 @@ export function createUI(root: HTMLElement): UI {
   function setActions(on: boolean) {
     if (actionsOn === on) return;
     actions.classList.toggle('on', (actionsOn = on));
-    if (!on) setTuck(false);
+    if (!on) for (const b of [fast, slow, boost]) b.release();
   }
   /** Who has opened the parachute once needs no hint any more. */
   let learned = false;
@@ -441,7 +462,8 @@ export function createUI(root: HTMLElement): UI {
   let closestPass = Infinity;
   const metres = (d: number) => (d < 10 ? d.toFixed(1) : String(Math.round(d)));
 
-  function fillLanded({ stats: t }: GameState) {
+  function fillLanded(s: GameState) {
+    const t = s.stats;
     showSpeed(Math.round(t.maxSpeed * perMs), 700, true);
     const drop = Math.round(t.verticalDrop);
     heightFig.set(drop);
@@ -454,14 +476,16 @@ export function createUI(root: HTMLElement): UI {
     closest.set(c >= 250 ? '–' : metres(c));
     closestUnit.set(c >= 250 ? '' : 'm');
     distance.set((t.distance / 1000).toFixed(1));
+    fillGame(s, landedGame, [closestStat, distanceStat]);
     setHead(HEAD.landed, 'landed');
   }
 
-  function fillDied({ stats: t }: GameState) {
+  function fillDied(s: GameState) {
+    const t = s.stats;
     diedSpeed.set(String(Math.round(t.maxSpeed * perMs)));
     diedHeight.set(String(Math.round(t.verticalDrop)));
     // The impact drives the raw minimum to zero; what counts is the closest pass before it, if there was one.
-    diedClosestStat.hidden = closestPass === Infinity;
+    if (!fillGame(s, diedGame, [diedHighStat, diedClosestStat])) diedClosestStat.hidden = closestPass === Infinity;
     if (closestPass < Infinity) diedClosest.set(metres(closestPass));
     setHead(HEAD.died, 'died', 430, 0);
   }
@@ -563,6 +587,7 @@ export function createUI(root: HTMLElement): UI {
       setMode(p === 'canopy' ? 'canopy' : 'flight');
       flight(s, dt);
       parachuteHint(s);
+      if (!s.paused) combo.update(s, width, tall);
       for (const e of s.events) if (e.type === 'nearMiss') closestPass = Math.min(closestPass, e.value);
     } else if (p === 'crashed') {
       if (s.phaseTime < DIED_AT) setMode('black');

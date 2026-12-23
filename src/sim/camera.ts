@@ -26,6 +26,8 @@ export interface Subject {
   canopy: number;
   /** 0 standing .. 1 lying in the air: where the head is. */
   prone: number;
+  /** 0 .. 1, see Flow.rush. */
+  rush: number;
   lookYaw: number;
   lookPitch: number;
   /** Where the exit faces, radians clockwise from north, and its title cameras. */
@@ -218,7 +220,7 @@ export class CameraRig {
   // A second wingsuiter with a camera on the helmet: follows the path, not the body, reacts late, banks along.
   private chase(s: Readonly<Subject>, dt: number, o: Pose): void {
     const V = s.airspeed, falling = s.phase === 'exit' ? 1 - smoothstep(2.2, 5.5, s.phaseTime) : 0, hang = smoothstep(0.15, 0.9, s.canopy);
-    const wideWish = lerp(lerp(61, 80, smoothstep(24, 88, V)) + 9 * falling, 66, hang) * DEG;
+    const wideWish = lerp(lerp(61, 80, smoothstep(24, 88, V)) + 9 * falling + 15 * s.rush, 66, hang) * DEG;
     const distWish = lerp(lerp(3.2, 4.6, smoothstep(24, 88, V)) + 0.6 * falling, 9.5, hang);
     const g = clamp(lerp(s.gamma, -0.12, hang), -86 * DEG, 40 * DEG);
     if (this.fresh) {

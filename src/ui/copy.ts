@@ -2,7 +2,7 @@
 
 export const PROMPT = {
   title: 'Press {Space} to jump',
-  parachute: 'Press {Space} to open the parachute',
+  parachute: 'Press {F} to open the parachute',
   paused: '{Esc} resume\u2003{R} restart\u2003{T} change spot',
   landed: '{R} go again\u2003{T} change spot',
   died: '{R} try again\u2003{T} change spot',
@@ -10,7 +10,7 @@ export const PROMPT = {
 
 export const PAD_PROMPT = {
   title: 'Press {A} to jump',
-  parachute: 'Press {A} to open the parachute',
+  parachute: 'Press {D-pad down} to open the parachute',
   paused: '{Start} resume\u2003{B} restart\u2003{X} change spot',
   landed: '{B} go again\u2003{X} change spot',
   died: '{B} try again\u2003{X} change spot',
@@ -24,10 +24,12 @@ export const TOUCH = {
   landed: 'Go again',
   died: 'Try again',
   change: 'Change spot',
-  tuck: 'Tuck',
-  spread: 'Spread',
+  fast: 'Fast',
+  slow: 'Slow',
+  boost: 'Boost',
+  roll: 'Roll',
   parachute: 'Parachute',
-  deploy: 'Open parachute',
+  deploy: 'Open now',
   flare: 'Drag down to flare',
   camera: 'Camera: ',
   cameras: { chase: 'Chase', helmet: 'Helmet', cinematic: 'Cinematic' },
@@ -46,12 +48,28 @@ export const LABEL = {
   distance: 'Distance',
   drop: 'Vertical drop',
   flown: 'Height flown',
+  rings: 'Rings',
+  best: 'Best',
+  record: 'New best score',
 };
 
 /** What a player needs to know before the jump. All keys: src/sim/input.ts. */
-export const CONTROLS = ['{W A S D} steer', '{Shift} go faster', '{Space} parachute'];
-export const PAD_CONTROLS = ['{Left stick} steer', '{Triggers} go faster', '{A} parachute'];
-export const TOUCH_CONTROLS = ['{Drag} to steer', '{↓} pull up', '{↑} dive'];
+export const CONTROLS = ['{W A S D} steer', '{Space} boost', '{Shift} fast', '{X} slow', '{Q E} roll', '{F} parachute'];
+export const PAD_CONTROLS = ['{Left stick} steer', '{A} boost', '{RT} fast', '{LT} slow', '{X} roll', '{D-pad down} parachute'];
+export const TOUCH_CONTROLS = ['{Drag} to steer', '{↓} pull up', '{↑} dive', '{Boost} for the jet'];
+
+export const COMBO = {
+  rings: 'Rings',
+  score: 'Score',
+  ring: 'Ring',
+  middle: 'Perfect',
+  gold: 'Gold',
+  turbo: 'Turbo',
+  missed: 'Missed',
+  scrape: 'Ouch',
+  done: 'Course done, rings:',
+  tricks: { roll: 'Barrel roll', close: 'Close', wild: 'Wild', insane: 'Insane', trees: 'Treetops', roof: 'Rooftop', wire: 'Under the wire' },
+};
 
 export const SOUND = { on: 'Sound on', off: 'Sound off' };
 
