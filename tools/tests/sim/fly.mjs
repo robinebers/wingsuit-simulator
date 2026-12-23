@@ -7,10 +7,10 @@ export { idleInput, loadWorld, Sim };
 /**
  * `control(t, sim)` returns a partial InputFrame for this frame (t = seconds of airtime). Stops after landing, crash or `max` seconds.
  */
-export function flight(world, { exit, exits, lines, auto, control = () => ({}), fps = 60, max = 420, weather, strength, onFrame, mode, seed } = {}) {
+export function flight(world, { exit, exits, lines, auto, control = () => ({}), fps = 60, max = 420, weather, strength, onFrame, mode, seed, arcade } = {}) {
   let sim;
   const input = { poll: () => ({ ...idleInput(), ...(sim && !auto ? control(sim.state.stats.airtime, sim) : {}) }) };
-  sim = new Sim(world, input, { exits, lines });
+  sim = new Sim(world, input, { exits, lines, arcade });
   if (seed) sim.seed = seed;
   if (weather) Object.assign(sim.state.weather, weather);
   if (mode) sim.rig.mode = mode;

@@ -1,12 +1,14 @@
 import type { ExitFile, ExitPoint, ExitView, LandingZone } from '../game/exits';
-import { createGameState, sunDirection, type GameEvent, type GameState, type Phase, type Quat, type Vec3 } from '../game/state';
+import { createGameState, sunDirection, type GameEvent, type GameState, type Phase, type Quat, type TrickName, type Vec3 } from '../game/state';
 import { Air, G, type Place, type WindField } from './air';
+import { Arcade } from './arcade';
 import { Autopilot, type FlightLine } from './autopilot';
 import { CameraRig, type Subject } from './camera';
 import { canopyAxes, createCanopy, stepCanopy, type CanopyState } from './canopy';
-import { clamp, damp, DEG, lerp, qbasis, qcopy, qeuler, qrot, qrotInv, qslerp, rng, saturate, smoothstep, vcopy, vdot, vlen, vlerp, vset } from './math';
+import { clamp, damp, DEG, lerp, qbasis, qcopy, qeuler, qmul, qrot, qrotInv, qslerp, rng, saturate, smoothstep, vcopy, vdot, vlen, vlerp, vset } from './math';
 import { idleInput, Pilot, type InputFrame } from './pilot';
 import { createSuit, resetSuit, stepSuit, type ExitHelp, type SuitState } from './wingsuit';
+import { followCourse, MIDDLE, resetCourse } from './course';
 import { createHit, SURFACE, type HitKind, type SimWorld } from './world';
 
 /** Length of a physics step. Everything that matters happens in these steps, frames only blend between them. */
@@ -33,6 +35,8 @@ export interface SimOptions {
   wind?: WindField;
   /** Trees and houses that `world` still gets, and whatever else a flight needs. Until then the title is there, but nobody jumps. */
   obstacles?: Promise<unknown>;
+  /** People fly with the wings of arcade.ts. Scripted flights never do. */
+  arcade?: boolean;
 }
 
 /** Blended between two steps for every frame. */
@@ -45,7 +49,7 @@ interface Snapshot {
 }
 const snapshot = (): Snapshot => ({ pos: [0, 0, 0], quat: [0, 0, 0, 1], vel: [0, 0, 0], omega: [0, 0, 0], airspeed: 0 });
 
-const v1: Vec3 = [0, 0, 0], v2: Vec3 = [0, 0, 0], v3: Vec3 = [0, 0, 0];
+const from: Vec3 = [0, 0, 0], v1: Vec3 = [0, 0, 0], v2: Vec3 = [0, 0, 0], v3: Vec3 = [0, 0, 0];
 
 export class Sim {
   readonly state: GameState;
@@ -64,6 +68,7 @@ export class Sim {
   /** M. Without a handler the sim flips state.muted itself. */
   onMute?: () => void;
 
+  private arcade: Arcade | null = null;
   private input: InputSource;
   private frame: InputFrame = idleInput();
   private auto: Autopilot | null = null;
@@ -115,9 +120,10 @@ export class Sim {
     this.rig = new CameraRig(world);
     this.subject = {
       phase: 'title', phaseTime: 0, pos: this.suit.pos, vel: this.suit.vel, quat: this.suit.quat, acc: this.acc, heading: 0, gamma: 0, bank: 0,
-      turn: 0, airspeed: 0, q: 0, stall: 0, turbulence: 0, near: 250, canopy: 0, prone: 0, lookYaw: 0, lookPitch: 0, exitHeading: 0, views: VIEWS,
+      turn: 0, airspeed: 0, q: 0, stall: 0, turbulence: 0, near: 250, canopy: 0, prone: 0, rush: 0, lookYaw: 0, lookPitch: 0, exitHeading: 0, views: VIEWS,
       ahead: (t, out) => this.ahead(t, out),
     };
+    if (options.arcade) this.arcade = new Arcade((e) => this.emit(e));
     this.reset();
     this.obstacles = options.obstacles;
     this.complete = !this.obstacles;
@@ -214,6 +220,12 @@ export class Sim {
   throwCanopy(): void {
     const p = this.state.phase;
     if (p !== 'flight' && !(p === 'exit' && this.state.phaseTime > 1.5)) return;
+    if (this.arcade && !this.auto) {
+      this.arcade.bank();
+      // No opening from arcade speeds: nobody's arms or lines would take it.
+      const v = vlen(this.suit.vel);
+      if (v > CALM) for (let i = 0; i < 3; i++) this.suit.vel[i] *= CALM / v;
+    }
     const c = (this.canopy = createCanopy());
     qrot(c.up, this.suit.quat, vset(v1, 0, 1, 0));
     c.heading = this.suit.heading;
@@ -257,6 +269,8 @@ export class Sim {
     qeuler(s.quat, s.heading, 0, 0);
     this.canopy = createCanopy();
     this.pilot.reset();
+    this.arcade?.reset();
+    resetCourse(this.state.course, this.arcade ? this.exit.id : '');
     this.auto = null;
     this.help.time = -1;
     this.carry = 0;
@@ -342,10 +356,12 @@ export class Sim {
     if (f.start) {
       if (st.paused) st.paused = false;
       else if (p === 'title') this.start();
-      else this.throwCanopy();
+      else if (!this.arcade) this.throwCanopy();
     }
+    if (f.chute && !st.paused) this.throwCanopy();
+    if (f.trick && this.arcade && !this.auto && !st.paused && p === 'flight' && this.arcade.flow.on && this.arcade.roll(f.trick)) this.arcade.trick('roll', 150 + 350 * saturate(1 - this.place.near / 30), 0.4);
     // Any clear input takes the controls back from a scripted flight.
-    if (this.auto && p === 'flight' && Math.abs(f.pitch) + Math.abs(f.roll) + f.tuck > 0.4) this.playAutopilot('');
+    if (this.auto && p === 'flight' && Math.abs(f.pitch) + Math.abs(f.roll) + f.tuck + f.spread + f.jet > 0.4) this.playAutopilot('');
   }
 
   // Step ----------------------------------------------------------------------------------------------------------------
@@ -420,6 +436,7 @@ export class Sim {
     c.prone = this.prone;
     c.lookYaw = st.controls.lookYaw;
     c.lookPitch = st.controls.lookPitch;
+    c.rush = st.flow.rush;
     this.rig.step(c, dt);
     this.keep();
   }
@@ -433,6 +450,7 @@ export class Sim {
     if (h.dist > 1e-3 && h.kind !== 'none') vset(at.dir, (h.x - p[0]) / h.dist, (h.y - p[1]) / h.dist, (h.z - p[2]) / h.dist);
     st.proximityKind = h.kind;
     if (st.phase !== 'flight') return;
+    if (!this.auto) this.arcade?.score(h.dist, vlen(s.vel), this.pilot.stick.tuck, STEP * 4);
     st.stats.minProximity = Math.min(st.stats.minProximity, h.dist);
     this.watch();
 
@@ -449,6 +467,7 @@ export class Sim {
     if (n.min < NEAR && (h.dist > n.min * 1.18 + 0.7 || h.dist >= NEAR)) {
       if (n.rest <= 0 && speed > 25) {
         this.emit({ type: 'nearMiss', value: n.min, dir: [n.dir[0], n.dir[1], n.dir[2]] });
+        if (!this.auto) this.arcade?.trick(passName(n.min, h.kind), Math.round((60 + 540 * Math.pow(1 - n.min / NEAR, 2)) / 10) * 10, 0.25 + 0.6 * (1 - n.min / NEAR));
         this.rig.kick(0.42 * Math.pow(1 - n.min / NEAR, 1.5) * smoothstep(25, 60, speed), n.dir);
         n.rest = 0.45;
       }
@@ -536,7 +555,14 @@ export class Sim {
     this.breathe();
     let cmd = this.pilot.fly(this.auto ? AUTO : this.frame, s, help, this.course(), this.turn, dt);
     if (this.auto) cmd = this.auto.fly(s, cmd, this.pilot.stick, help.time, this.clock, dt);
-    stepSuit(s, cmd, this.air.wind, this.air.roll, this.place.agl, help, dt);
+    const wings = this.auto || st.phase !== 'flight' || st.sliding ? null : this.arcade;
+    if (wings) {
+      cmd = wings.fly(s, this.pilot.stick, this.frame.spread, this.frame.jet, this.pilot.danger, dt, cmd);
+      vcopy(from, s.pos);
+    }
+    stepSuit(s, cmd, this.air.wind, this.air.roll * (wings ? 0.35 : 1), this.place.agl, help, dt);
+    wings?.steer(s, from, this.oldVel, dt);
+    if (wings) this.rings(from);
     st.pressure = s.pressure;
 
     const stats = st.stats, moved = vlen(s.vel) * dt;
@@ -583,6 +609,7 @@ export class Sim {
     }
     if (h.kind === 'building' || h.kind === 'cable') return speed < (st.canopy > 0.5 ? 9 : 6) ? this.land(speed) : this.crash(speed);
 
+    if (this.arcade?.flow.on && !upright && !this.auto && h.kind === 'terrain' && this.bounce(speed)) return;
     const c = w.surface(p[0], p[2], p[1]), soft = c === SURFACE.snow || c === SURFACE.ice, grass = c === SURFACE.grass;
     // Snow gives way: small bumps are ploughed, what counts is the slope under the whole body and a bit ahead.
     const n = w.normal(p[0], p[2], soft ? 5 : 1.5, v3, p[1]), into = -vdot(s.vel, n);
@@ -596,6 +623,45 @@ export class Sim {
     st.sliding = true;
     this.slideStart = speed;
     this.rig.kick(saturate(0.15 + into / 8), v1);
+  }
+
+  private rings(from: Readonly<Vec3>): void {
+    const st = this.state, c = st.course, wings = this.arcade!;
+    if (c.next >= c.rings.length) return;
+    c.time = st.stats.airtime;
+    followCourse(c, from, this.suit.pos, st.time, (off) => {
+      const middle = off < MIDDLE;
+      this.emit({ type: 'ring', value: wings.ring(middle, ++c.streak), middle, streak: c.streak });
+    }, (count) => {
+      c.streak = 0;
+      wings.missed();
+      this.emit({ type: 'ringMissed', value: count });
+    });
+    if (c.next < c.rings.length) return;
+    if (c.got === c.rings.length) wings.flow.run += 5000;
+    wings.bank();
+    this.emit({ type: 'courseDone', value: c.got });
+  }
+
+  /** A graze throws the pilot off the ground again and costs the multiplier. A real hit does not forgive. */
+  private bounce(speed: number): boolean {
+    const s = this.suit, p = s.pos, h = this.hit, n = v1;
+    if (speed < 24) return false; // slow enough to land
+    // Away from what was touched, which also works on walls.
+    vset(n, (p[0] - h.x) / Math.max(h.dist, 1e-4), (p[1] - h.y) / Math.max(h.dist, 1e-4), (p[2] - h.z) / Math.max(h.dist, 1e-4));
+    const into = -vdot(s.vel, n);
+    if (into > 0.3 * speed + 5) return false;
+    const push = Math.max(0, into) + 7;
+    for (let i = 0; i < 3; i++) {
+      s.vel[i] = (s.vel[i] + n[i] * push) * 0.86;
+      p[i] += n[i] * 0.3;
+    }
+    if (into > 0) {
+      this.arcade!.drop();
+      this.emit({ type: 'scrape', value: into });
+      this.rig.kick(saturate(0.35 + into / 20), [-n[0], -n[1], -n[2]]);
+    }
+    return true;
   }
 
   /** Belly slide: the ground carries, brakes and turns the body along. */
@@ -683,6 +749,7 @@ export class Sim {
   }
 
   private land(speed: number): void {
+    this.arcade?.bank();
     this.state.sliding = false;
     this.setPhase('landed');
     this.emit({ type: 'land', value: speed });
@@ -700,6 +767,8 @@ export class Sim {
     s.load = 1;
     this.turn = 0;
     this.pilot.reset();
+    this.arcade?.drop();
+    this.arcade?.bank();
     this.air.turbulence = 0;
     vset(this.air.wind, 0, 0, 0);
     st.sliding = false;
@@ -788,6 +857,12 @@ export class Sim {
     if (Math.abs(c.lookYaw) < 1e-4) c.lookYaw = 0;
     if (Math.abs(c.lookPitch) < 1e-4) c.lookPitch = 0;
 
+    if (this.arcade) {
+      Object.assign(st.flow, this.arcade.flow);
+      if (p !== 'flight') Object.assign(st.flow, { on: false, spin: 0, spread: 0, burn: 0, rush: p === 'crashed' ? 0 : st.flow.rush * Math.exp(-2 * st.dt) });
+      if (st.flow.spin) qmul(st.quat, st.quat, [0, 0, -Math.sin(st.flow.spin / 2), Math.cos(st.flow.spin / 2)]);
+    }
+
     const cam = st.camera;
     cam.mode = this.rig.mode;
     vcopy(v1, cam.pos);
@@ -820,6 +895,11 @@ export class Sim {
     return this.urgent > 0.5 ? 'deploy' : '';
   }
 }
+
+/** Fastest opening of a flight by hand, m/s. */
+const CALM = 62;
+const passName = (near: number, kind: HitKind): TrickName =>
+  kind === 'tree' ? 'trees' : kind === 'building' ? 'roof' : kind === 'cable' ? 'wire' : near < 4.5 ? 'insane' : near < 9 ? 'wild' : 'close';
 
 /** Title cameras for exits that bring none. */
 const VIEWS: ExitView[] = [

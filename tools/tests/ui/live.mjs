@@ -85,7 +85,7 @@ await run(async () => {
         await hold('');
         await sleep(450);
         await take('hint-parachute');
-        await press('Space');
+        await press('KeyF');
       }
     } else await hold(s.phase === 'canopy' && s.agl < 5 ? 'KeyS' : '');
   }

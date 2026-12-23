@@ -78,7 +78,7 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
   await (new URLSearchParams(location.search).has('still') ? obstacles : yieldToMain());
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);
-  const sim = createSim(world, createInput(canvas), { exits, wind, obstacles });
+  const sim = createSim(world, createInput(canvas), { exits, wind, obstacles, arcade: new URLSearchParams(location.search).get('wings') !== 'real' });
   if (zoom) sim.rig.zoomBy(Math.log(zoom));
   window.addEventListener('pagehide', () => remember.set('zoom', String(sim.rig.zoom)));
   // For the console and for tools: __sim.skip(40), __sim.spawn({ x, y, z, heading }), __sim.rig.mode = 'helmet'.

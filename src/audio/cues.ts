@@ -22,6 +22,7 @@ export class Cues {
   private nextFidget = 3;
   private lastLoad = 1;
   private nextCreak = 0;
+  private nextJet = 0;
   /** Parachute one-shots still to come. If it opens early they are cut. */
   private opening: Playing[] = [];
   constructor(
@@ -59,8 +60,15 @@ export class Cues {
       for (const l of due) l.run();
     }
     for (const e of s.events) if (sane(e)) this.on(e, s);
+    this.jet(s);
     this.fidget(s);
     this.harness(s);
+  }
+
+  private jet(s: GameState): void {
+    if (s.paused || s.flow.burn < 0.3 || this.clock < this.nextJet) return;
+    this.nextJet = this.clock + 0.42;
+    this.graph.play('jet', { gain: 0.5 * s.flow.burn, rate: pick(0.94, 1.08), room: 0.1, bus: 'body' });
   }
 
   private on(e: GameEvent, s: GameState): void {
@@ -94,6 +102,38 @@ export class Cues {
         graph.toMaster({ type: 'duck', depth: 2.2 * scare, hold: 0.05, release: 0.5 });
         break;
       }
+      case 'trick':
+        if (e.name === 'roll') {
+          graph.send({ type: 'nearMiss', distance: 5, x: s.flow.spin < 0 ? -0.6 : 0.6, y: 0.2, f: 0.5, speed: s.airspeed });
+          graph.play('rustle1', { gain: 0.3, rate: 1.5, bus: 'body' });
+        } else graph.play('chime', { gain: 0.1, rate: 1.9, room: 0.2, steady: true });
+        break;
+      case 'ring': {
+        // Up a pentatonic scale with every ring in a row.
+        const n = Math.min(e.streak - 1, 12), up = [0, 2, 4, 7, 9][n % 5] + 12 * Math.floor(n / 5);
+        graph.play('chime', { gain: 0.3, rate: 0.8 * 2 ** (up / 12), room: 0.25, steady: true });
+        if (e.middle) graph.play('chime', { gain: 0.24, rate: 0.8 * 2 ** ((up + 7) / 12), delay: 0.08, room: 0.35, steady: true });
+        graph.send({ type: 'nearMiss', distance: 4, x: 0, y: 0, f: 1, speed: s.airspeed });
+        break;
+      }
+      case 'ringMissed':
+        graph.play('chime', { gain: 0.26, rate: 0.42, cut: 1600, steady: true });
+        break;
+      case 'courseDone':
+        for (const [i, up] of [0, 4, 7, 12].entries()) graph.play('chime', { gain: 0.26, rate: 1.1 * 2 ** (up / 12), delay: 0.13 * i, room: 0.4, steady: true });
+        break;
+      case 'combo':
+        graph.play('chime', { gain: 0.07, rate: 1.6 * 2 ** (e.value / 12), room: 0.2, steady: true });
+        break;
+      case 'bank':
+        if (e.value >= 1000) for (const [i, up] of [0, 4, 7, 12].entries()) graph.play('chime', { gain: 0.09, rate: 1.3 * 2 ** (up / 12), delay: 0.065 * i, room: 0.35, steady: true });
+        break;
+      case 'scrape':
+        this.act('crash', s, { gain: 0.22 + 0.012 * Math.min(e.value, 20), cut: 1800, room: 0.2 });
+        graph.play('rustle0', { gain: 0.35, rate: 1.2, bus: 'body' });
+        graph.toMaster({ type: 'duck', depth: 4, hold: 0.06, release: 0.5 });
+        senses.startle(0.5);
+        break;
       case 'cloudEnter':
         graph.play('cloud', { gain: 0.17 });
         break;

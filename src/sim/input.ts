@@ -2,10 +2,12 @@ import { clamp } from './math';
 import { idleInput, type InputFrame } from './pilot';
 import type { InputSource } from './sim';
 
-const PRESS: Record<string, 'start' | 'camera' | 'restart' | 'pause' | 'mute' | 'title'> = {
-  Space: 'start', Enter: 'start', KeyC: 'camera', KeyR: 'restart', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyT: 'title',
+const PRESS: Record<string, 'start' | 'camera' | 'restart' | 'pause' | 'mute' | 'title' | 'chute'> = {
+  Space: 'start', Enter: 'start', KeyC: 'camera', KeyR: 'restart', KeyP: 'pause', Escape: 'pause', KeyM: 'mute', KeyT: 'title', KeyF: 'chute',
 };
-const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
+const HELD = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyX']);
+/** Two taps on a direction within this many seconds are a barrel roll. */
+const DOUBLE = 0.26;
 
 /** Zoom per pixel of wheel or two-finger scroll, per pixel of a pinch, and per second of a held key. */
 const SCROLL = 0.0014, PINCH = 0.011, ZOOM_KEY = 1.3;
@@ -13,7 +15,7 @@ const TRAVEL = 64;
 const ZOOM: Record<string, number> = { '+': -1, '=': -1, '-': 1, _: 1 };
 
 export type Device = 'keyboard' | 'gamepad' | 'touch';
-export type TouchCommand = Partial<Pick<InputFrame, 'start' | 'pause' | 'resume' | 'restart' | 'title' | 'mute' | 'camera' | 'exit' | 'weather' | 'tuck'>>;
+export type TouchCommand = Partial<Pick<InputFrame, 'start' | 'pause' | 'resume' | 'restart' | 'title' | 'mute' | 'camera' | 'exit' | 'weather' | 'tuck' | 'spread' | 'jet' | 'trick' | 'chute'>>;
 
 /** Small deflections stay precise, the rim still gives everything. */
 const stickCurve = (v: number) => {
@@ -109,6 +111,10 @@ export function createInput(target: HTMLElement): InputSource {
       e.preventDefault();
     }
     if (e.repeat) return;
+    const side = e.code === 'KeyA' || e.code === 'ArrowLeft' ? -1 : e.code === 'KeyD' || e.code === 'ArrowRight' ? 1 : 0;
+    if (side && clock - (since[e.code] ?? -9) < DOUBLE) next.trick = side;
+    if (e.code === 'KeyQ') next.trick = -1;
+    if (e.code === 'KeyE') next.trick = 1;
     if (HELD.has(e.code)) {
       held.add(e.code);
       since[e.code] = clock;
@@ -163,15 +169,19 @@ export function createInput(target: HTMLElement): InputSource {
     if (!p) return;
     const b = p.buttons.map((x) => x.pressed), hit = (i: number) => b[i] && !before[i];
     const x = stickCurve(p.axes[0] ?? 0), y = stickCurve(p.axes[1] ?? 0);
-    const t = Math.max(p.buttons[7]?.value ?? 0, p.buttons[6]?.value ?? 0);
+    const t = p.buttons[7]?.value ?? 0, wide = p.buttons[6]?.value ?? 0;
     if (x || y || t > 0.05) stickAt = clock;
-    if (x || y || t > 0.05 || b.some((_, i) => hit(i))) use('gamepad');
+    if (x || y || t > 0.05 || wide > 0.05 || b.some((_, i) => hit(i))) use('gamepad');
     if (clock - stickAt < 0.5) f.rate = 16;
     // Stick forward dives, stick back pulls up.
     if (x) f.roll = x;
     if (y) f.pitch = -y;
     f.tuck = Math.max(f.tuck, t);
+    f.spread = Math.max(f.spread, wide);
+    if (hit(2) || hit(4)) f.trick = x < 0 ? -1 : 1;
     f.start ||= hit(0);
+    f.jet = Math.max(f.jet, b[0] ? 1 : 0);
+    f.chute ||= hit(13);
     f.camera ||= hit(3) || hit(5);
     f.restart ||= hit(1) || hit(8);
     f.pause ||= hit(9);
@@ -189,16 +199,22 @@ export function createInput(target: HTMLElement): InputSource {
       f.roll = key(['KeyD', 'ArrowRight']) - key(['KeyA', 'ArrowLeft']);
       f.pitch = key(['KeyW', 'ArrowUp']) - key(['KeyS', 'ArrowDown']);
       f.tuck = held.has('ShiftLeft') || held.has('ShiftRight') ? 1 : next.tuck;
+      f.spread = held.has('KeyX') ? 1 : next.spread;
+      f.jet = held.has('Space') ? 1 : next.jet;
+      f.trick = next.trick;
+      next.trick = 0;
       for (const v of zooming.values()) zoom += v * ZOOM_KEY * dt;
       f.zoom = zoom;
       zoom = 0;
-      for (const k of ['start', 'camera', 'restart', 'mute', 'pause', 'resume', 'title'] as const) f[k] = next[k];
+      for (const k of ['start', 'camera', 'restart', 'mute', 'pause', 'resume', 'title', 'chute'] as const) f[k] = next[k];
       f.exit = next.exit;
       f.weather = next.weather;
-      next.start = next.camera = next.restart = next.pause = next.mute = next.resume = next.title = false;
+      next.start = next.camera = next.restart = next.pause = next.mute = next.resume = next.title = next.chute = false;
       next.exit = next.weather = 0;
       pad(f);
       touch.apply(f);
+      // The Roll button goes the way the thumb steers.
+      if (device === 'touch' && f.trick && f.roll < 0) f.trick = -1;
       if (f.pause || f.restart || f.title || f.resume) touch.clear();
       return f;
     },

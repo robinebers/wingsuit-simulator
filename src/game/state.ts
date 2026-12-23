@@ -30,6 +30,13 @@ export type GameEvent =
   | { type: 'jump' }
   | { type: 'pressurized' }
   | { type: 'nearMiss'; value: number; dir: Vec3 } // closest distance in metres
+  | { type: 'trick'; name: TrickName; value: number } // points, multiplier included
+  | { type: 'ring'; value: number; middle: boolean; streak: number } // points, multiplier included
+  | { type: 'ringMissed'; value: number } // how many went by
+  | { type: 'courseDone'; value: number } // rings taken
+  | { type: 'combo'; value: number } // the new multiplier
+  | { type: 'bank'; value: number } // points that are safe now
+  | { type: 'scrape'; value: number } // bounced off the ground, m/s into it
   | { type: 'cloudEnter' }
   | { type: 'cloudExit' }
   | { type: 'deploy' }
@@ -39,6 +46,53 @@ export type GameEvent =
   | { type: 'lightning'; pos: Vec3; energy: number } // flash now, thunder arrives with the speed of sound
   | { type: 'reset' }
   | { type: 'cameraMode'; value: CameraMode };
+
+export type TrickName = 'roll' | 'close' | 'wild' | 'insane' | 'trees' | 'roof' | 'wire';
+
+export interface Ring {
+  pos: Vec3;
+  /** Direction of flight through it. */
+  dir: Vec3;
+  /** Radius, metres. */
+  r: number;
+}
+
+/** The rings of a flight by hand, see src/sim/course.ts. Empty for scripted flights. */
+export interface Course {
+  rings: readonly Ring[];
+  /** What became of each: 0 still ahead, 1 taken, 2 through the middle, 3 missed. And when, in seconds of `time` of the state. */
+  marks: number[];
+  at: number[];
+  /** The ring to take now, `rings.length` after the last. */
+  next: number;
+  got: number;
+  /** Rings in a row. */
+  streak: number;
+  /** Seconds from the jump to the last ring. */
+  time: number;
+}
+
+/** The combo of a flight by hand, see src/sim/arcade.ts. */
+export interface Flow {
+  /** The arcade wings have the controls. */
+  on: boolean;
+  /** Points that are safe, and those of the running combo before `mult`. */
+  score: number;
+  run: number;
+  mult: number;
+  /** 0 .. 1 towards the next multiplier, and how much time the combo has left. */
+  heat: number;
+  left: number;
+  /** 0 .. 1 how wild it is: speed, camera and streaks follow. */
+  rush: number;
+  /** 0 .. 1 wings spread wide to go slow. */
+  spread: number;
+  /** 0 .. 1 what is left for the jet, and how hard it burns now. */
+  fuel: number;
+  burn: number;
+  /** Angle of a barrel roll in progress, radians, right positive. */
+  spin: number;
+}
 
 export interface Controls {
   /** -1 pull up / flare .. +1 push into a dive. Smoothed. */
@@ -192,6 +246,8 @@ export interface GameState {
   canopyDamage: number;
   /** The one key worth suggesting right now, '' for none. 'wait': the start was pressed, but the trees and houses are still on their way. */
   hint: '' | 'start' | 'wait' | 'deploy' | 'flare' | 'restart';
+  flow: Flow;
+  course: Course;
 }
 
 export function createGameState(): GameState {
@@ -238,6 +294,8 @@ export function createGameState(): GameState {
     proximityKind: 'none',
     canopyDamage: 0,
     hint: '',
+    flow: { on: false, score: 0, run: 0, mult: 1, heat: 0, left: 0, rush: 0, spread: 0, fuel: 1, burn: 0, spin: 0 },
+    course: { rings: [], marks: [], at: [], next: 0, got: 0, streak: 0, time: 0 },
   };
 }
 

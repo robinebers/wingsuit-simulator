@@ -278,7 +278,7 @@
 }
 
 /* Where the controls need the room, the credit line breaks once. */
-@container (max-width: 1420px) {
+@container (max-width: 1640px) {
   .wsui .credits .small {
     width: 33em;
     line-height: 1.35;
@@ -335,6 +335,135 @@
 .wsui .note {
   left: calc(var(--l) + 52 * var(--m));
   top: var(--t);
+}
+
+/* ---------- rings, score, jet ---------- */
+
+.wsui .combo {
+  top: var(--t);
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(1.1 * var(--m));
+  font-variant-numeric: tabular-nums;
+}
+.wsui .combo > .small {
+  display: flex;
+  gap: 1.4em;
+  font-size: calc(1.15 * var(--small));
+  font-weight: 650;
+}
+.wsui .combo .running {
+  display: flex;
+  align-items: baseline;
+  gap: calc(1.1 * var(--m));
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.wsui .combo .running.on {
+  opacity: 1;
+}
+.wsui .combo .value {
+  font-size: calc(4 * var(--m));
+}
+.wsui .times {
+  font-size: calc(5 * var(--m));
+  font-weight: 700;
+  line-height: 0.71;
+  color: color-mix(in oklab, #fff, #ff9d1c calc(100% * var(--hot, 0)));
+  text-shadow: 0 0 1.5px rgb(8 16 28 / 0.9), 0 0 0.12em rgb(8 16 28 / 0.55);
+}
+.wsui :is(.time, .tank) {
+  overflow: hidden;
+  border-radius: 1em;
+}
+.wsui .time {
+  width: calc(17 * var(--m));
+  height: max(3px, 0.32 * var(--m));
+  background: rgb(8 16 28 / 0.35);
+  opacity: 0;
+}
+.wsui .time.on {
+  opacity: 1;
+}
+.wsui .time .left {
+  height: 100%;
+  background: #fff;
+}
+.wsui .words {
+  position: relative;
+  height: calc(2.4 * var(--m));
+  width: 100%;
+}
+.wsui .word {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+  opacity: 0;
+  font-size: calc(2.7 * var(--m));
+  font-weight: 700;
+  text-shadow: 0 0 1.5px rgb(8 16 28 / 0.95), 0 0 3px rgb(8 16 28 / 0.7), 0 1px 6px rgb(8 16 28 / 0.4);
+}
+/* The newest word is the last one and stands alone. */
+.wsui .word:not(:last-child) {
+  visibility: hidden;
+}
+.wsui .word.good {
+  color: #8dffb6;
+}
+.wsui .word.gold {
+  color: #ffd35c;
+}
+.wsui .word.bad {
+  color: #ff8d80;
+}
+
+.wsui .fuel {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 1.7 * var(--m));
+  width: calc(19 * var(--m));
+  height: max(5px, 0.6 * var(--m));
+  border-radius: 1em;
+  overflow: hidden;
+  background: rgb(8 16 28 / 0.4);
+  opacity: 0;
+}
+.wsui .stage[data-mode='flight'] .fuel.on {
+  opacity: 1;
+}
+.wsui .fuel .tank,
+.wsui .time .left {
+  transform-origin: left;
+}
+.wsui .tank {
+  height: 100%;
+  background: #ffb02e;
+}
+.wsui .fuel.low .tank {
+  background: #ff5a48;
+}
+
+.wsui .arrow {
+  left: calc(50% - 1.7 * var(--m));
+  top: calc(50% - 1.7 * var(--m));
+  width: calc(3.4 * var(--m));
+  height: calc(3.4 * var(--m));
+  background: #ffb02e;
+  clip-path: polygon(20% 0, 100% 50%, 20% 100%, 42% 50%);
+}
+.wsui .stage > .arrow.on {
+  transition: none;
+}
+.wsui .stage:is(:not([data-mode='flight']), [data-paused]) > :is(.combo, .arrow) {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+.wsui .stat[hidden] {
+  display: none;
 }
 
 /* ---------- the end: the flight display at rest ---------- */
@@ -617,8 +746,47 @@
 .glass .actions {
   justify-content: space-between;
 }
-.glass .actions button:last-child {
-  text-align: right;
+.glass .actions button {
+  box-sizing: border-box;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+.glass .thumb {
+  display: flex;
+  gap: 10px;
+}
+.glass .stage[data-device='touch'] .thumb button {
+  width: clamp(58px, 15cqw, 84px);
+  height: clamp(58px, 15cqw, 84px);
+  max-height: 22cqh;
+  border: 1.5px solid rgb(255 255 255 / 0.6);
+  border-radius: 50%;
+  background: rgb(8 16 28 / 0.28);
+  font-size: var(--small);
+}
+.glass .stage[data-device='touch'] .thumb button[data-held] {
+  opacity: 1;
+  background: rgb(255 176 46 / 0.6);
+}
+.glass .combo {
+  --m: min(1.5cqw, 1.9cqh);
+  gap: max(9px, 1.1 * var(--m));
+}
+.glass .combo .value {
+  font-size: calc(1.8 * var(--small));
+}
+.glass .times {
+  font-size: calc(2.2 * var(--small));
+}
+.glass .word {
+  font-size: calc(1.35 * var(--small));
+}
+.glass .time {
+  width: 150px;
+}
+.glass .arrow {
+  --m: 11px;
 }
 .glass .flare, .glass .loading, .glass .hint {
   bottom: calc(var(--base) + 16px);

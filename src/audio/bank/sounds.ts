@@ -22,6 +22,24 @@ export const SOUNDS = {
     return c.done();
   },
 
+  // ---- Rings and jet ----------------------------------------------------------------------------------------------
+  /** A glass bell with a bright edge. The game plays it higher with every ring in a row. */
+  chime: () => {
+    const c = new Clip(1.3, 2, 91);
+    c.strike([[660, 0.95, 0.5], [1320, 0.6, 0.34], [1983, 0.2, 0.2], [3310, 0.1, 0.12]], { gain: 0.8 });
+    c.strike([[990, 0.45, 0.4], [1980, 0.25, 0.2]], { at: 0.06, gain: 0.7, pan: 0.2 });
+    c.burst({ gain: 0.25, f: 5200, to: 2600, glide: 0.08, q: 0.9, attack: 0.001, decay: 0.03, wide: true });
+    return c.done(0.3);
+  },
+  /** One breath of the jet, long enough to melt into the next. */
+  jet: () => {
+    const c = new Clip(1.5, 2, 92);
+    c.burst({ kind: 'low', gain: 2.2, f: 620, to: 480, glide: 0.8, q: 0.7, attack: 0.16, hold: 0.45, decay: 0.28, wide: true });
+    c.burst({ gain: 0.7, f: 1700, to: 1300, glide: 0.8, q: 0.5, attack: 0.18, hold: 0.42, decay: 0.24, wide: true });
+    c.tone({ gain: 0.5, f: 72, to: 61, glide: 0.7, attack: 0.12, decay: 0.5 });
+    return c.done(0.3);
+  },
+
   // ---- Exit point ----------------------------------------------------------------------------------------------
   step0: () => crunch(0.42, 21, 1),
   step1: () => crunch(0.4, 22, 0.85),

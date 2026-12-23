@@ -6,6 +6,8 @@ import { Bodies } from './bodies';
 import { Cast } from './cast';
 import { Contrails } from './contrail';
 import { loadLife } from './data';
+import { Rings } from './rings';
+import { Wake } from './wake';
 import { Wings } from './wings';
 
 export interface LifeModule extends Module {
@@ -19,13 +21,15 @@ export default function createLife(): LifeModule {
   const wings = new Wings();
   let cast: Cast;
   const contrails = new Contrails();
+  const wake = new Wake();
+  const rings = new Rings();
   let prevCam: Vec3 | null = null;
 
   return {
     name: 'life',
     stats: () => ({ ...bodies.stats, ...wings.stats }),
     async pipelines(eng) {
-      await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng)]);
+      await Promise.all([bodies.pipelines(eng), wings.pipelines(eng), contrails.pipelines(eng), wake.pipelines(eng), rings.pipelines(eng)]);
     },
     async init(eng) {
       const [data] = await Promise.all([loadLife(), eng.loaded]);
@@ -34,6 +38,8 @@ export default function createLife(): LifeModule {
       bodies.init(eng, data, bin);
       wings.init(eng, data, bin);
       contrails.init(eng);
+      wake.init(eng);
+      rings.init(eng);
       cast = new Cast(actors, bodies, eng.world);
     },
     update(eng: Engine, f: FrameInfo) {
@@ -48,6 +54,8 @@ export default function createLife(): LifeModule {
       const pixelAngle = (2 * Math.tan(view.fovY / 2)) / eng.displaySize[1];
       wings.update(eng, f, prevCam!, actors.gliders, pixelAngle, restart || first);
       contrails.update(eng, f);
+      wake.update(eng, f);
+      rings.update(eng, f);
       bodies.begin();
       cast.offer(eng, f, prevCam!, pixelAngle, dt, restart || first);
       bodies.end(eng);
@@ -66,6 +74,8 @@ export default function createLife(): LifeModule {
     },
     transparent(_eng, _f, pass) {
       contrails.draw(pass);
+      rings.draw(pass);
+      wake.draw(pass);
     },
   };
 }

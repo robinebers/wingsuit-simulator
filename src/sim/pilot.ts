@@ -9,6 +9,11 @@ export interface InputFrame {
   pitch: number;
   roll: number;
   tuck: number;
+  /** 0 .. 1 wings spread wide to go slow, -1 or 1 for a barrel roll since the last frame. Only with SimOptions.arcade. */
+  spread: number;
+  /** 0 .. 1 the jet. Only with SimOptions.arcade. */
+  jet: number;
+  trick: number;
   /** How fast the sticks may move, 1/s: about 7 for keys, 16 for analogue sticks. */
   rate: number;
   /** Mouse or trackpad travel since the last frame, radians: right and up are positive. */
@@ -19,6 +24,8 @@ export interface InputFrame {
   lookPitch: number;
   /** Pressed since the last frame. */
   start: boolean;
+  /** Parachute. With SimOptions.arcade `start` no longer opens it. */
+  chute: boolean;
   camera: boolean;
   restart: boolean;
   pause: boolean;
@@ -34,8 +41,8 @@ export interface InputFrame {
   weather: number;
 }
 export const idleInput = (): InputFrame => ({
-  pitch: 0, roll: 0, tuck: 0, rate: 16, aimX: 0, aimY: 0, lookYaw: 0, lookPitch: 0,
-  start: false, camera: false, restart: false, pause: false, mute: false, title: false, resume: false, zoom: 0, exit: 0, weather: 0,
+  pitch: 0, roll: 0, tuck: 0, spread: 0, jet: 0, trick: 0, rate: 16, aimX: 0, aimY: 0, lookYaw: 0, lookPitch: 0,
+  start: false, chute: false, camera: false, restart: false, pause: false, mute: false, title: false, resume: false, zoom: 0, exit: 0, weather: 0,
 });
 
 const up: Vec3 = [0, 0, 0];

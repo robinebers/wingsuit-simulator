@@ -22,6 +22,27 @@ export function button(action: () => void, ...children: (Node | string)[]) {
   return b;
 }
 
+/** On as long as a thumb rests on it. */
+export function hold(change: (on: boolean) => void, text: string) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = text;
+  let on = false;
+  const set = (next: boolean) => {
+    if (next === on) return;
+    on = next;
+    b.toggleAttribute('data-held', on);
+    change(on);
+  };
+  b.onpointerdown = (e) => {
+    e.preventDefault();
+    b.setPointerCapture(e.pointerId);
+    set(true);
+  };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => set(false);
+  return { el: b, release: () => set(false) };
+}
+
 /** Losing the screen never resumes a paused flight, even if both blur and visibilitychange fire. */
 export function screenGuard() {
   let flying = false;
