@@ -189,6 +189,16 @@ export function decodeClasses(file: ArrayBuffer, n: number): Uint8Array<ArrayBuf
   return out;
 }
 
+/** Two classes per byte, the western one in the low half. Rows have an even length. */
+export function packClasses(v: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(v.length >> 1);
+  for (let o = 0, i = 0; o < out.length; o++, i += 2) out[o] = v[i] | (v[i + 1] << 4);
+  return out;
+}
+
+/** The class of sample `i` in what packClasses() has made. */
+export const classIn = (packed: Uint8Array, i: number): number => (packed[i >> 1] >> ((i & 1) << 2)) & 15;
+
 /** Lowest and highest value of a height raster, metres. */
 export type Range = readonly [min: number, max: number];
 

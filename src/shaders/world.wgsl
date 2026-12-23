@@ -109,9 +109,29 @@ fn groundColor(p: vec2f, footprint: f32) -> vec3f { return sampleColor(levelAt(p
 
 /** Surface class id at p: 0 rock 1 scree 2 snow 3 ice 4 grass 5 forest floor 6 dirt 7 asphalt 8 water 9 building 10 riverbed. */
 fn groundClass(p: vec2f) -> u32 {
-  if (insideLevel(0u, p)) { return textureLoad(surfL0, vec2u(levelUv(0u, p) * vec2f(textureDimensions(surfL0))), 0).r; }
-  if (insideLevel(1u, p)) { return textureLoad(surfL1, vec2u(levelUv(1u, p) * vec2f(textureDimensions(surfL1))), 0).r; }
-  if (insideLevel(2u, p)) { return textureLoad(surfL2, vec2u(levelUv(2u, p) * vec2f(textureDimensions(surfL2))), 0).r; }
-  if (insideLevel(3u, p)) { return textureLoad(surfL3, vec2u(levelUv(3u, p) * vec2f(textureDimensions(surfL3))), 0).r; }
-  return 0u;
+  let l = levelAt(p);
+  if (!insideLevel(l, p)) { return 0u; }
+  return classTexel(l, vec2u(levelUv(l, p) * f32(classSamples(l))));
+}
+
+/** Samples per side of a class raster, 1 when it is not there. Its texture is only half as wide: two classes share a texel. */
+fn classSamples(l: u32) -> u32 {
+  switch (l) {
+    case 0u: { return textureDimensions(surfL0).y; }
+    case 1u: { return textureDimensions(surfL1).y; }
+    case 2u: { return textureDimensions(surfL2).y; }
+    default: { return textureDimensions(surfL3).y; }
+  }
+}
+/** Class of sample q, which has to lie inside the raster. */
+fn classTexel(l: u32, q: vec2u) -> u32 {
+  let at = vec2u(q.x >> 1u, q.y);
+  var two: u32;
+  switch (l) {
+    case 0u: { two = textureLoad(surfL0, at, 0).r; }
+    case 1u: { two = textureLoad(surfL1, at, 0).r; }
+    case 2u: { two = textureLoad(surfL2, at, 0).r; }
+    default: { two = textureLoad(surfL3, at, 0).r; }
+  }
+  return (two >> ((q.x & 1u) * 4u)) & 15u;
 }

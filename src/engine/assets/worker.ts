@@ -1,5 +1,5 @@
 /** Worker side of pool.ts: downloads and decodes one file per job. */
-import { decodeClasses, decodeHeights, gunzip, halveClasses, halveHeights } from './decode';
+import { decodeClasses, decodeHeights, gunzip, halveClasses, halveHeights, packClasses } from './decode';
 import { AssetError, fetchBytes, free } from './fetch';
 import { parseGLB, transferables } from './glb';
 import { unpack } from './packed';
@@ -35,8 +35,9 @@ async function run(job: Job, low: boolean, onBytes: (n: number, total: number) =
     case 'classes': {
       const v = decodeClasses(data, job.samples);
       free(data);
-      const half = job.half && halveClasses(v, job.samples);
-      return { result: { data: v, half }, transfer: half ? [v.buffer, half.buffer] : [v.buffer] };
+      const packed = packClasses(v);
+      const half = job.half && packClasses(halveClasses(v, job.samples));
+      return { result: { data: packed, half }, transfer: half ? [packed.buffer, half.buffer] : [packed.buffer] };
     }
     case 'image':
     case 'strips': {

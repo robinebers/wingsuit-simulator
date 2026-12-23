@@ -1,5 +1,6 @@
 /** The world raster loaders against independent references. */
 import * as assets from '../../../src/engine/assets';
+import { classIn } from '../../../src/engine/assets/decode';
 import { loadStrips } from '../../../src/engine/assets/finer';
 import { buildPyramid } from '../../../src/sim/world';
 import { compare, psnrOf } from './measure';
@@ -106,7 +107,7 @@ export const tests = {
     const T = level.tile, badSums = level.tiles.filter((t) => {
       if (t.sum === undefined || mixed(level, t)) return false;
       let sum = 0;
-      for (let y = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * s.size + t.tx * T; x < T; x++, i++) sum += s.cpu[i];
+      for (let y = 0; y < T; y++) for (let x = 0, i = (t.ty * T + y) * s.size + t.tx * T; x < T; x++, i++) sum += classIn(s.cpu, i);
       return sum % 4294967296 !== t.sum;
     }).length;
     return { ok: !wrong && !badSums && !errors.length, errors, ms: Math.round(ms), stall, wrong, badSums };

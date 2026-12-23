@@ -17,7 +17,7 @@ export type ProgressFn = (loaded: number, total: number) => void;
 
 export interface FetchOptions {
   signal?: AbortSignal;
-  /** Further attempts after a failed one. Default 3. */
+  /** Further attempts after a failed one. Default 3, and 8 for `low` ones, for which nobody waits. */
   retries?: number;
   /** Downloads that others may overtake. */
   low?: boolean;
@@ -33,7 +33,7 @@ const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((ok, no) =>
 
 /** Downloads a file. Network failures, cut-off bodies and 408, 429 and 5xx answers are tried again, other errors are final. */
 export async function fetchBytes(url: string, o: FetchOptions = {}): Promise<ArrayBuffer> {
-  const attempts = 1 + (o.retries ?? 3);
+  const attempts = 1 + (o.retries ?? (o.low ? 8 : 3));
   for (let n = 1; ; n++) {
     try {
       return await attempt(url, o);
@@ -46,7 +46,7 @@ export async function fetchBytes(url: string, o: FetchOptions = {}): Promise<Arr
         throw new AssetError(url, `${why}, gave up after ${n} attempt${n > 1 ? 's' : ''}`, (e as AssetError).status, e);
       }
       o.onBytes?.(0, 0);
-      await wait(200 * 2 ** (n - 1) * (0.75 + Math.random() / 2), o.signal);
+      await wait(Math.min(5000, 200 * 4 ** (n - 1)) * (0.75 + Math.random() / 2), o.signal);
     }
   }
 }

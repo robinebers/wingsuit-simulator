@@ -62,7 +62,7 @@ export const CREDITS = '© swisstopo, OpenStreetMap contributors, ESA WorldCover
 
 export const NO_WEBGPU = {
   title: 'This needs WebGPU',
-  detail: 'Open it in desktop Chrome on an Apple Silicon Mac, M3 or newer.',
+  detail: 'Open it in the latest Chrome or Safari on a Mac with Apple Silicon.',
 };
 
 export const GPU_LOST = {

@@ -7,6 +7,7 @@ import { Engine, type Module } from '../../../src/engine/engine';
 import { createDevice } from '../../../src/engine/gpu';
 import { clamp, DEG, quat, v3 } from '../../../src/engine/math';
 import { AssetProgress } from '../../../src/engine/assets';
+import { packClasses } from '../../../src/engine/assets/decode';
 import { LEVELS, World } from '../../../src/engine/world';
 import { createGameState, type Phase, type Vec3 } from '../../../src/game/state';
 import { createTestLighting, createTestPost } from './testlight';
@@ -46,8 +47,8 @@ async function loadSite(world: World, device: GPUDevice) {
   }
   world.height[0] = ht;
   world.rasters[0] = { data: u, samples: n, min: meta.min, max: meta.max };
-  const st = device.createTexture({ label: 'surf L0 site', size: [n, n], format: 'r8uint', usage: use });
-  device.queue.writeTexture({ texture: st }, new Uint8Array(cls), { bytesPerRow: n }, [n, n]);
+  const st = device.createTexture({ label: 'surf L0 site', size: [n / 2, n], format: 'r8uint', usage: use });
+  device.queue.writeTexture({ texture: st }, packClasses(new Uint8Array(cls)), { bytesPerRow: n / 2 }, [n / 2, n]);
   world.surf[0] = st;
   const mips = Math.floor(Math.log2(img.width)) + 1;
   const ct = device.createTexture({ label: 'color L0 site', size: [img.width, img.height], format: 'rgba8unorm-srgb', mipLevelCount: mips, usage: use | GPUTextureUsage.RENDER_ATTACHMENT });
