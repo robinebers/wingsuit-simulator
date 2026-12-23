@@ -399,7 +399,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 #if ALPHA
   if (best.err > 1.0) {
     var guess = guessSplits(X, weights);
-    for (var n = 0; n < SPLITS; n++) {
+    // Not n++, so that unroll.ts leaves it alone: written out, this loop takes a quarter longer in Safari.
+    for (var n = 0; n < SPLITS; n = n + 1) {
       var i = 0u;
       for (var k = 1u; k < 16u; k++) { if (guess[k] < guess[i]) { i = k; } }
       guess[i] = 1e30;

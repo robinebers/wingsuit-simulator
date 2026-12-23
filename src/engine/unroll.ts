@@ -1,6 +1,7 @@
 /**
  * Writes out short loops with a fixed count. Safari's engine counts the rounds of every loop in memory, so that none can run for ever. That
  * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long.
+ * Only loops of the form `for (var i = 0; i < 4; i++)` or with `i += 2` are taken.
  */
 
 /** Loops with more rounds stay. */
