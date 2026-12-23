@@ -4,9 +4,9 @@ import { Pace } from '../../../src/app/pace.ts';
 let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
 /** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power, jitter = how late callbacks are, ms, hiccup = share of the beats without a callback. */
-function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2, hiccup = 0 }) {
-  const p = new Pace({ full, least }), beat = 1000 / hz, changes = [];
-  let now = 0, done = 0, late = 0, slow = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
+function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2, hiccup = 0, keep }) {
+  const p = new Pace({ full, least, keep }), beat = 1000 / hz, changes = [];
+  let rhythm = 1, rhythms = 0, now = 0, done = 0, late = 0, slow = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
   for (let b = 0; now < seconds * 1000; b++) {
     now += beat;
     if (rand() < hiccup) continue;
@@ -20,9 +20,10 @@ function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true
       done = Math.max(done, now) + real;
       if (t > 8) { if (frames) sum += dt; else first = now; if (p.every > 2) slow += dt; frames++; scales += p.scale; if (dt * 1000 > (p.every + 0.5) * beat) late++; else uneven = Math.max(uneven, Math.abs(dt * 1000 / beat - p.every)); }
     }
+    if (p.every !== rhythm) { rhythm = p.every; if (now > 8000) rhythms++; }
     if (p.scale !== was) { const d = Math.sign(p.scale - was); if (now > 8000 && dir && d !== dir) flips++; dir = d; changes.push(`${(now / 1000).toFixed(1)}s ${was.toFixed(2)}>${p.scale.toFixed(2)}/${p.every}`); }
   }
-  return { p, changes, late: late / frames, slow: slow / sum, flips, mean: scales / frames, fps: hz / p.every, drift: sum * 1000 - (now - first), uneven };
+  return { p, rhythms, changes, late: late / frames, slow: slow / sum, flips, mean: scales / frames, fps: hz / p.every, drift: sum * 1000 - (now - first), uneven };
 }
 const CASES = [
   ['M5 Max, 120 Hz', { cost: () => 4.2 }, (r) => r.fps === 120 && r.mean > 0.499 && r.late < 0.01],
@@ -33,6 +34,9 @@ const CASES = [
   ['too slow for 60', { cost: () => 48, hz: 60 }, (r) => r.fps === 30 && r.late < 0.03],
   ['iPhone, 60 Hz', { cost: () => 15.5, hz: 60, full: 0.83, least: 0.5 }, (r) => r.fps === 60 && r.mean > 0.72 && r.late < 0.03],
   ['iPhone that gets warm', { cost: (t) => 13 + 8 * Math.min(1, t / 30), hz: 60, full: 0.83, least: 0.5 }, (r) => r.fps === 60 && r.late < 0.04],
+  // What an iPhone reported: 60 only with half the pixels, and slower the hotter it gets.
+  ['iPhone, recorded flight', { cost: (t) => 21 + 5 * Math.sin(t / 2.5) + 5 * Math.min(1, t / 60), clock: false, hz: 60, seconds: 120, full: 0.93, least: 0.466, round: 1, keep: 0.9 }, (r) => r.fps === 30 && r.rhythms <= 1 && r.mean > 0.8 && r.late < 0.02],
+  ['phone that can do it', { cost: () => 13.5, hz: 60, full: 0.93, least: 0.466, round: 1, keep: 0.9 }, (r) => r.fps === 60 && r.rhythms === 0 && r.mean > 0.75],
   ['cost swings along the flight', { cost: (t) => 6.5 + 1.8 * Math.sin(t / 7), seconds: 180 }, (r) => r.fps === 120 && r.late < 0.04],
   ['sudden forest at 30 s', { cost: (t) => (t < 30 ? 4.4 : 9) }, (r) => r.fps === 120 && r.late < 0.04],
   ['Safari, whole milliseconds', { cost: () => 12, hz: 60, full: 0.83, least: 0.5, round: 1 }, (r) => r.fps === 60 && r.uneven < 0.03],
