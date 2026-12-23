@@ -17,7 +17,7 @@ export type ProgressFn = (loaded: number, total: number) => void;
 
 export interface FetchOptions {
   signal?: AbortSignal;
-  /** Further attempts after a failed one. The default of 3 takes four seconds, 9 half a minute, 60 five minutes. */
+  /** Further attempts after a failed one. The default of 3 takes three seconds, 9 half a minute, 60 five minutes. */
   retries?: number;
   /** Downloads that others may overtake. */
   low?: boolean;
@@ -46,7 +46,7 @@ export async function fetchBytes(url: string, o: FetchOptions = {}): Promise<Arr
         throw new AssetError(url, `${why}, gave up after ${n} attempt${n > 1 ? 's' : ''}`, (e as AssetError).status, e);
       }
       o.onBytes?.(0, 0);
-      await wait(Math.min(5000, 200 * 4 ** (n - 1)) * (0.75 + Math.random() / 2), o.signal);
+      await wait(Math.min(5000, 200 * 3 ** (n - 1)) * (0.75 + Math.random() / 2), o.signal);
     }
   }
 }
