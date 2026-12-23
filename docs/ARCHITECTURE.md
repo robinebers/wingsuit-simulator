@@ -63,9 +63,9 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices
 of their own and then takes them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives
 every pipeline its own layouts without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the
-pipeline. And `unroll.ts` writes out short loops, because Safari counts the rounds of each in memory, which can make a shader twice as slow.
-It needs loops like `for (var i = 0; i < 4; i++)` with bounds that are numbers or constants, and `break` or `continue` only as the end of an `if`
-without `else`. A few loops are faster as they are: `!=` in the condition keeps them. `?compile=safari` does all that in Chrome, for tests.
+pipeline. And `unroll.ts` writes out the short loops of the shaders in `UNROLLED`, because Safari counts the rounds of each in memory, which can
+make a shader twice as slow. It needs loops like `for (var i = 0; i < 4; i++)` with bounds that are numbers or constants, and `break` or `continue`
+only as the end of an `if` without `else`. `?compile=safari` does all that in Chrome, for tests.
 
 ## Conventions
 

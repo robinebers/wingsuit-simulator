@@ -78,7 +78,7 @@ fn sunDisc(dir: vec3f) -> vec3f {
   var up = vec4f(-1e9);
   var bestK = 0.0;
   let cen = vec2i(round(f));
-  for (var y = -1; y != 2; y++) { for (var x = -1; x != 2; x++) {   // not written out by unroll.ts: that would be slower
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
     let q = clamp(cen + vec2i(x, y), vec2i(0), hi);
     let d = textureLoad(traceDist, q, 0).rg;
     let raw = textureLoad(traceColor, q, 0);

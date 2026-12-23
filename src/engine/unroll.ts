@@ -1,11 +1,9 @@
 /**
  * Writes out short loops with a fixed count. Safari's engine counts the rounds of every loop in memory, so that none can run for ever. That
- * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long. A condition
- * with != keeps a loop that is faster as it is.
+ * keeps Metal from unrolling it and from holding in registers what the loop indexes, and some of our shaders took twice as long.
  */
 
-/** Longest result, in characters. Larger loops do enough per round not to feel the counter, and would take long to compile. */
-const LONGEST = 6000;
+/** Loops with more rounds stay. */
 const MOST = 64;
 const HEAD = /\bfor\s*\(\s*var\s+(\w+)\s*=\s*([^;]+);\s*\1\s*(<=?)\s*([^;]+);\s*\1\s*(?:\+\+|\+=\s*([^;){]+))\s*\)\s*\{/g;
 
@@ -24,7 +22,7 @@ function write(code: string, known: Map<string, string>): string {
     const body = write(code.slice(start, end), known), rounds = values(m, known);
     const round = rounds && !changes(body, name) ? straight(body) : undefined;
     out += code.slice(at, m.index);
-    if (!round || rounds!.length * round.length > LONGEST) out += `${m[0]}${body}}`;
+    if (!round) out += `${m[0]}${body}}`;
     else if (round.includes(STOP)) out += `{ var more = true; ${rounds!.map((v) => `if (more) { let ${name} = ${v}; ${round.replaceAll(STOP, 'more = false;')}}`).join('\n')}}`;
     else out += `{${rounds!.map((v) => `{ let ${name} = ${v}; ${round}}`).join('\n')}}`;
     at = HEAD.lastIndex = end + 1;
