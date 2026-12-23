@@ -10,6 +10,7 @@ import { DEG, quat, v3 } from '../../../src/engine/math';
 import { World } from '../../../src/engine/world';
 import { createGameState, type GameState, type Vec3 } from '../../../src/game/state';
 import createTerrain from '../../../src/render/terrain/index';
+import { start } from '../start';
 import { createBenchLight } from './light';
 
 const params = new URLSearchParams(location.search);
@@ -24,7 +25,7 @@ async function boot() {
   const t0 = performance.now();
   await world.load(new AssetProgress());
   const t1 = performance.now();
-  await Promise.all(eng.init(world).values());
+  await start(eng, world);
   console.log(`world ${(t1 - t0).toFixed(0)} ms, init ${(performance.now() - t1).toFixed(0)} ms`);
   const state: GameState = createGameState();
   const dpr = Number(params.get('dpr') ?? devicePixelRatio);

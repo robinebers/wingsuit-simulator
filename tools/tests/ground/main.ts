@@ -10,6 +10,7 @@ import { AssetProgress } from '../../../src/engine/assets';
 import { packClasses } from '../../../src/engine/assets/decode';
 import { LEVELS, World } from '../../../src/engine/world';
 import { createGameState, type Phase, type Vec3 } from '../../../src/game/state';
+import { start } from '../start';
 import { createTestLighting, createTestPost } from './testlight';
 
 const params = new URLSearchParams(location.search);
@@ -87,7 +88,7 @@ async function boot() {
     const dpr = Number(params.get('dpr') ?? devicePixelRatio);
     eng.resize(canvas.clientWidth * dpr, canvas.clientHeight * dpr, Number(params.get('scale') ?? 1));
   };
-  await Promise.all(eng.init(world).values());
+  await start(eng, world);
   fit();
   window.addEventListener('resize', fit);
   Object.assign(state.weather, { windSpeed: Number(params.get('wind') ?? 6), windFrom: Number(params.get('from') ?? 200) * DEG, freshSnow: 0, fog: 0 });

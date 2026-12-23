@@ -83,12 +83,12 @@ export class World {
     this.surf = LEVELS.map((l) => one(`surf ${l.name} default`, 'r8uint', new Uint8Array([0]), 4));
   }
 
-  /** Loads everything the manifests list. A missing manifest leaves its levels empty. */
+  /** Loads everything the manifests list. */
   async load(progress: AssetProgress): Promise<void> {
-    const [heights, imagery, far] = await Promise.all(['heights.json', 'imagery.json', 'far.json'].map((f) => manifest<Manifest>(f)));
+    const [heights, imagery, far] = await Promise.all(['heights.json', 'imagery.json', 'far.json'].map((f) => loadJSON<Manifest>(f)));
     const find = <K extends 'height' | 'color' | 'surf'>(level: string, kind: K) => {
       for (const m of [heights, imagery, far]) {
-        const entry = m?.levels?.[level];
+        const entry = m.levels?.[level];
         if (entry?.[kind]) return entry[kind];
         // heights.json describes its only raster directly on the level.
         if (kind === 'height' && entry && 'tiles' in entry) return entry as unknown as Raster<HeightLevelInfo>;
@@ -166,14 +166,5 @@ export class World {
       return r.min + (h / 65535) * (r.max - r.min);
     }
     return 0;
-  }
-}
-
-/** Null when the file is missing: its levels stay empty and the rest still works. */
-async function manifest<T>(file: string): Promise<T | null> {
-  try {
-    return await loadJSON<T>(file);
-  } catch {
-    return null;
   }
 }
