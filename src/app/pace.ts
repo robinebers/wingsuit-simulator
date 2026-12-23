@@ -67,6 +67,9 @@ export class Pace {
   /** Seconds without a missed beat before more pixels are tried. Doubles whenever a try fails. */
   private patience = 2;
   private tried = Infinity;
+  /** The same for more frames, and when they were tried last. */
+  private hope = 2;
+  private raised = -Infinity;
 
   private o: PaceOptions;
 
@@ -162,6 +165,7 @@ export class Pace {
       if (fit >= low * 0.97) return this.change(Math.min(this.scale * 0.95, fit));
       if (fit > low * 0.9 && this.scale > low) return this.change(low);
       if (this.every < 4) {
+        this.hope = this.clock - this.raised < 4 ? Math.min(60, this.hope * 2) : 2;
         this.every++;
         return this.change(fits(this.every));
       }
@@ -186,12 +190,14 @@ export class Pace {
         return this.change(Math.max(low, this.scale * 0.85));
       }
     }
-    if (this.calm < this.patience) return;
-    this.calm = 0;
     // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does, and when only
     // every third beat gets a frame there is nothing to lose.
-    if (this.every > 2 || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08)) {
+    const more = this.every > 2 || (this.every > 1 && fits(this.every - 1) >= floor(this.every - 1) * 1.08);
+    if (this.calm < (more ? this.hope : this.patience)) return;
+    this.calm = 0;
+    if (more) {
       this.every--;
+      this.raised = this.clock;
       this.tried = 0;
       return this.change(Math.max(floor(this.every), fits(this.every)));
     }
