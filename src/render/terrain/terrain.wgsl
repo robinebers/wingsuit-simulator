@@ -136,7 +136,8 @@ struct Out {
 @fragment fn fs(in: FsIn) -> Out {
   let q = vec2i(in.pos.xy);
   let drawn = textureLoad(materialTex, q, 0);
-  if (shadeId(drawn) < SHADE_TERRAIN) { discard; }
+  // Without the return, Chrome goes through all of the below for the pixels of trees and sky, too.
+  if (shadeId(drawn) < SHADE_TERRAIN) { discard; return Out(); }
   let depth = textureLoad(depthTex, q, 0).r;
   let rel = relFromDepth(in.uv, depth);
   let laser = drawn.xz;   // share of the laser field, projection plane
