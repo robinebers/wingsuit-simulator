@@ -23,6 +23,9 @@ export const FIRST = ['terrain', 'pilot', 'lighting', 'sky', 'post'];
 /** 0 loaders, the world data waits for them, 1 the first picture, 2 everything else. */
 const rankOf = ({ module: { label } }: GPUProgrammableStage) => (!label.startsWith('render/') ? 0 : FIRST.includes(label.split('/')[1]) ? 1 : 2);
 
+/** Shaders that Safari runs measurably faster with their loops written out. The others would only take longer to compile. */
+const UNROLLED = /^(bc7|render\/(lighting\/ao|post\/(blur_tiles|prep|upscale)|terrain\/terrain)\.wgsl)$/;
+
 /** Replaces the pipeline methods of a device by ones that wait for their turn. */
 export class Compiler {
   /** Pipelines that were asked for and are not there yet, per rank. */
@@ -57,7 +60,7 @@ export class Compiler {
       // Only a stand-in. All shaders at once would keep the browser's GPU process from everything else for seconds, so each waits for its pipeline.
       createShaderModule: (d: GPUShaderModuleDescriptor) => {
         const m = { label: d.label ?? '', getCompilationInfo: () => this.shared(m).getCompilationInfo() } as GPUShaderModule;
-        return keep(this.sources.code, m, safari ? unroll(d.code) : d.code);
+        return keep(this.sources.code, m, safari && UNROLLED.test(m.label) ? unroll(d.code) : d.code);
       },
       createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
       createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),

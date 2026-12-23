@@ -24,7 +24,7 @@ The first picture comes as early as it can look finished, and everything else fo
 2. `World.load` fetches heights, classes and the photos of L1 to L3, and the photo tiles of L0 around the first exit. Photo tiles of L1 to L3
    that the first view of the title does not show come with half their resolution, and the rest of it after the first picture (`docs/assets/imagery.md`).
 3. Right behind it `init` of every module runs, side by side, and loads the files of the module. `await eng.loaded` comes before any use of
-   `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `main.ts`: terrain,
+   `eng.world`. A module joins the frame when it and the world are ready. The first picture waits only for `FIRST` in `src/engine/compile.ts`: terrain,
    pilot, lighting, sky, post, and the simulation. Another module may join later, so nobody may count on it being there.
    Its files carry a `rank` and wait until those of the first picture are there (`docs/assets/assets.md`).
 4. Warm frames: only `update` and `prepare` run (`f.warm`), one after the other, until `eng.pending` is 0. A module that builds its surroundings
@@ -63,9 +63,9 @@ Also shared: `shaders/noise.wgsl`, `shaders/brdf.wgsl`, `shaders/fullscreen.wgsl
 then the modules of the first picture. Safari compiles one pipeline at a time, so there it builds them in six workers with devices
 of their own and then takes them from the system's shader cache; the workers end when nothing is left. There, `slim.ts` also gives
 every pipeline its own layouts without the kinds of textures it does not use, and exchanges the bind groups when a pass sets the
-pipeline. And `unroll.ts` writes out short loops, because Safari counts the rounds of each in memory, which can make a shader twice as slow.
-It needs loops like `for (var i = 0; i < 4; i++)` with bounds that are numbers or constants, and `break` or `continue` only as the end of an `if`
-without `else`. `?compile=safari` does all that in Chrome, for tests.
+pipeline. And `unroll.ts` writes out the short loops of the shaders in `UNROLLED`, because Safari counts the rounds of each in memory, which can
+make a shader twice as slow. It needs loops like `for (var i = 0; i < 4; i++)` with bounds that are numbers or constants, and `break` or `continue`
+only as the end of an `if` without `else`. `?compile=safari` does all that in Chrome, for tests.
 
 ## Conventions
 
