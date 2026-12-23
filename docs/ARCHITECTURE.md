@@ -45,6 +45,8 @@ every history survives. Take the size of the picture from `frame.renderSize` or 
 your own passes on the targets.
 `?scale=` and `?pace=off` switch it off, and the tools always do.
 
+The canvas has at most two pixels per CSS pixel. The three of a phone cannot be told apart, but upscaling, motion blur and bloom would work on all of them.
+
 ## Bind groups
 
 | Group | Content | Include |

@@ -17,6 +17,8 @@ const moduleFiles = import.meta.glob('./render/*/index.ts') as Record<string, ()
 /** Internal resolution: 1728 x 1117, half of a 16-inch MacBook Pro in each direction. A GPU that cannot keep up gets fewer pixels, see app/pace.ts. */
 const RENDER_PIXELS = 1728 * 1117;
 const LEAST_PIXELS = RENDER_PIXELS / 4;
+/** Pixels of the picture per CSS pixel. Only phones have more, too small to be seen one by one, and all of them would cost time that a phone does not have. */
+const DENSEST = 2;
 /** Parts of the loading bar: files of the world, pipelines, modules, ground around the first camera. */
 const SHARES = [0.55, 0.25, 0.1, 0.1];
 /** Longest time to build the ground around the first camera, ms. Whatever is missing then follows on the title screen. */
@@ -140,11 +142,12 @@ async function boot() {
     let pace: Pace | undefined;
     const paced = !params.has('scale') && params.get('pace') !== 'off';
     const fit = () => {
-      const dpr = Number(params.get('dpr') ?? devicePixelRatio);
+      const dpr = Number(params.get('dpr') ?? Math.min(devicePixelRatio, DENSEST));
       const [w, h] = [canvas.clientWidth * dpr, canvas.clientHeight * dpr];
       // Render about two megapixels whatever the display has. Temporal upscaling brings it to the full display resolution.
-      const full = Number(params.get('scale') ?? clamp(Math.sqrt(RENDER_PIXELS / (w * h)), 0.4, 1));
-      const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))) };
+      const sharp = Math.sqrt(RENDER_PIXELS / (w * h));
+      const full = Number(params.get('scale') ?? clamp(sharp, 0.4, 1));
+      const range: PaceOptions = { full, least: Math.min(full, Math.sqrt(LEAST_PIXELS / (w * h))), sharp };
       if (pace) pace.resize(range);
       else pace = new Pace(range);
       eng.resize(w, h, full);

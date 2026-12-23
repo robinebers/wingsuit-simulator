@@ -12,6 +12,8 @@ export interface PaceOptions {
   full: number;
   /** Lowest render scale, for displays or GPUs where nothing else keeps the rhythm. */
   least: number;
+  /** What SHARP is a share of, if not `full`. A display with few pixels cannot spare as many of them. */
+  sharp?: number;
 }
 
 /** A frame may take this share of its time, the rest is for whatever else the machine does. */
@@ -152,12 +154,12 @@ export class Pace {
     this.calm += Math.min(since, 100) / 1000;
     this.frames++;
     if (this.times.length < 12) return;
-    const { full, least } = this.o, frame = this.every * this.beat, ms = quantile(this.times, 0.8);
+    const { full, least, sharp = full } = this.o, frame = this.every * this.beat, ms = quantile(this.times, 0.8);
     if (this.times.length > 30) this.times.shift();
 
     // Resolution at which a frame every `n` beats fits, and the least for that.
     const fits = (n: number) => this.scale * Math.sqrt(Math.max(0, (FILL * n * this.beat) / ms - FIXED) / (1 - FIXED));
-    const floor = (n: number) => Math.max(least, full * (SHARP.find(([ms]) => n * this.beat < ms)?.[1] ?? 0));
+    const floor = (n: number) => Math.max(least, Math.min(full, sharp * (SHARP.find(([ms]) => n * this.beat < ms)?.[1] ?? 0)));
     const fit = fits(this.every), low = floor(this.every);
     if (ms > 0.95 * frame) {
       if (this.scale > this.tried) this.patience = Math.min(60, this.patience * 2);
