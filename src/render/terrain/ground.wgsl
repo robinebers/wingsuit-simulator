@@ -36,7 +36,7 @@ fn layersAt(p: vec3f, ny: f32) -> Layers {
   for (var k = 0; k < 4; k++) {
     let o = vec2i(k & 1, k >> 1);
     let w = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-    let q = clamp(base + o, vec2i(0), vec2i(dim) - 1);
+    let q = clamp(base + o, vec2i(0), vec2i(i32(dim) - 1));
     let c = classTexel(l, vec2u(q));
     var layer = GRAVEL;
     var other = GRAVEL;   // takes `part` of it
