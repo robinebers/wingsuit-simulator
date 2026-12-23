@@ -15,9 +15,10 @@ sim.onMute = () => {};              // M. Without it the sim flips state.muted
 `createSim(new SimWorld({ heights, trees, buildings, cables }), input)` runs without a browser. `events` and `camera.cut` are only
 raised here; the caller clears them after each frame.
 
-The title does not wait for the trees and the houses: none is near the two high exits. `sim.obstacles` resolves when they are there. Whoever
-presses Space, picks Mürren or asks for a scripted flight before that gets it in the first frame after it (`state.hint` is `wait` until then), and a file that fails is skipped. With
-`?still` the simulation has them from the start.
+The title does not wait for the trees and the houses: none is near the two high exits. `sim.obstacles` resolves when they and the parachute are
+there and can be drawn. Whoever presses Space, picks Mürren or asks for a scripted flight before that gets it in the first frame after it
+(`state.hint` is `wait` until then), unless a reset or `playAutopilot('')` cancels it. A file that fails is skipped. With `?still` the simulation
+has them from the start.
 
 For the console and tools: `__sim.skip(40)` jumps 40 seconds ahead, `__sim.spawn({ x, y, z, heading, speed, dive })` starts in mid-air,
 `__sim.rig.mode = 'helmet'`.

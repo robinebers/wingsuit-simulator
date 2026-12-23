@@ -55,9 +55,9 @@ const zoom = Number(remember.get('zoom'));
 
 /**
  * Everything the game shell needs: rasters from the engine, the rest from public/world. Missing files are skipped. The title is ready before
- * the trees and the houses are there, except for the tools (?still).
+ * the trees and the houses are there, except for the tools (?still). A flight waits for them and for `drawable`, which must not reject.
  */
-export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement): Promise<Sim> {
+export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanvasElement, drawable: Promise<unknown> = Promise.resolve()): Promise<Sim> {
   const trees = optional('trees', loadTrees), houses = optional('buildings', loadBuildings);
   const [exits, cables, cliffs] = await Promise.all([
     optional('exits.json', () => loadJSON<ExitFile>('exits.json')),
@@ -67,14 +67,14 @@ export async function createSimFromEngine(engine: EngineWorld, canvas: HTMLCanva
   // Three short tasks instead of a long one.
   await yieldToMain();
   const world = SimWorld.fromRasters(engine.rasters, { cables, cliffs, surfaces: engine.classes });
-  const obstacles = optional('trees and buildings', async () => {
+  const obstacles = Promise.all([drawable, optional('trees and buildings', async () => {
     const t = await trees;
     await yieldToMain();
     world.addTrees(t);
     const h = await houses;
     await yieldToMain();
     world.addHouses(h);
-  });
+  })]);
   await (new URLSearchParams(location.search).has('still') ? obstacles : yieldToMain());
   const ground = windGround(engine);
   const wind: SimOptions['wind'] = (x, y, z, weather, sun, out) => windAt(x, y, z, weather, sun, ground, out);

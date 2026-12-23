@@ -5,7 +5,7 @@
 | File | Content |
 |---|---|
 | `pilot.bin.gz` | packed from `pilot.glb`: skeleton, suit, harness, gear, helmet, visor, 13 clips, 14 morph targets |
-| `canopy.bin.gz` | packed from `canopy.glb`: parachute with 12 morph targets for the opening, slider, ribs, pilot chute; line topology in the mesh `extras`. Comes after the first picture |
+| `canopy.bin.gz` | packed from `canopy.glb`: parachute with 12 morph targets for the opening, slider, ribs, pilot chute; line topology in the mesh `extras`. Comes after the first picture, before the first flight |
 | `suit_color.avif`, `gear_color.avif` 4096², `canopy_color.avif` 2048² | sRGB albedo, alpha = sheen (cloth) or F0 scale (hard gear) |
 | `suit_nra.avif`, `gear_nra.avif` 4096², `canopy_nra.avif` 2048² | tangent normal x, y (0.5 = 0, y along +v, down in the image), roughness, occlusion. The layout of `loadLayerArray('normal-rough-ao')` |
 

@@ -128,10 +128,12 @@ async function boot() {
     await Promise.race([world.asked, loaded]);
     const started = eng.init(world, loaded);
     const all = Promise.all(started.values());
+    // Nobody jumps before these can be seen, or have failed.
+    const drawable = Promise.all(['trees', 'buildings', 'pilot'].map((name) => started.get(name)?.then(() => eng.module(name)?.flight)));
     const first = FIRST.filter((name) => started.has(name));
     let ready = 0;
     const [sim] = await Promise.all([
-      loaded.then(() => simFile).then((m) => m?.createSimFromEngine(world, canvas)).catch((e) => void console.error('[sim] failed to start:', e)),
+      loaded.then(() => simFile).then((m) => m?.createSimFromEngine(world, canvas, drawable)).catch((e) => void console.error('[sim] failed to start:', e)),
       loaded, ...first.map((name) => started.get(name)!.then(() => (modulesReady = ++ready / first.length))),
     ]);
 

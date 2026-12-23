@@ -31,7 +31,7 @@ export interface SimOptions {
   lines?: readonly FlightLine[];
   /** The shared wind on the engine's rasters. Without it the same field runs on the sim's own terrain. */
   wind?: WindField;
-  /** Trees and houses that `world` still gets. Until then the title is there, but nobody jumps. */
+  /** Trees and houses that `world` still gets, and whatever else a flight needs. Until then the title is there, but nobody jumps. */
   obstacles?: Promise<unknown>;
 }
 
@@ -96,7 +96,7 @@ export class Sim {
   /** What ended the flight, for tests and messages. */
   touched: HitKind = 'none';
   private seed = 1;
-  /** Trees and houses are there, and what the player asked for before that. */
+  /** `obstacles` are there, and what the player asked for before that. */
   private complete: boolean;
   private wishes: (() => void)[] = [];
   private chosen = '';
@@ -131,7 +131,7 @@ export class Sim {
   set exitIndex(i: number) {
     const n = this.exits.length;
     const e = this.exits[((i % n) + n) % n];
-    this.wishes.length = 0;
+    this.cancel();
     this.chosen = e.id;
     if (e.y > BARE) this.reset(e.id);
     else this.whenComplete(() => this.reset(e.id));
@@ -146,10 +146,15 @@ export class Sim {
     return this.lines;
   }
 
-  /** At once, or in the first frame in which the trees and houses are there. */
+  /** At once, or in the first frame in which `obstacles` are there. */
   private whenComplete(wish: () => void): void {
     if (this.complete) wish();
     else this.wishes.push(wish);
+  }
+
+  private cancel(): void {
+    this.wishes.length = 0;
+    this.chosen = '';
   }
 
   /** Back to the ledge, on the title. */
@@ -172,6 +177,7 @@ export class Sim {
   /** Flies a scripted line by name with the real physics, from its own exit. '' gives the controls back. */
   playAutopilot(name: string): boolean {
     if (!name) {
+      this.cancel();
       this.auto = null;
       this.state.autopilot = '';
       return true;
@@ -244,7 +250,7 @@ export class Sim {
 
   private toLedge(exitId?: string): void {
     const e = (this.exit = this.exits.find((x) => x.id === exitId) ?? this.exit), s = this.suit, st = this.state;
-    this.chosen = '';
+    this.cancel();
     resetSuit(s);
     vset(s.pos, e.x, this.world.stand(e.x, e.z) + HIPS, e.z);
     s.heading = e.heading * DEG;
