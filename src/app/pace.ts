@@ -46,9 +46,20 @@ export class Pace {
   private counted = 0;
   /** How often in a row the beats seemed to be slower than `beat`, negative for faster. */
   private other = 0;
+  /** GPU times of the last frames. */
   private times: number[] = [];
   private skip = 0;
+  /** Seconds of play. */
+  private clock = 0;
+  /** When it was last checked how many frames missed their beat, how many there were since then, and how many did. */
+  private looked = 0;
+  private frames = 0;
   private missed = 0;
+  /** What there was before the scale went down because of missed beats. */
+  private blamed?: { late: number; scale: number };
+  /** Until when missed beats are nobody's fault, and how many seconds that lasts the next time. */
+  private deaf = 0;
+  private trust = 30;
   private calm = 0;
   /** Seconds without a missed beat before more pixels are tried. Doubles whenever a try fails. */
   private patience = 2;
@@ -125,29 +136,46 @@ export class Pace {
   }
 
   private judge(since: number) {
+    this.clock += Math.min(since, 100) / 1000;
     this.calm += Math.min(since, 100) / 1000;
-    if (this.times.length < 12 || (this.times.length < 30 && !this.missed)) return;
-    const ms = quantile(this.times, 0.8);
-    const missed = this.missed / this.times.length;
-    this.times.length = this.missed = 0;
-    if (missed > 0.04) this.calm = 0;
-    const { full, least } = this.o;
+    this.frames++;
+    if (this.times.length < 12) return;
+    const { full, least } = this.o, frame = this.every * this.beat, ms = quantile(this.times, 0.8);
+    if (this.times.length > 30) this.times.shift();
 
-    // Resolution at which a frame every `n` beats fits.
+    // Resolution at which a frame every `n` beats fits, and the least for that.
     const fits = (n: number) => this.scale * Math.sqrt(Math.max(0, (FILL * n * this.beat) / ms - FIXED) / (1 - FIXED));
     const floor = (n: number) => Math.max(least, full * (SHARP.find(([ms]) => n * this.beat < ms)?.[1] ?? 0));
-    const over = ms > 0.95 * this.every * this.beat || (missed > 0.04 && ms > 0.6 * this.every * this.beat);
-    if (over) {
+    const fit = fits(this.every), low = floor(this.every);
+    if (ms > 0.95 * frame) {
       if (this.scale > this.tried) this.patience = Math.min(60, this.patience * 2);
       this.tried = Infinity;
-      const fit = fits(this.every), low = floor(this.every);
       if (fit >= low * 0.97) return this.change(Math.min(this.scale * 0.95, fit));
       if (fit > low * 0.9 && this.scale > low) return this.change(low);
       if (this.every < 4) {
         this.every++;
         return this.change(fits(this.every));
       }
-      return;
+    }
+
+    if (this.clock - this.looked < 2) return;
+    const late = this.missed / this.frames;
+    this.looked = this.clock;
+    this.frames = this.missed = 0;
+    const { blamed } = this;
+    this.blamed = undefined;
+    if (late > 0.04 && this.clock > this.deaf) {
+      this.calm = 0;
+      // A beat can be missed for other reasons than the pixels. When fewer of them do not help, they come back.
+      if (blamed && late > 0.6 * blamed.late) {
+        this.deaf = this.clock + this.trust;
+        this.trust *= 2;
+        return this.change(blamed.scale);
+      }
+      if (ms > 0.6 * frame && this.scale > low) {
+        this.blamed = { late, scale: this.scale };
+        return this.change(Math.max(low, this.scale * 0.85));
+      }
     }
     if (this.calm < this.patience) return;
     this.calm = 0;
@@ -158,7 +186,7 @@ export class Pace {
     if (this.scale < full) {
       // The GPU slows down when it has time, so the measured times say little about how much would still fit. Trying does.
       this.tried = this.scale;
-      this.change(Math.max(this.scale * 1.06, Math.min(fits(this.every), this.scale * 1.15)));
+      this.change(Math.max(this.scale * 1.06, Math.min(fit, this.scale * 1.15)));
     }
   }
 
@@ -167,7 +195,8 @@ export class Pace {
     const s = Math.min(full, Math.max(least, scale));
     this.scale = s > full * 0.985 ? full : s;
     this.skip = LATE;
-    this.times.length = this.missed = 0;
+    this.times.length = this.frames = this.missed = 0;
+    this.looked = this.clock;
     this.calm = 0;
   }
 }

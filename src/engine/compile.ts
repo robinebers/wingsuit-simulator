@@ -43,6 +43,7 @@ export class Compiler {
     this.render = device.createRenderPipelineAsync.bind(device);
     const layout = device.createBindGroupLayout.bind(device), group = device.createPipelineLayout.bind(device);
     this.module = device.createShaderModule.bind(device);
+    const computeNow = device.createComputePipeline.bind(device), renderNow = device.createRenderPipeline.bind(device);
     const keep = <K extends object, V>(map: WeakMap<K, V>, key: K, value: V) => (map.set(key, value), key);
     Object.assign(device, {
       createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => keep(this.sources.entries, layout(d), [...d.entries]),
@@ -54,6 +55,9 @@ export class Compiler {
       },
       createComputePipelineAsync: (d: GPUComputePipelineDescriptor) => this.ask(d),
       createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => this.ask(d),
+      // Nobody in the game waits for these two, but tools use them.
+      createComputePipeline: (d: GPUComputePipelineDescriptor) => computeNow(this.filled(d)),
+      createRenderPipeline: (d: GPURenderPipelineDescriptor) => renderNow(this.filled(d)),
     });
     if (safari) this.slim = new Slim(device, this.sources);
   }
@@ -93,7 +97,7 @@ export class Compiler {
   }
 
   private async create(r: Request) {
-    const make = (d: Descriptor): Promise<GPUPipelineBase> => { const real = this.filled(d); return 'compute' in real ? this.compute(real) : this.render(real); };
+    const make = (d: Descriptor): Promise<GPUPipelineBase> => ('compute' in d ? this.compute(this.filled(d)) : this.render(this.filled(d)));
     this.running++;
     try {
       const p = await make(r.desc).catch((e) => {
@@ -127,20 +131,23 @@ export class Compiler {
     if (!real) this.modules.set(m, (real = this.fresh(m)));
     return real;
   }
-  private fresh(m: GPUShaderModule) { return this.module({ label: m.label, code: this.sources.code.get(m)! }); }
+  private fresh(m: GPUShaderModule) {
+    const code = this.sources.code.get(m);
+    return code === undefined ? m : this.module({ label: m.label, code });
+  }
 
   /**
    * The same description with real shaders. After a worker they have to be new ones, as the worker had them: the engine writes the second
    * entry point that it takes from a module a little differently from the first, and the shader cache would not know it.
    */
-  private filled(desc: Descriptor): Descriptor {
+  private filled<D extends Descriptor>(desc: D): D {
     const own = new Map<GPUShaderModule, GPUShaderModule>();
     const pipeline: Record<string, unknown> = { ...desc };
     for (const [name, s] of stagesOf(desc)) {
       if (!own.has(s.module)) own.set(s.module, this.safari ? this.fresh(s.module) : this.shared(s.module));
       pipeline[name] = { ...s, module: own.get(s.module) };
     }
-    return pipeline as unknown as Descriptor;
+    return pipeline as unknown as D;
   }
 
   private recipe(desc: Descriptor): Recipe {

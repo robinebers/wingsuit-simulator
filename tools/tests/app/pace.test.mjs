@@ -3,12 +3,13 @@ import { Pace } from '../../../src/app/pace.ts';
 
 let seed = 7;
 const rand = () => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) / 16777216;
-/** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power, jitter = how late callbacks are, ms. */
-function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2 }) {
+/** cost(t) = GPU ms at full scale and full clock, fixed = share that does not depend on resolution, clock = the GPU saves power, jitter = how late callbacks are, ms, hiccup = share of the beats without a callback. */
+function simulate({ cost, fixed = 0.3, hz = 120, seconds = 60, timestamps = true, clock = true, full = 0.5, least = 0.25, round = 0.1, jitter = 0.2, hiccup = 0 }) {
   const p = new Pace({ full, least }), beat = 1000 / hz, changes = [], steps = [];
   let now = 0, done = 0, late = 0, frames = 0, flips = 0, dir = 0, queue = [], scales = 0, first = 0, sum = 0, uneven = 0;
   for (let b = 0; now < seconds * 1000; b++) {
     now += beat;
+    if (rand() < hiccup) continue;
     if (done - now > beat) continue; // the page gets no callback while two frames are still under way
     const was = p.scale, dt = p.next(Math.round((now + rand() * jitter) / round) * round);
     while (queue.length > 3) p.gpu(timestamps ? queue.shift() : 0);
@@ -40,6 +41,8 @@ const CASES = [
   ['Safari, callbacks 9 ms late', { cost: () => 27, hz: 60, full: 1, least: 0.5, round: 1, jitter: 9 }, (r) => r.fps === 60 && r.mean > 0.57 && r.late < 0.01 && Math.abs(r.p.beat - 1000 / 60) < 0.2],
   ['Safari, 9 ms late, half as many pixels hardly help', { cost: () => 31, fixed: 0.55, hz: 60, full: 1, least: 0.5, round: 1, jitter: 9 }, (r) => r.fps === 30 && r.mean > 0.9 && r.late < 0.01],
   ['Safari, 120 Hz, callbacks 4 ms late', { cost: () => 5, round: 1, jitter: 4 }, (r) => r.fps === 120 && r.mean > 0.49 && r.late < 0.01 && Math.abs(r.p.beat - 1000 / 120) < 0.1],
+  ['M5 Max, page misses 7 % of the beats', { cost: () => 5.5, hiccup: 0.07 }, (r) => r.fps === 120 && r.mean > 0.49],
+  ['Safari on an M1, 10 % missed', { cost: () => 38, fixed: 0.5, hz: 60, full: 1, least: 0.68, round: 1, jitter: 9, hiccup: 0.1 }, (r) => r.fps === 30],
   ['full clock all the time', { cost: () => 8, clock: false }, (r) => r.fps === 120 && r.mean > 0.38 && r.late < 0.03],
 ];
 let bad = 0;
