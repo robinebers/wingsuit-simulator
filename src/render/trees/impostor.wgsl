@@ -83,14 +83,14 @@ struct VOut {
   let n0 = ign(texel + vec2f(seed * 3.0, seed), 0u);
   let n1 = ign(texel.yx + vec2f(17.0 + seed, 31.0 + seed * 5.0), 0u);
   let fade = (in.look.x >> 16u) & 255u;
-  if (fade != 127u && dithered(in.pos.xy, fade)) { discard; return GBuffer(); }
+  if (fade != 127u && dithered(in.pos.xy, fade)) { discard; }
   let col = (in.cell.x + select(0.0, 1.0, n0 < in.cell.y)) % COLS;
   let row = in.cell.z + select(0.0, 1.0, n1 < in.cell.w);
   let uv = (vec2f(col, row) + clamp(in.uv, vec2f(0.004, 0.002), vec2f(0.996, 0.998))) / vec2f(COLS, ROWS);
   let v = in.look.x & 15u;
   let mip = bitcast<f32>(in.look.w);
   let a = textureSampleLevel(colorTex, pictures, uv, v, mip);
-  if (a.a < 0.5) { discard; return GBuffer(); }
+  if (a.a < 0.5) { discard; }
   let b = textureSampleLevel(lightTex, pictures, uv, v, mip);
   let local = oct(b.xy * 2.0 - 1.0);
   let yaw = bitcast<f32>(in.look.z);

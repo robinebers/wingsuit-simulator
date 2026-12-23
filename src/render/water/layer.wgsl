@@ -127,14 +127,14 @@ fn froth() -> vec3f { return mix(vec3f(0.80, 0.84, 0.85), vec3f(0.60, 0.54, 0.45
 
 @fragment fn fsStreamBank(in: StreamIn) -> Coat {
   let q = spotOf(in);
-  if (!q.ok) { discard; return Coat(); }
+  if (!q.ok) { discard; }
   let d = shore(q);
   let reach = min(BANK, 0.45 + q.width * 0.32);
   let high = 0.18 + 0.05 * q.width;                                                // splash zone over the water level
   let n = vnoise2(vec2f(q.s, q.n) * 2.3);
   var wet = (1.0 - smoothstep(reach * 0.25, reach, d + 0.35 * n)) * (1.0 - smoothstep(high * 0.6, high * 2.4, q.above + 0.05 * n));
   wet *= mix(0.45, 1.0, smoothstep(0.6, 4.0, q.width));                              // brooks run between grass, not gravel
-  if (wet < 0.01) { discard; return Coat(); }
+  if (wet < 0.01) { discard; }
   let k = wetCoat(wet, q.p + frame.camPos);
   return Coat(vec4f(0.0, 0.0, 0.0, 1.0 - k), vec4f(0.0, 0.0, 0.0, 0.62 * wet));
 }
@@ -151,13 +151,13 @@ fn froth() -> vec3f { return mix(vec3f(0.80, 0.84, 0.85), vec3f(0.60, 0.54, 0.45
   let c = runningWater(q, 0.0, 0.0, seen);
   let px = dpdxFine(q.p.xz); let py = dpdyFine(q.p.xz);
   let hx = dpdxFine(c.h); let hy = dpdyFine(c.h);
-  if (!q.ok) { discard; return Water(); }
+  if (!q.ok) { discard; }
   let d = shore(q);
   let soft = max(0.10, q.foot);
   let cover = 1.0 - smoothstep(-soft, soft, d);
   // Threads narrower than a pixel cover only a part of it.
   let thin = min(q.width * 1.3 / max(q.foot, 0.01), 1.0);
-  if (cover * thin <= ign(in.pos.xy, frame.index)) { discard; return Water(); }
+  if (cover * thin <= ign(in.pos.xy, frame.index)) { discard; }
 
   let det = px.x * py.y - px.y * py.x;
   var grad = vec2f(hx * py.y - hy * px.y, hy * px.x - hx * py.x) / select(det, 1e-9, abs(det) < 1e-9);
@@ -231,13 +231,13 @@ fn wetReach(w: FallAt, flow: f32) -> f32 { return w.radius * 1.5 + 2.5 + 8.0 * m
 @fragment fn fsRock(in: RockIn) -> Coat {
   let g = groundAt(in.pos.xy);
   let face = normalize(cross(dpdxFine(g.xyz), dpdyFine(g.xyz)) + vec3f(0.0, 1e-9, 0.0));
-  if (g.w == 0.0) { discard; return Coat(); }
+  if (g.w == 0.0) { discard; }
   let steep = 1.0 - smoothstep(0.55, 0.86, abs(face.y));
   let p = g.xyz + frame.camPos;
   let info = falls[in.id];
   let v = (info.lip.y - p.y) / info.drop;
   // Boxes overlap, every height belongs to exactly one of them.
-  if (v < -0.03 || v > 1.06 || clamp(floor(v * f32(PIECES)), 0.0, f32(PIECES) - 1.0) != in.piece) { discard; return Coat(); }
+  if (v < -0.03 || v > 1.06 || clamp(floor(v * f32(PIECES)), 0.0, f32(PIECES) - 1.0) != in.piece) { discard; }
   let w = fallAt(in.id, v);
   let d = p.xz - w.c;
   let u = dot(d, vec2f(-w.out.y, w.out.x));
@@ -269,7 +269,7 @@ fn wetReach(w: FallAt, flow: f32) -> f32 { return w.radius * 1.5 + 2.5 + 8.0 * m
   let x = rank(n1.r * 0.55 + n2.r * 0.35 + n2.b * 0.30 + 0.45 * (fixed_ - 0.5), 0.60, 0.21);
   let white = covering(x, clamp(0.55 * much * exp(-q * q * 0.9) * touch, 0.0, 1.0), 0.45, smoothstep(2.0, 5.0, lod)) * steep * smoothstep(-0.01, 0.01, v) * step(v, 1.01);
 
-  if (max(wet, white) < 0.01) { discard; return Coat(); }
+  if (max(wet, white) < 0.01) { discard; }
   // Algae and lichen live where the wall never dries: darker than wet stone alone.
   let k = wetCoat(wet, p) * (1.0 - 0.38 * wet * clamp(0.7 + tongue, 0.0, 1.0));
   let foam = froth() * mix(0.55, 0.95, n2.b);

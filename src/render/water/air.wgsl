@@ -186,7 +186,7 @@ struct PlumeIn {
   // Snow streams in fine strands along the wind, bundled by gusts.
   let h = in.uv.y / (thick + 0.11 * x);
   let shape = smoothstep(0.0, 2.5, x) * pow(max(1.0 - x / len, 0.0), 1.5) * exp(-1.6 * h * h);
-  if (shape * in.strength < 0.012) { discard; return vec4f(); }
+  if (shape * in.strength < 0.012) { discard; }
   let run = x - in.shape.z * water.time * 0.9;
   let lod = log2(max(foot / 0.14, 0.7));
   let a = textureSampleLevel(spray3, sLinearRepeat, vec3f(in.uv.y / 13.0 + 0.0022 * x, in.sun.w * 7.0, run / 62.0), lod);

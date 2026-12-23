@@ -54,10 +54,10 @@ struct MistIn {
   let d = (dir * toLocal) / in.radii;
   let a = dot(d, d); let b = dot(o, d); let c = dot(o, o) - 1.0;
   let q = b * b - a * c;
-  if (q <= 0.0) { discard; return vec4f(); }
+  if (q <= 0.0) { discard; }
   let t0 = max((-b - sqrt(q)) / a, 0.0);
   let t1 = min((-b + sqrt(q)) / a, sceneDistance(in.pos.xy, dir));
-  if (t1 <= t0) { discard; return vec4f(); }
+  if (t1 <= t0) { discard; }
   let steps = clamp(ceil((t1 - t0) / (in.radii.x * 0.30)), 3.0, 6.0);
   let dt = (t1 - t0) / steps;
   let j = mix(jitter(in.pos.xy + 37.0), 0.5, smoothstep(60.0, 260.0, t0));
